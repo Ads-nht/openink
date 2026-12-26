@@ -1,3 +1,7 @@
+# 2.16.2
+- Fixed: on some devices with Android 14 or newer, finished strokes "bled" downwards, with spikes hanging from the ink. Openink now checks at the start whether your device draws ink right, and uses another way where it doesn't. Your notes were never damaged
+- Writing keeps up better on slower tablets with Android 14 or newer: the ink no longer waits in a queue behind drawings that aren't needed
+
 # 2.16.1
 - Writing on full pages is lighter, most of all on PDFs and slower tablets: a new stroke no longer redraws all the ink on the page. (Not on Android 14, where Android itself gets in the way)
 - Saving a PDF notebook takes less work: its picture in the library is only redone when the first page changes
