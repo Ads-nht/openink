@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import io.github.parthkinkar.openink.model.Element
+import io.github.parthkinkar.openink.audio.InkDateBlock
 import io.github.parthkinkar.openink.audio.InkMarkBlock
 import io.github.parthkinkar.openink.audio.Recording
 import io.github.parthkinkar.openink.audio.RecordingIndex
@@ -81,7 +82,7 @@ class NotebookStore(root: File) {
             pages = json.optJSONArray("pages").objects().map {
                 Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
                     PdfBackground(p.getString("asset"), p.getInt("page"))
-                }, bookmarked = it.optBoolean("bookmarked", false), source = it.optJSONObject("source")?.let { s ->
+                }, bookmarked = it.optBoolean("bookmarked", false), bookmarkName = it.optString("bookmarkName"), bookmarkedAt = it.optLong("bookmarkedAt"), source = it.optJSONObject("source")?.let { s ->
                     PageSource(s.getString("notebook"), s.getString("page"), s.optInt("number", 1))
                 })
             },
@@ -155,7 +156,11 @@ class NotebookStore(root: File) {
             .put("pages", JSONArray(info.pages.map { page ->
                 PageStyleJson.write(page.style, JSONObject().put("id", page.id)).apply {
                     page.pdf?.let { put("pdf", JSONObject().put("asset", it.asset).put("page", it.pageIndex)) }
-                    if (page.bookmarked) put("bookmarked", true)
+                    if (page.bookmarked) {
+                        put("bookmarked", true)
+                        if (page.bookmarkName.isNotEmpty()) put("bookmarkName", page.bookmarkName)
+                        if (page.bookmarkedAt != 0L) put("bookmarkedAt", page.bookmarkedAt)
+                    }
                     page.source?.let { put("source", JSONObject().put("notebook", it.notebookId).put("page", it.pageId).put("number", it.number)) }
                 }
             }))
@@ -366,11 +371,12 @@ object StrokeCodec {
             buffer.writeTo(out)
         }
         InkMarkBlock.write(out, strokes.map(InkMarks::of))
+        InkDateBlock.write(out, strokes.map(InkMarks::dateOf))
         out.flush()
     }
 
     fun read(input: InputStream): List<Stroke> {
-        val data = DataInputStream(input)
+        val data = DataInputStream(if (input.markSupported()) input else input.buffered())
         require(data.readInt() == MAGIC) { "Not a Openink page file" }
         val version = data.readInt()
         require(version <= VERSION) { "Page was saved by a newer app version ($version)" }
@@ -385,6 +391,7 @@ object StrokeCodec {
             Stroke(Brush.createWithColorIntArgb(family, color, size, epsilon), inputs)
         }
         for ((i, mark) in InkMarkBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.set(it, mark) }
+        for ((i, at) in InkDateBlock.read(data)) strokes.getOrNull(i)?.let { InkMarks.setDate(it, at) }
         return strokes
     }
 }

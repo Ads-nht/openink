@@ -129,6 +129,8 @@ data class StickyElement(
     val folded: Boolean = false,
     val openWidth: Float = 0f,
     val openHeight: Float = 0f,
+    /** When the note was made (clock time in milliseconds); 0 = unknown. */
+    val createdAt: Long = 0,
 ) : Element() {
     /** The top-left corner of the box (turned with the note). */
     fun topLeft(): Pair<Float, Float> = turned(-width / 2, -height / 2).let { (x, y) -> cx + x to cy + y }

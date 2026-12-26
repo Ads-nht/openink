@@ -95,6 +95,7 @@ object Sym {
     const val Inbox = "\uE156"
     const val Info = "\uE88E"
     const val InkEraser = "\uE6D0"
+    const val InkHighlighter = "\uE6D1"
     const val InkPen = "\uE6D3"
     const val IosShare = "\uE6B8"
     const val LassoSelect = "\uEB03"

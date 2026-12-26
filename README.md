@@ -192,6 +192,10 @@ is about 47 MB; AI models are separate, optional downloads.
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag,
   and see which notes nothing links to. A **Related notes** panel does the same inside a notebook
+- **Highlights & notes in one list**: every highlight, sticky note and bookmark of a notebook in a
+  side panel, with its page and colour. Highlights show the text under them, or a small picture of
+  the place. Tap one to jump there; filter by kind or colour, search, sort by page or newest,
+  recolour or delete, name your bookmarks, and copy or share the list as text
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark, on dark grey or pure black.
   Colours that read well on dark paper stay exactly as you picked them, dark ones are lightened;
   sticky notes, tables and other filled boxes keep their colour, dimmed. Dark PDF pages stay as they

@@ -1,3 +1,9 @@
+# 2.17.0
+- Highlights & notes: every highlight, sticky note and bookmark of a notebook in one list. Tap ... at the top right. Highlights show the text under them, or a small picture where there is no text
+- Tap an entry to jump to its place. Filter by kind or colour, search, and sort by page or newest first (Openink remembers dates from this version on)
+- Change a colour, delete, or name a bookmark right in the list
+- Copy or share the list as text, with page numbers
+
 # 2.16.2
 - Fixed: on some devices with Android 14 or newer, finished strokes "bled" downwards, with spikes hanging from the ink. Openink now checks at the start whether your device draws ink right, and uses another way where it doesn't. Your notes were never damaged
 - Writing keeps up better on slower tablets with Android 14 or newer: the ink no longer waits in a queue behind drawings that aren't needed

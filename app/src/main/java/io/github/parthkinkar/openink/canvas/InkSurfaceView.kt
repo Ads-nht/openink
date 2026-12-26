@@ -41,6 +41,7 @@ import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.TextElement
 import io.github.parthkinkar.openink.model.StickyElement
@@ -400,6 +401,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     fun zoomPercent(): Int = (scale / fitScale * 100).roundToInt()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        sideShift = 0f // the free part of the view changed too
         super.onSizeChanged(w, h, oldw, oldh)
         post { rebuildRuler() }
         if (oldw == 0) {
@@ -468,6 +470,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** Keeps the view inside [scrollBounds], centring content that is smaller than the free area. */
+    /** Moves the page sideways past its edge, so a place under an open side panel can be seen ([showMark]). */
+    private var sideShift = 0f
+
     protected fun clampViewport() {
         scrollBounds(bounds)
         val contentW = bounds.width() * scale
@@ -475,13 +480,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val availableW = width - padLeft - padRight
         val freeW = width - chrome.left - chrome.right
         offsetX = if (contentW <= availableW) {
-            padLeft + (availableW - contentW) / 2 - bounds.left * scale
+            padLeft + (availableW - contentW) / 2 - bounds.left * scale + sideShift
         } else if (contentW <= freeW + 1f) {
             // Content as wide as the screen (e.g. after "Zoom to fit content"): fixed sideways,
             // so it only moves up and down.
-            chrome.left + (freeW - contentW) / 2 - bounds.left * scale
+            chrome.left + (freeW - contentW) / 2 - bounds.left * scale + sideShift
         } else {
-            offsetX.coerceIn(width - padRight - bounds.right * scale, padLeft - bounds.left * scale)
+            offsetX.coerceIn(width - padRight - bounds.right * scale + minOf(sideShift, 0f), padLeft - bounds.left * scale + maxOf(sideShift, 0f))
         }
         val availableH = height - padTop - padBottom
         offsetY = if (contentH <= availableH) {
@@ -651,6 +656,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val key = strokeRegions.remove(id) ?: continue
             val stroke = if (real != null) drawn.copy(real) else drawn
             InkMarks.set(stroke, strokeMarks.remove(id))
+            if (InkOrder.isHighlighter(stroke)) InkMarks.setDate(stroke, System.currentTimeMillis())
             // A still tap on writing of the recording being played: go there, no dot of ink.
             if (penTapOnPlayed(key, stroke)) { scribbleStrokes.remove(id); continue }
             val region = region(key, create = true) ?: continue
@@ -1818,6 +1824,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (stroke == null) tapPlayed(screenX(l.x0), screenY(l.y0), PLAYED_PEN_DP) // a still tap leaves no ink
             else region(l.key, create = true)?.let { region ->
                 InkMarks.set(stroke, l.mark)
+                if (InkOrder.isHighlighter(stroke)) InkMarks.setDate(stroke, System.currentTimeMillis())
                 region.strokes += stroke
                 record(listOf(RegionChange(l.key, removed = emptyList(), added = listOf(stroke))))
                 markModified(l.key)
@@ -3344,13 +3351,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** A picture of [area] with these things on it (each with its region's origin). */
     private fun imageJob(
         area: RectF, strokes: List<Triple<Stroke, Float, Float>>, elements: List<Triple<Element, Float, Float>>, includeBackground: Boolean,
+        maxPxPerPt: Float = 4f,
     ): (CanvasStrokeRenderer) -> Bitmap {
         val background = if (includeBackground) backgroundPainter(area) else null
         val dark = includeBackground && paperDarkAt(area.centerX(), area.centerY())
         val pictures = assets?.blocking
         return { renderer ->
             // Sharp but bounded: up to 4 px per point, longest side at most 2400 px.
-            val pxPerPt = minOf(4f, 2400f / maxOf(area.width(), area.height())).coerceAtLeast(0.25f)
+            val pxPerPt = minOf(maxPxPerPt, 2400f / maxOf(area.width(), area.height())).coerceAtLeast(0.25f)
             val bitmap = Bitmap.createBitmap(
                 (area.width() * pxPerPt).roundToInt().coerceAtLeast(1),
                 (area.height() * pxPerPt).roundToInt().coerceAtLeast(1),
@@ -4442,6 +4450,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val s = textSelection ?: return
         val (ox, oy) = searchOrigin(s.block.regionKey) ?: return
         val changes = ChangeSet()
+        val now = System.currentTimeMillis() // the same for every line: they're one passage
         for (box in s.block.lineBoxes(s.from, s.to)) {
             val height = box.height().coerceIn(2f, 120f)
             val to = regionForNewStroke(box.centerX() + ox, box.centerY() + oy) ?: continue
@@ -4452,11 +4461,128 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             batch.add(StrokeInput.create(x = box.right + ox - to.originX - inset, y = y, elapsedTimeMillis = 50L, toolType = InputToolType.MOUSE))
             val stroke = Stroke(Brushes.create(Tool.HIGHLIGHTER, colorArgb, height * 0.9f), batch)
             InkMarks.set(stroke, recordClock?.invoke())
+            InkMarks.setDate(stroke, now)
             to.strokes.add(stroke)
             changes.add(to.key, stroke)
         }
         clearTextSelection()
         changes.commit()
+    }
+
+    // ---- Highlights, notes and bookmarks (the list in the ⋯ menu) ----------------------------------
+
+    /**
+     * What the list needs of one page (or the canvas): its highlighter strokes, sticky notes, and
+     * everything on it, to find the text under a highlight. In region coordinates.
+     */
+    class MarkSource(
+        val snapshot: RegionSnapshot, val page: Page?, val number: Int?,
+        val highlights: List<Stroke>, val notes: List<StickyElement>,
+    )
+
+    /** Every page (or the canvas) that has a highlight, a sticky note or a bookmark. */
+    abstract fun markSources(): List<MarkSource>
+
+    protected fun markSource(snapshot: RegionSnapshot, page: Page?, number: Int?): MarkSource? {
+        val highlights = snapshot.strokes.mapNotNull { p -> p.stroke.takeIf { InkOrder.isHighlighter(it) } }
+        val notes = snapshot.elements.filterIsInstance<StickyElement>()
+        return if (highlights.isEmpty() && notes.isEmpty() && page?.bookmarked != true) null
+        else MarkSource(snapshot, page, number, highlights, notes)
+    }
+
+    /**
+     * Brings [box] of region [key] into the part of the view that [coveredLeft] and [coveredRight]
+     * (pixels under a side panel) leave free, and lights it up. False when it's gone.
+     */
+    fun showMark(key: String, box: RectF, coveredLeft: Float, coveredRight: Float): Boolean {
+        val (ox, oy) = searchOrigin(key) ?: return false
+        clearSelection()
+        clearTextSelection()
+        val place = RectF(box).apply { offset(ox, oy) }
+        sideShift = 0f
+        clampViewport()
+        val margin = 16 * density
+        val left = maxOf(chrome.left, coveredLeft) + margin
+        val right = width - maxOf(chrome.right, coveredRight) - margin
+        val top = chrome.top + margin
+        val bottom = height - chrome.bottom - margin
+        val l = screenX(place.left)
+        val r = screenX(place.right)
+        val dx = when {
+            r - l > right - left || l < left -> left - l
+            r > right -> right - r
+            else -> 0f
+        }
+        if (screenY(place.top) < top || screenY(place.bottom) > bottom) offsetY = (top + bottom) / 2 - place.centerY() * scale
+        val wantedX = offsetX + dx
+        offsetX = wantedX
+        clampViewport()
+        if (abs(wantedX - offsetX) > 1f) {
+            sideShift = wantedX - offsetX
+            offsetX = wantedX
+            clampViewport()
+        }
+        notifyUserScroll()
+        flashPlace(place.apply { inset(-3f, -3f) })
+        redraw()
+        return true
+    }
+
+    /** The side panel closed: the page goes back to its place. */
+    fun endShowMark() {
+        if (sideShift == 0f) return
+        sideShift = 0f
+        clampViewport()
+        redraw()
+    }
+
+    /** Whether [box] of region [key] is shown in night colours now. */
+    fun showsMarkNight(key: String, box: RectF): Boolean =
+        searchOrigin(key)?.let { (ox, oy) -> showsNight(box.centerX() + ox, box.centerY() + oy) } == true
+
+    /** Deletes the highlighter strokes [marks], or gives them the colour [colorArgb]. One undo step. */
+    fun editHighlight(marks: List<Stroke>, colorArgb: Int?) {
+        clearSelection()
+        val wanted = marks.toSet()
+        val changes = ChangeSet()
+        for (key in allRegionKeys()) {
+            val region = region(key, create = false) ?: continue
+            for (i in region.strokes.indices.reversed()) {
+                val s = region.strokes[i]
+                if (s !in wanted) continue
+                changes.remove(key, s)
+                if (colorArgb == null) region.strokes.removeAt(i) else {
+                    val new = InkMarks.carry(s, s.copy(Brushes.recolor(s.brush, colorArgb)))
+                    region.strokes[i] = new
+                    changes.add(key, new)
+                }
+            }
+        }
+        changes.commit()
+    }
+
+    /** Deletes the sticky note [id], or gives it the colour [fillArgb]. One undo step. */
+    fun editSticky(id: String, fillArgb: Int?) {
+        for (key in allRegionKeys()) {
+            val note = region(key, create = false)?.elements?.firstOrNull { it.id == id } as? StickyElement ?: continue
+            if (fillArgb == null) replaceObject(key, note, null)
+            else if (fillArgb != note.fillArgb) replaceObject(key, note, note.copy(fillArgb = fillArgb))
+            return
+        }
+    }
+
+    /** A small picture of [box] in region [key] (its strokes and objects are in [source]). */
+    fun markPictureJob(source: MarkSource, box: RectF): ((CanvasStrokeRenderer) -> Bitmap)? {
+        val (ox, oy) = searchOrigin(source.snapshot.regionKey) ?: return null
+        val area = RectF(box).apply { offset(ox, oy) }
+        val r = RectF()
+        fun <T> near(list: List<T>, bounds: (T) -> Boolean) = list.filter { bounds(it) && RectF.intersects(r, area) }.map { Triple(it, ox, oy) }
+        return imageJob(
+            area,
+            near(source.snapshot.strokes.map { it.stroke }) { SelectionMath.bounds(it, ox, oy, r) },
+            near(source.snapshot.elements) { ElementGeometry.bounds(it, ox, oy, r); true },
+            includeBackground = true, maxPxPerPt = 2f,
+        )
     }
 
     private val textFill = Paint().apply { color = 0x553B82F6 }

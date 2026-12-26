@@ -122,6 +122,9 @@ data class Page(
     val pdf: PdfBackground? = null,
     /** Bookmarked in the page manager (a coloured ribbon on its thumbnail). */
     val bookmarked: Boolean = false,
+    /** What the user called the bookmark ("" = no name), and when it was set (0 = unknown). */
+    val bookmarkName: String = "",
+    val bookmarkedAt: Long = 0,
     /** Set on pages of side notes. */
     val source: PageSource? = null,
 ) {
