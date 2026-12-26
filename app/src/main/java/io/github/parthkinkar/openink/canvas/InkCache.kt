@@ -191,9 +191,10 @@ class InkCache(private val renderer: CanvasStrokeRenderer) {
 
         /**
          * Not on Android 14: there a stroke's mesh may be freed about 5 s after it was last drawn
-         * directly, even while a recording still uses it (see Ink's CanvasMeshRenderer).
+         * directly, even while a recording still uses it (see Ink's CanvasMeshRenderer). Fine
+         * where ink is drawn as paths.
          */
-        val supported = Build.VERSION.SDK_INT != Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        val supported by lazy { Build.VERSION.SDK_INT != Build.VERSION_CODES.UPSIDE_DOWN_CAKE || MeshCheck.broken }
 
         fun groupCount(strokes: Int) = (strokes + GROUP - 1) / GROUP
 

@@ -545,7 +545,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Rendering ---------------------------------------------------------------------------
 
-    protected val renderer: CanvasStrokeRenderer = CanvasStrokeRenderer.create()
+    protected val renderer: CanvasStrokeRenderer = Brushes.createScreenRenderer()
     // Blue, so the eraser outline shows on white and on black paper alike.
     private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -593,6 +593,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private val inProgressLayer = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
+    /** Every movement of a live stroke goes through this one. */
+    private val pacer = InkPacer(this, inProgressLayer) { predictor.predict() }
     /** Which region each in-progress stroke belongs to. */
     private val strokeRegions = mutableMapOf<InProgressStrokeId, String>()
     /** Strokes being drawn in night colours → the real brush to store them with. */
@@ -636,6 +638,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             postDelayed(settleInk, INK_SETTLE_MS)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        pacer.release()
     }
 
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
@@ -1655,7 +1662,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         rulerSnap?.let { snap ->
             // Along the ruler: no prediction (it would be bent off the edge's line anyway).
             val ev = snappedEvent(event, index, MotionEvent.ACTION_MOVE, snap)
-            try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
+            try { pacer.add(ev, activePointerId, id, predicts = false) } finally { ev.recycle() }
             return
         }
         if (holdToStraighten) {
@@ -1670,16 +1677,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             // No prediction: it would run ahead of ink that trails on purpose.
             steadyPressure = event.getPressure(index)
             val ev = mappedEvent(event, index, MotionEvent.ACTION_MOVE) { c, t -> steady.step(c.x, c.y, t); c.x = steady.x; c.y = steady.y }
-            try { inProgressLayer.addToStroke(ev, activePointerId, id, null) } finally { ev.recycle() }
+            try { pacer.add(ev, activePointerId, id, predicts = false) } finally { ev.recycle() }
             return
         }
         predictor.record(event)
-        val prediction = predictor.predict()
-        try {
-            inProgressLayer.addToStroke(event, activePointerId, id, prediction)
-        } finally {
-            prediction?.recycle()
-        }
+        pacer.add(event, activePointerId, id, predicts = true)
     }
 
     // Steady pen lines
@@ -1735,6 +1737,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val mark = strokeMarks.remove(id)
         strokeBrushes.remove(id)
         scribbleStrokes.remove(id)
+        pacer.drop()
         inProgressLayer.cancelStroke(id, null)
         activeStrokeId = null
         // Its width: the pressure it was mostly drawn with.
@@ -2327,14 +2330,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         (event.flags and MotionEvent.FLAG_CANCELED) != 0
                     if (canceled) {
+                        pacer.drop()
                         inProgressLayer.cancelStroke(id, event)
                         strokeRegions.remove(id)
                         strokeBrushes.remove(id)
                     } else if (rulerSnap != null && event.findPointerIndex(activePointerId) >= 0) {
                         val ev = snappedEvent(event, event.findPointerIndex(activePointerId), MotionEvent.ACTION_UP, rulerSnap!!)
+                        pacer.flush()
                         inProgressLayer.finishStroke(ev, activePointerId, id)
                         ev.recycle()
                     } else {
+                        pacer.flush()
                         stabilizer?.let { catchUp(it, event, id) }
                         predictor.record(event)
                         inProgressLayer.finishStroke(event, activePointerId, id)
@@ -2377,6 +2383,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun abortCurrent(event: MotionEvent) {
         when (mode) {
             Mode.DRAW -> activeStrokeId?.let {
+                pacer.drop()
                 inProgressLayer.cancelStroke(it, event)
                 strokeRegions.remove(it)
                 strokeBrushes.remove(it)
@@ -2398,6 +2405,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun resetPointer() {
         removeCallbacks(holdStill)
+        pacer.drop()
         stabilizer = null
         mode = Mode.IDLE
         activePointerId = MotionEvent.INVALID_POINTER_ID

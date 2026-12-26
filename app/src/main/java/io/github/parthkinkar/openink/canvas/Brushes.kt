@@ -218,6 +218,10 @@ object Brushes {
     fun createOffscreenRenderer(): CanvasStrokeRenderer =
         CanvasStrokeRenderer.create(forcePathRendering = true)
 
+    /** Renderer for finished ink on screen: meshes, or paths where the chip draws meshes wrong ([MeshCheck]). */
+    fun createScreenRenderer(): CanvasStrokeRenderer =
+        CanvasStrokeRenderer.create(forcePathRendering = MeshCheck.broken)
+
     private const val KEY_PEN = "pen"
     private const val KEY_EVEN = "-even"
     private const val KEY_HIGHLIGHTER = "highlighter"
