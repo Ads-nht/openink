@@ -52,7 +52,8 @@ import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 private class PreviewRequest(
     val owner: Any,
@@ -169,30 +170,42 @@ internal fun Modifier.stylusPreview(
         }
 }
 
+// One bounded rendering queue for notebook hover previews. Never hold the shared disk
+// dispatcher while opening a PDF page, decoding a bitmap, or rendering annotations.
+@OptIn(ExperimentalCoroutinesApi::class)
+private val notebookPreviewThread = Dispatchers.Default.limitedParallelism(1)
+
 /** Render the notebook's actual first page, including PDF and saved annotations, off the main thread. */
 @Composable
 internal fun Modifier.notebookStylusPreview(notebook: NotebookMeta, enabled: Boolean = true): Modifier {
     val app = LocalContext.current.applicationContext as OpeninkApp
     return stylusPreview(notebook.title, enabled) {
-        withContext(DiskDispatcher) {
-            val store = app.notebookStore
+        val store = app.notebookStore
+        renderPreviewOffDisk<ImageBitmap>(DiskDispatcher, notebookPreviewThread) read@{
             if (notebook.kind == NotebookKind.CANVAS) {
                 // Infinite canvases already have a bounded overview, not a fixed first page.
-                BitmapFactory.decodeFile(store.thumbnailFile(notebook.id).path)?.asImageBitmap()
+                val thumbnail = store.thumbnailFile(notebook.id)
+                val render = { BitmapFactory.decodeFile(thumbnail.path)?.asImageBitmap() }
+                render
             } else {
-                val page = store.readInfo(notebook.id).pages.firstOrNull() ?: return@withContext null
+                val page = store.readInfo(notebook.id).pages.firstOrNull() ?: return@read null
                 val assets = store.assetsDir(notebook.id)
                 val width = hoverPreviewWidth(page.style.width, page.style.height)
-                if (width == 0) return@withContext null
-                PagePainter.renderThumbnail(
-                    page.style,
-                    store.readStrokes(notebook.id, page.id),
-                    store.readPageElements(notebook.id, page.id),
-                    AssetCache(assets).blocking,
-                    Brushes.createOffscreenRenderer(),
-                    width,
-                    page.pdf?.let { assets to it },
-                ).asImageBitmap()
+                if (width == 0) return@read null
+                val strokes = store.readStrokes(notebook.id, page.id)
+                val elements = store.readPageElements(notebook.id, page.id)
+                val render = {
+                    PagePainter.renderThumbnail(
+                        page.style,
+                        strokes,
+                        elements,
+                        AssetCache(assets).blocking,
+                        Brushes.createOffscreenRenderer(),
+                        width,
+                        page.pdf?.let { assets to it },
+                    ).asImageBitmap()
+                }
+                render
             }
         }
     }
