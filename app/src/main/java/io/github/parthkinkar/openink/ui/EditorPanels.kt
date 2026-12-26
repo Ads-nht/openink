@@ -141,7 +141,7 @@ private val thumbnailThread = Dispatchers.Default.limitedParallelism(1)
 private val thumbnailRenderer by lazy { Brushes.createOffscreenRenderer() }
 
 /** Colour of a set bookmark ribbon: a warm red that shows on white, coloured and black paper. */
-private val BookmarkRed = Color(0xFFE03131)
+internal val BookmarkRed = Color(0xFFE03131)
 
 /**
  * Page manager (page notebooks only): a thumbnail of every page, drawn as it scrolls into view.

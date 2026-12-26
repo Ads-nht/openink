@@ -262,6 +262,9 @@ internal fun RightCluster(
     /** The Related notes panel: whether it's open, and its button. */
     relatedOpen: Boolean = false,
     onRelated: (() -> Unit)? = null,
+    /** The list of highlights, notes and bookmarks: whether it's open, and its button. */
+    marksOpen: Boolean = false,
+    onMarks: (() -> Unit)? = null,
     /** Audio recordings: the microphone button (a red timer while recording) and whether its card is open. */
     record: RecordButtonUi? = null,
     /** Focus timer chip/button and portrait panel row. */
@@ -280,7 +283,7 @@ internal fun RightCluster(
     LaunchedEffect(viewOnly) { panel = false }
     // Leaving view-only is one tap, also in portrait: there the buttons show too.
     val buttons = !compact || viewOnly
-    val dot = splitOpen || notesHidden || tasksOpen || relatedOpen || (!buttons && night)
+    val dot = splitOpen || notesHidden || tasksOpen || relatedOpen || marksOpen || (!buttons && night)
     Box {
         FloatingBar(dock = true) {
             BarLine(vertical = false, dock = true) {
@@ -328,6 +331,7 @@ internal fun RightCluster(
                 PanelSwitchRow(Sym.SplitscreenRight, "Side by side", "Notes or a notebook", splitOpen) { panel = false; onSplit() }
                 if (onNotesHidden != null) PanelSwitchRow(Sym.Layers, "Hide my notes", "Show only the PDF", notesHidden) { panel = false; onNotesHidden(it) }
                 CardDivider()
+                if (onMarks != null) PanelRow(Sym.InkHighlighter, "Highlights & notes", "With bookmarks, in one list", chevron = true, dot = marksOpen) { panel = false; onMarks() }
                 if (onTasks != null) PanelRow(Sym.Checklist, "Tasks", "To-dos of this notebook", chevron = true, dot = tasksOpen) { panel = false; onTasks() }
                 if (onRelated != null) PanelRow(Sym.Hub, "Related notes", "Links & shared terms", chevron = true, dot = relatedOpen) { panel = false; onRelated() }
                 // The page actions change the notebook, so view-only has none.

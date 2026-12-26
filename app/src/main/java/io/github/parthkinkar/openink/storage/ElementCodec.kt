@@ -55,6 +55,7 @@ object ElementCodec {
                 .put("baseHeight", e.baseHeight.toDouble())
                 .put("bold", e.bold).put("italic", e.italic).put("underline", e.underline).put("strike", e.strike)
                 .put("align", e.align).put("valign", e.valign)
+                .apply { if (e.createdAt != 0L) put("created", e.createdAt) }
             is TableElement -> o.put("type", "table")
                 .put("cols", JSONArray(e.colWidths.map { it.toDouble() })).put("rows", JSONArray(e.rowHeights.map { it.toDouble() }))
                 .put("cells", JSONArray(e.cells.map { c ->
@@ -115,6 +116,7 @@ object ElementCodec {
                 bold = o.optBoolean("bold"), italic = o.optBoolean("italic"),
                 underline = o.optBoolean("underline"), strike = o.optBoolean("strike"),
                 align = o.optString("align", "LEFT"), valign = o.optString("valign", "TOP"),
+                createdAt = o.optLong("created"),
             ).let { if (o.optBoolean("folded")) it.fold() else it }
             "table" -> {
                 fun floats(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } }.orEmpty()

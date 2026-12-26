@@ -63,6 +63,9 @@ object NightMode {
     private val greyPaint by lazy { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(greyMatrix)) } }
     private val blackPaint by lazy { Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(blackMatrix)) } }
 
+    /** The night colours as a colour matrix (4 × 5), for pictures of pages shown in the app's own screens. */
+    fun matrix(): FloatArray = if (blackPaper) blackMatrix else greyMatrix
+
     private fun argb(a: Int, r: Int, g: Int, b: Int) = (a shl 24) or (r shl 16) or (g shl 8) or b
 
     /** How one colour looks in night mode (the same maths as the filter), keeping its alpha. */

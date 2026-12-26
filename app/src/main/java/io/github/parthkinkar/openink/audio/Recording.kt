@@ -70,9 +70,11 @@ object InkMarkBlock {
         }
     }
 
-    /** The marks by stroke index; empty for files without them. A damaged block never costs the ink. */
+    /** The marks by stroke index; empty for files without them ([data] must support mark/reset). A damaged block never costs the ink. */
     fun read(data: DataInputStream): Map<Int, InkMark> = try {
-        if (data.readInt() != MAGIC) emptyMap() else {
+        data.mark(4)
+        // Something else follows the ink (InkDateBlock): left for its own reader.
+        if (data.readInt() != MAGIC) { data.reset(); emptyMap() } else {
             val ids = List(data.readInt().also { require(it in 0..100_000) }) { data.readUTF() }
             val n = data.readInt()
             val out = HashMap<Int, InkMark>()
@@ -89,6 +91,36 @@ object InkMarkBlock {
     } catch (_: java.io.IOException) {
         emptyMap()
     } catch (_: IllegalArgumentException) {
+        emptyMap()
+    }
+}
+
+/**
+ * The last optional part of an `.ink` file, after [InkMarkBlock]: when each highlighter stroke was
+ * drawn. Older app versions don't read this far.
+ *
+ * ```
+ * int  magic "DATE"
+ * int  number of dates, then each: int stroke index, long clock time in milliseconds
+ * ```
+ */
+object InkDateBlock {
+    private const val MAGIC = 0x44415445 // "DATE"
+
+    /** [dates] by stroke index, 0 = none. */
+    fun write(out: DataOutputStream, dates: List<Long>) {
+        val n = dates.count { it != 0L }
+        if (n == 0) return
+        out.writeInt(MAGIC)
+        out.writeInt(n)
+        dates.forEachIndexed { i, at -> if (at != 0L) { out.writeInt(i); out.writeLong(at) } }
+    }
+
+    /** The dates by stroke index; empty for files without them. */
+    fun read(data: DataInputStream): Map<Int, Long> = try {
+        if (data.readInt() != MAGIC) emptyMap()
+        else HashMap<Int, Long>().also { out -> repeat(data.readInt()) { out[data.readInt()] = data.readLong() } }
+    } catch (_: java.io.IOException) {
         emptyMap()
     }
 }

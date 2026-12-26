@@ -102,6 +102,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
     /** Search results on the canvas are in canvas coordinates. */
     override fun searchOrigin(key: String): Pair<Float, Float> = 0f to 0f
 
+    override fun markSources() = listOfNotNull(markSource(textSnapshot(0f, 0f), page = null, number = null))
+
     override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot {
         val ordered = tiles.toSortedMap().values // the search index's order
         return RegionSnapshot(CANVAS_REGION, ordered.flatMap { t -> t.strokes.map { PlacedStroke(it) } }, ordered.flatMap { it.elements }, null, 0f)

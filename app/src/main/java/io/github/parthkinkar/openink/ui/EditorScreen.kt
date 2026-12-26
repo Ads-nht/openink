@@ -407,6 +407,9 @@ fun EditorScreen(
     var makeTaskInk by remember { mutableStateOf<List<io.github.parthkinkar.openink.ai.PlacedStroke>?>(null) }
     var tasksPanel by remember(notebookId) { mutableStateOf(false) }
     var relatedPanel by remember(notebookId) { mutableStateOf(false) }
+    var marksPanel by remember(notebookId) { mutableStateOf(false) }
+    /** Bumped with every change of the notebook's content or pages, for the list of highlights. */
+    var marksTick by remember { mutableIntStateOf(0) }
     /** The focus timer card under its chip / button. */
     var focusCard by remember { mutableStateOf(false) }
     val taskJump = remember(notebookId) { TaskJump.take(notebookId) }
@@ -452,8 +455,8 @@ fun EditorScreen(
         view.apply {
             // Undo/redo can change the paper (template), so the pen palette re-checks it too.
             onHistoryChanged = { u, r -> canUndo = u; canRedo = r; viewportTick++ }
-            onRegionModified = session::regionModified
-            onStructureChanged = { session.structureChanged(); if (!pane.second) split.pagesChanged() }
+            onRegionModified = { session.regionModified(it); marksTick++ }
+            onStructureChanged = { session.structureChanged(); marksTick++; if (!pane.second) split.pagesChanged() }
             onViewportChanged = { viewportTick++; if (!pane.second) split.follow() }
             onTouched = { stylus -> split.touched(pane.second, stylus) }
             onSelectionChanged = { selectionTick++ }
@@ -485,6 +488,7 @@ fun EditorScreen(
 
     // ---- Selecting text with a long press -------------------------------------------------------
     val textFinder = remember(notebookId) { TextFinder(app.ai, app.notebookStore) }
+    val marks = remember(notebookId) { io.github.parthkinkar.openink.marks.MarksState(notebookId, textFinder) }
     // A web or mail link of an imported PDF was tapped: asks before opening it.
     var pdfLink by remember { mutableStateOf<String?>(null) }
 
@@ -598,7 +602,7 @@ fun EditorScreen(
         val (cx, _, visibleW) = surface.visibleCenterAndSize().toList()
         val visibleRight = cx + visibleW / 2 - 8f
         val left = if (width == null && tapLeft + w > visibleRight) maxOf(visibleRight - w, cx - visibleW / 2) else tapLeft
-        val blank = sticky.applyTo(StickyElement(newId(), left + w / 2, top + h / 2, w, h, 0f, "", 0f, 0, 0, baseHeight = h))
+        val blank = sticky.applyTo(StickyElement(newId(), left + w / 2, top + h / 2, w, h, 0f, "", 0f, 0, 0, baseHeight = h, createdAt = System.currentTimeMillis()))
         stickyValue = TextFieldValue("")
         stickyEditing = StickyEditing(blank, null, null)
     }
@@ -1308,9 +1312,11 @@ fun EditorScreen(
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
-            onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) { relatedPanel = false; aiPanel = null } },
+            onTasks = { commitTyping(); tasksPanel = !tasksPanel; if (tasksPanel) { relatedPanel = false; marksPanel = false; aiPanel = null } },
             relatedOpen = relatedPanel,
-            onRelated = { commitTyping(); relatedPanel = !relatedPanel; if (relatedPanel) { tasksPanel = false; aiPanel = null } },
+            onRelated = { commitTyping(); relatedPanel = !relatedPanel; if (relatedPanel) { tasksPanel = false; marksPanel = false; aiPanel = null } },
+            marksOpen = marksPanel,
+            onMarks = { commitTyping(); marksPanel = !marksPanel; if (marksPanel) { tasksPanel = false; relatedPanel = false; aiPanel = null } },
             focus = focus,
             focusOpen = focusCard,
             splitOpen = split.split.open,
@@ -1340,6 +1346,7 @@ fun EditorScreen(
             onSummarize = {
                 commitTyping()
                 aiPanel = if (aiPanel == null) AiPanelSource.Notebook else null
+                if (aiPanel != null) marksPanel = false
             },
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitTyping(); onOpenNotebook(it) } },
@@ -1372,7 +1379,7 @@ fun EditorScreen(
                     night = nightShown,
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
-                    onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false },
+                    onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
                     onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
                     onSend = if (canSend) ::sendSelection else null,
@@ -1456,7 +1463,28 @@ fun EditorScreen(
                     ),
             )
         }
-        aiPanel?.takeIf { !tasksPanel && !relatedPanel }?.let { source ->
+        if (marksPanel && loaded && !tasksPanel && !relatedPanel && !searching) {
+            val left = position == ToolbarPosition.RIGHT && !viewOnly
+            MarksPanel(
+                state = marks,
+                surface = surface,
+                title = title,
+                tick = marksTick,
+                viewOnly = viewOnly,
+                night = nightShown,
+                inkPalette = paletteId,
+                onClose = { marksPanel = false },
+                onLeft = left,
+                modifier = Modifier
+                    .align(if (left) Alignment.TopStart else Alignment.TopEnd)
+                    .padding(
+                        top = panelTop,
+                        bottom = chrome.bottom + 6.dp,
+                        start = 6.dp, end = 6.dp,
+                    ),
+            )
+        }
+        aiPanel?.takeIf { !tasksPanel && !relatedPanel && !marksPanel }?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
             key(source) {
                 SummaryPanel(
@@ -1508,6 +1536,7 @@ fun EditorScreen(
                     val region = surface.textSelectionRegionKey()
                     if (!text.isNullOrBlank() && region != null) {
                         aiPanel = AiPanelSource.Text(text, region, surface.textSelectionDocBounds())
+                        marksPanel = false
                         surface.clearTextSelection()
                     }
                 })

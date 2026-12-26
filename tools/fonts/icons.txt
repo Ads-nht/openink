@@ -173,3 +173,4 @@ splitscreen_right
 layers
 layers_clear
 move_item
+ink_highlighter

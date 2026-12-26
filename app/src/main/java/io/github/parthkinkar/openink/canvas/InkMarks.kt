@@ -18,6 +18,15 @@ object InkMarks {
         if (mark != null) synchronized(marks) { marks[stroke] = mark }
     }
 
-    /** [to] is [from] in another form: it keeps its moment. Returns [to]. */
-    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)) }
+    private val dates = WeakHashMap<Stroke, Long>()
+
+    /** When a highlighter stroke was drawn (clock time in milliseconds); 0 = unknown, also for the pen. */
+    fun dateOf(stroke: Stroke): Long = synchronized(dates) { dates[stroke] } ?: 0L
+
+    fun setDate(stroke: Stroke, at: Long) {
+        if (at != 0L) synchronized(dates) { dates[stroke] = at }
+    }
+
+    /** [to] is [from] in another form: it keeps its moment and date. Returns [to]. */
+    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)); setDate(it, dateOf(from)) }
 }

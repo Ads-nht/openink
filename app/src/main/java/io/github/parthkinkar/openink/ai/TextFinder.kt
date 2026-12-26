@@ -66,6 +66,38 @@ class TextFinder(private val ai: AiManager, private val notebooks: NotebookStore
         return null
     }
 
+    /**
+     * Every text of a page (or the canvas) that has something in [near] (region coordinates), each
+     * in reading order. Handwriting is only read where it lies under [near].
+     */
+    suspend fun textsNear(notebookId: String, snapshot: RegionSnapshot, near: List<RectF>): List<List<Word>> {
+        val out = ArrayList<List<Word>>()
+        fun touches(box: RectF) = near.any { RectF.intersects(it, box) }
+        for (e in snapshot.elements) if (e is TextElement) typedWords(e).let { w -> if (w.any { touches(it.box) }) out += w }
+        if (ai.canReadInk) {
+            val lines = withContext(Dispatchers.Default) { InkLines.group(snapshot.strokes) }.filter { touches(it.box) }
+            if (lines.isNotEmpty()) {
+                val texts = ai.lineTexts(notebookId, snapshot.regionKey, lines)
+                var n = 0
+                out += lines.zip(texts).flatMap { (line, text) -> if (text.isBlank()) emptyList() else inkWords(line, text, n++) }
+            }
+        }
+        val bg = snapshot.pdf ?: return out
+        val assets = notebooks.assetsDir(notebookId)
+        val key = "$notebookId/${bg.asset}#${bg.pageIndex}"
+        var printed = emptyList<Word>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            printed = pdfWords.get(key) ?: withContext(Dispatchers.IO) {
+                runCatching { embeddedWords(File(assets, bg.asset), bg.pageIndex) }.getOrDefault(emptyList())
+            }.also { pdfWords.put(key, it) }
+        }
+        if (printed.isEmpty() && ai.canReadPdf) {
+            printed = ocrWords.get(key) ?: ai.pdfWords(assets, bg, snapshot.width).also { ocrWords.put(key, it) }
+        }
+        out += printed
+        return out.filter { it.isNotEmpty() }
+    }
+
     /** The words of a text box, where its layout puts them. */
     private fun typedWords(e: TextElement): List<Word> {
         val layout = TextMeasure.layout(e, e.width)

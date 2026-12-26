@@ -319,6 +319,11 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         }
     }
 
+    override fun markSources(): List<MarkSource> = pages.mapIndexedNotNull { i, state ->
+        val snapshot = RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
+        markSource(snapshot, state.page, i + 1)
+    }
+
     override fun textSnapshot(docX: Float, docY: Float): RegionSnapshot? {
         val i = pages.indices.firstOrNull { i ->
             val style = pages[i].page.style
@@ -498,7 +503,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         clearSelection()
         // New stroke and object instances: strokes are matched by identity (selection, undo).
         val copy = PageState(
-            source.page.copy(id = newId(), bookmarked = false),
+            source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0),
             source.strokes.map { InkMarks.carry(it, Stroke(it.brush, it.inputs)) }.toMutableList(),
             source.elements.map { it.withNewId() }.toMutableList(),
         )
@@ -550,8 +555,16 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     fun setBookmarked(index: Int, bookmarked: Boolean) {
         val state = pages.getOrNull(index) ?: return
         if (state.page.bookmarked == bookmarked) return
-        state.page = state.page.copy(bookmarked = bookmarked)
+        state.page = state.page.copy(bookmarked = bookmarked, bookmarkName = "", bookmarkedAt = if (bookmarked) System.currentTimeMillis() else 0)
         keepPage(state.page.id)
+        onStructureChanged()
+    }
+
+    /** Names the bookmark of page [pageId] ("" = no name). */
+    fun nameBookmark(pageId: String, name: String) {
+        val state = pages.firstOrNull { it.page.id == pageId && it.page.bookmarked } ?: return
+        if (state.page.bookmarkName == name) return
+        state.page = state.page.copy(bookmarkName = name)
         onStructureChanged()
     }
 
