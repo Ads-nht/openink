@@ -55,9 +55,9 @@ class GutterScrollTest {
         assertFalse(near(120f, 900f, left = 180f, top = 650f, width = 240f))
     }
 
-    @Test fun onlyPenAndHighlighterStartingOutsideCanPan() {
+    @Test fun onlyPenHighlighterAndStickyStartingOutsideCanPan() {
         for (tool in Tool.entries) {
-            val allowed = tool == Tool.PEN || tool == Tool.HIGHLIGHTER
+            val allowed = tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.STICKY
             assertEquals(allowed, GutterScroll.shouldPan(tool, stylus = true, erasing = false) { true })
             assertFalse(GutterScroll.shouldPan(tool, stylus = true, erasing = false) { false })
             assertFalse(GutterScroll.shouldPan(tool, stylus = false, erasing = false) { true })
