@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
+/** How long the pen rests over a card before its preview shows; the same as for button names. */
+private const val PREVIEW_DELAY_MS = 500L
+
 private class PreviewRequest(
     val owner: Any,
     val title: String,
@@ -81,20 +85,23 @@ private val LocalPreview = staticCompositionLocalOf<PreviewState?> { null }
  * Non-interactive overlay in the existing Compose tree (not a focusable Popup).
  * Its contents have no pointer handlers, so clicks, drags and hover hit-testing
  * continue to reach the original controls beneath it.
+ * With the switch in Settings off, the cards don't listen to the pen at all.
  */
 @Composable
 internal fun StylusPreviewHost(
     modifier: Modifier = Modifier,
     content: @Composable BoxWithConstraintsScope.() -> Unit,
 ) {
+    val app = LocalContext.current.applicationContext as OpeninkApp
+    val settings by app.settings.state.collectAsState()
     val state = remember { PreviewState() }
     var origin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
-        CompositionLocalProvider(LocalPreview provides state) { content(this@BoxWithConstraints) }
+        CompositionLocalProvider(LocalPreview provides state.takeIf { settings.hoverPreviews }) { content(this@BoxWithConstraints) }
         val request = state.current
         if (request != null) key(request) {
             val bitmap by produceState<ImageBitmap?>(null, request) {
-                delay(250)
+                delay(PREVIEW_DELAY_MS)
                 value = try {
                     request.load()
                 } catch (e: CancellationException) {

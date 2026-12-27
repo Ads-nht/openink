@@ -623,6 +623,16 @@ private fun CategoryBody(
                         )
                     }
                     SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_previews")) {
+                        SettingsSwitchRow(
+                            title = "Previews under a hovering pen",
+                            hint = "Hold the pen just above a notebook or a page in the page manager to see it larger.",
+                            checked = settings.hoverPreviews,
+                            onChange = repo::setHoverPreviews,
+                            highlighted = highlightedId == "appearance_hover_previews",
+                        )
+                    }
+                    SettingsInsetRule()
                     Box(Modifier.flashScrollTarget(highlightedId == "appearance_darken_pics")) {
                         SettingsSwitchRow(
                             title = "Darken pictures in night mode",
@@ -1217,6 +1227,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
     SettingsSearchEntry("appearance_pure_black", "Pure black", "Appearance", SettingsCategory.APPEARANCE, "amoled oled theme dark true black"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
+    SettingsSearchEntry("appearance_hover_previews", "Previews under a hovering pen", "Appearance", SettingsCategory.APPEARANCE, "hover stylus s pen preview peek thumbnail notebook page"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
