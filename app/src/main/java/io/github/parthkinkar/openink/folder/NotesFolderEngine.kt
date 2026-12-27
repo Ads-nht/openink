@@ -102,6 +102,12 @@ class NotesFolderEngine(
             st.takeOver = false
             persist()
         } else checkOwner(data)
+        if (st.refresh) {
+            for ((id, s) in st.notebooks.toMap()) st.notebooks[id] = s.copy(modifiedAt = 0, pdfOf = -1)
+            st.written.clear()
+            st.refresh = false
+            persist()
+        }
 
         val lib = source.library()
         val live = lib.notebooks.map { it.id }.toSet()
@@ -131,6 +137,8 @@ class NotesFolderEngine(
         }
         tidyFolders(st, home, places)
         writeLibrary(st, data)
+        // Only now: the folder in use has everything, so the copies aren't needed.
+        if (full || st.copies < 0) try { st.copies = oldCopies()?.items?.size ?: 0 } catch (e: FolderHidden) { /* the next run */ }
         st.lastSaved = now()
         st.error = null
         persist()
@@ -277,6 +285,56 @@ class NotesFolderEngine(
             .put("saved", NotesFolderState.savedToJson(st.notebooks)).put("pdfFolders", JSONArray(st.pdfFolders.sorted()))
         val same = json.toString()
         writeIfChanged(st, data, LIBRARY, json.put("savedAt", now()).toString(), compare = same)
+    }
+
+    // ---- Old copies --------------------------------------------------------------------------
+
+    /** [onlyThere]: how many notebooks in them are no longer in the library (deleted since). */
+    class OldCopies internal constructor(internal val items: List<Pair<String, TreeItem>>, val onlyThere: Int) {
+        val count get() = items.size
+    }
+
+    /**
+     * Data folders this tablet left behind while Android 16 claimed that the folder was empty (see
+     * [SafTree.list]): "Openink data (don't edit) (1)", and the one in "Openink" when the next run
+     * began again beside it. Not another tablet's, and nothing with other files in it.
+     */
+    fun oldCopies(): OldCopies? {
+        val home = home(make = false) ?: return null
+        val used = walker.child(home, DATA) ?: return null
+        val found = walker.list(home).filter { it.folder && COPY.matches(it.name) }.map { home to it }.toMutableList()
+        if (home == rootId) walker.child(rootId, HOME)?.takeIf { it.folder }?.let { h -> walker.child(h.id, DATA)?.let { found += h.id to it } }
+        if (found.isEmpty()) return null
+        val current = walker.child(used.id, NOTEBOOKS)?.let { n -> walker.list(n.id).map { it.name } }.orEmpty().toSet() + source.library().notebooks.map { it.id }
+        val gone = HashSet<String>()
+        val ours = found.filter { (_, copy) ->
+            val inside = walker.list(copy.id)
+            if (inside.any { it.name.removeSuffix(TreeWalker.PART) !in OUR_FILES }) return@filter false
+            val ids = inside.firstOrNull { it.name == NOTEBOOKS && it.folder }?.let { n -> walker.list(n.id).map { it.name } }.orEmpty()
+            val by = runCatching { JSONObject(readText(copy.id, LIBRARY)!!).getString("device") }.getOrNull()
+            // A run that was cut off left no library.json: then only when it has nothing of its own.
+            (if (by != null) by == device else ids.all { it in current }).also { if (it) gone += ids - current }
+        }
+        return if (ours.isEmpty()) null else OldCopies(ours, gone.size)
+    }
+
+    /** How much space they take. */
+    fun sizeOf(copies: OldCopies): Long {
+        fun size(folder: String): Long = walker.tree.list(folder).sumOf { if (it.folder) size(it.id) else maxOf(it.size, 0) }
+        return copies.items.sumOf { size(it.second.id) }
+    }
+
+    /** Deletes them for good. */
+    fun remove(copies: OldCopies, progress: (done: Int) -> Unit) {
+        copies.items.forEachIndexed { i, (parent, copy) ->
+            progress(i)
+            walker.delete(parent, copy)
+            // The "Openink" folder around it, when nothing else is left in it.
+            if (parent != rootId && walker.child(rootId, HOME)?.id == parent && walker.child(rootId, DATA) != null) {
+                val empty = try { walker.tree.list(parent).isEmpty() } catch (e: FolderHidden) { false }
+                if (empty) walker.child(rootId, HOME)?.let { walker.delete(rootId, it) }
+            }
+        }
     }
 
     // ---- Deleted notebooks -------------------------------------------------------------------
@@ -481,6 +539,8 @@ class NotesFolderEngine(
         const val TASKS = "tasks.json"
         const val GRAPH = "graph.json"
         private val EXTRAS = listOf(TASKS, GRAPH)
+        private val COPY = Regex(Regex.escape(DATA) + " \\(\\d+\\)")
+        private val OUR_FILES = setOf(NOTEBOOKS, LIBRARY, TASKS, GRAPH)
         private const val INFO = "deleted.json"
         const val FORMAT = 1
         private const val UNNAMED = "Notebook without a name"

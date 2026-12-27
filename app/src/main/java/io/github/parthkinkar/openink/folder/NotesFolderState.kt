@@ -23,6 +23,13 @@ class NotesFolderState(
     val pdfFolders: MutableSet<String> = ConcurrentHashMap.newKeySet(),
     /** What `library.json`, `tasks.json`, `graph.json` in the folder were last written as. */
     val written: MutableMap<String, String> = ConcurrentHashMap(),
+    /**
+     * Everything has to be written once more. Before 2.17.2 a notebook saved into one of the
+     * [NotesFolderEngine.oldCopies] counted as saved, and the folder in use kept an older version.
+     */
+    var refresh: Boolean = false,
+    /** How many old copies there are; -1: not looked yet. */
+    var copies: Int = -1,
 ) {
     /** One notebook as it is in the folder. */
     data class Saved(
@@ -42,7 +49,7 @@ class NotesFolderState(
         .put("tree", tree).put("label", label).put("pdfCopies", pdfCopies)
         .put("lastSaved", lastSaved).put("error", error ?: JSONObject.NULL).put("takeOver", takeOver)
         .put("notebooks", savedToJson(notebooks)).put("pdfFolders", JSONArray(pdfFolders.sorted()))
-        .put("written", JSONObject(written as Map<*, *>))
+        .put("written", JSONObject(written as Map<*, *>)).put("refresh", refresh).put("copies", copies)
 
     companion object {
         fun parse(o: JSONObject) = NotesFolderState(
@@ -51,6 +58,7 @@ class NotesFolderState(
             notebooks = savedFromJson(o.optJSONObject("notebooks")),
             pdfFolders = o.optJSONArray("pdfFolders").texts().toCollection(ConcurrentHashMap.newKeySet()),
             written = o.optJSONObject("written")?.let { w -> w.keys().asSequence().associateWith { w.getString(it) } }.orEmpty().toMap(ConcurrentHashMap()),
+            refresh = o.optBoolean("refresh", true), copies = o.optInt("copies", -1),
         )
 
         fun savedToJson(all: Map<String, Saved>) = JSONObject().apply {

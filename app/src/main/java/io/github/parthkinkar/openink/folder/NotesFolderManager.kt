@@ -71,6 +71,8 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         val error: String? = null,
         /** The folder must be picked again (access lost, or another tablet uses it). */
         val pickAgain: Boolean = false,
+        /** Data folders left over from before 2.17.1, that the user may remove. */
+        val oldCopies: Int = 0,
     )
 
     private val file = File(app.noBackupFilesDir, "notes_folder.json")
@@ -100,16 +102,19 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         watch(app.library.state.map { s -> Triple(s.folders, s.notebooks, s.tags) })
         watch(app.tasks.state.map { it.rev })
         watch(app.graph.store.state.map { it.rev })
+        if (current?.refresh == true) request(EDIT_DELAY_MS)
     }
 
     private fun load(): NotesFolderState? = if (!file.exists()) null else runCatching { NotesFolderState.parse(JSONObject(file.readText())) }.getOrNull()
+        // Only Android 16 hides folders.
+        ?.also { if (Build.VERSION.SDK_INT < 36) it.refresh = false }
 
     private fun persist(st: NotesFolderState) = synchronized(lock) {
         if (st === current) writeAtomically(file) { it.write(st.toJson().toString().toByteArray()) }
     }
 
     private fun statusOf(st: NotesFolderState?, running: Boolean = false, pickAgain: Boolean = false) =
-        if (st == null) Status() else Status(true, st.label, st.pdfCopies, running, 0, 0, st.lastSaved, st.error, pickAgain)
+        if (st == null) Status() else Status(true, st.label, st.pdfCopies, running, 0, 0, st.lastSaved, st.error, pickAgain, maxOf(st.copies, 0))
 
     private fun engine(tree: Uri) = NotesFolderEngine(SafTree(app.contentResolver, tree), Source(), device, deviceName, File(app.cacheDir, "notes_folder"))
 
@@ -175,6 +180,33 @@ class NotesFolderManager(private val app: OpeninkApp, private val scope: Corouti
         _status.value = _status.value.copy(pdfCopies = on)
         scope.launch(Dispatchers.IO) { persist(st) }
         request(0)
+    }
+
+    // ---- Old copies --------------------------------------------------------------------------
+
+    /** The old copies in the folder, or null when there are none. */
+    suspend fun oldCopies(): NotesFolderEngine.OldCopies? = withContext(Dispatchers.IO) {
+        val st = current ?: return@withContext null
+        runLock.withLock { engine(Uri.parse(st.tree)).oldCopies() }
+    }
+
+    suspend fun sizeOf(copies: NotesFolderEngine.OldCopies): Long = withContext(Dispatchers.IO) {
+        engine(Uri.parse((current ?: return@withContext 0).tree)).sizeOf(copies)
+    }
+
+    /** Deletes the old copies for good. They're looked for again: the folder may have changed. */
+    suspend fun removeOldCopies(progress: (done: Int, total: Int) -> Unit) = withContext(Dispatchers.IO) {
+        val st = current ?: return@withContext
+        runLock.withLock {
+            val engine = engine(Uri.parse(st.tree))
+            try {
+                engine.oldCopies()?.let { c -> engine.remove(c) { progress(it, c.count) } }
+            } finally {
+                runCatching { st.copies = engine(Uri.parse(st.tree)).oldCopies()?.count ?: 0 }
+                persist(st)
+                if (st === current) _status.value = statusOf(st)
+            }
+        }
     }
 
     // ---- Deleted notebooks -------------------------------------------------------------------

@@ -3,6 +3,7 @@ package io.github.parthkinkar.openink.ui
 import android.net.Uri
 import android.os.Build
 import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -86,6 +87,7 @@ internal fun NotesFolderCard(highlighted: Boolean) {
     val pick = rememberNotesFolderPicker()
     var confirmStop by remember { mutableStateOf(false) }
     var showDeleted by remember { mutableStateOf(false) }
+    var showCopies by remember { mutableStateOf(false) }
     val c = Oi.colors
 
     SettingsGroup {
@@ -140,6 +142,14 @@ internal fun NotesFolderCard(highlighted: Boolean) {
                 onClick = { showDeleted = true },
             )
         }
+        if (!status.pickAgain && status.oldCopies > 0) {
+            SettingsInsetRule()
+            SettingsValueChevronRow(
+                title = "Remove ${plural(status.oldCopies, "old copy", "old copies")}",
+                hint = "A fault in Android made Openink save extra copies of your notes in this folder. They aren't needed any more.",
+                onClick = { showCopies = true },
+            )
+        }
         SettingsInsetRule()
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -162,6 +172,66 @@ internal fun NotesFolderCard(highlighted: Boolean) {
         onDismiss = { confirmStop = false },
     )
     if (showDeleted) DeletedNotebooksDialog(folder) { showDeleted = false }
+    if (showCopies) OldCopiesDialog(folder) { showCopies = false }
+}
+
+/** The copies made while Android 16 claimed that the folder was empty: what they are, and Delete. */
+@Composable
+private fun OldCopiesDialog(folder: NotesFolderManager, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var looking by remember { mutableStateOf(true) }
+    var copies by remember { mutableStateOf<NotesFolderEngine.OldCopies?>(null) }
+    var size by remember { mutableStateOf<Long?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            copies = folder.oldCopies()
+            looking = false
+            size = copies?.let { folder.sizeOf(it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (looking) problem = "Openink can't read the folder right now. Try again later."
+        }
+    }
+    val c = copies
+    OiDialog(onDismiss = { if (working == null) onDone() }, width = 520.dp, gap = 16.dp) {
+        DlgTitle(if (c == null) "Old copies" else "Delete ${plural(c.count, "old copy", "old copies")}?")
+        when {
+            problem != null -> DlgError(problem!!)
+            working != null -> DlgProgress(working!!)
+            looking -> DlgProgress("Looking in the folder…")
+            c == null -> DlgText("There are no old copies in this folder.")
+            else -> {
+                DlgText("Android sometimes claimed that this folder was empty, so Openink saved your notes in it again and again. All your notebooks are in the folder that's in use, so these can go. This can't be undone.")
+                if (c.onlyThere > 0) DlgHint("${plural(c.onlyThere, "notebook")} in them ${if (c.onlyThere == 1) "isn't" else "aren't"} in your library, because you deleted ${if (c.onlyThere == 1) "it" else "them"}.")
+                DlgHint(size?.let { "Frees " + Formatter.formatShortFileSize(context, it) } ?: "Working out the size…")
+            }
+        }
+        DlgActions {
+            DlgButton(if (c == null || problem != null) "Close" else "Cancel", onDone, DlgKind.Quiet, enabled = working == null, padding = PaddingValues(horizontal = 12.dp))
+            if (c != null && problem == null) DlgButton(
+                "Delete",
+                {
+                    working = "Deleting…"
+                    scope.launch {
+                        try {
+                            withContext(NonCancellable) { folder.removeOldCopies { done, total -> working = "Deleting ${done + 1} of $total…" } }
+                            Toast.makeText(context, "Old copies deleted", Toast.LENGTH_SHORT).show()
+                            onDone()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            problem = "Not all copies could be deleted. Try again later."
+                        } finally { working = null }
+                    }
+                },
+                DlgKind.Danger, enabled = working == null, padding = PaddingValues(horizontal = 24.dp),
+            )
+        }
+    }
 }
 
 private sealed interface NotesFolderStep {
