@@ -219,7 +219,10 @@ is about 47 MB; AI models are separate, optional downloads.
   gestures; switch those off in Android's settings to use them here
 - **Button names**: hold the pen just above a button in a notebook to see what it does
 - **Hover previews**: hold the pen just above a notebook in the library, or a page in the page manager,
-  to see it larger; can be switched off in Settings
+  to see it larger
+- **More for a hovering pen**: a dot shows the ink's colour and width, or the eraser's size, before you touch the
+  page. If you turn them on in Settings: hovering over a tool shows its settings bar, and hovering over
+  Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google

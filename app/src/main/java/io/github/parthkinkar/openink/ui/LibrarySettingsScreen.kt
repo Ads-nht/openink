@@ -623,16 +623,6 @@ private fun CategoryBody(
                         )
                     }
                     SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_previews")) {
-                        SettingsSwitchRow(
-                            title = "Previews under a hovering pen",
-                            hint = "Hold the pen just above a notebook or a page in the page manager to see it larger.",
-                            checked = settings.hoverPreviews,
-                            onChange = repo::setHoverPreviews,
-                            highlighted = highlightedId == "appearance_hover_previews",
-                        )
-                    }
-                    SettingsInsetRule()
                     Box(Modifier.flashScrollTarget(highlightedId == "appearance_darken_pics")) {
                         SettingsSwitchRow(
                             title = "Darken pictures in night mode",
@@ -653,6 +643,63 @@ private fun CategoryBody(
                         )
                     }
                 }
+                SettingsSectionLabel("Hovering pen")
+                SettingsGroup {
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_dot")) {
+                        SettingsSwitchRow(
+                            title = "Dot under the pen",
+                            hint = "Shows the colour and width you're about to draw with, or the eraser's size.",
+                            checked = settings.hoverDot,
+                            onChange = repo::setHoverDot,
+                            highlighted = highlightedId == "appearance_hover_dot",
+                        )
+                    }
+                    SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_tools")) {
+                        SettingsSwitchRow(
+                            title = "Tool settings",
+                            hint = "Hold the pen above a tool to see its settings bar. Tap something in it to switch to that tool.",
+                            checked = settings.hoverTools,
+                            onChange = repo::setHoverTools,
+                            highlighted = highlightedId == "appearance_hover_tools",
+                        )
+                    }
+                    SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_notebooks")) {
+                        SettingsSwitchRow(
+                            title = "Notebooks on the Back button",
+                            hint = "Hold the pen above Back in a notebook to see your recent and all notebooks, and tap one to open it.",
+                            checked = settings.hoverNotebooks,
+                            onChange = repo::setHoverNotebooks,
+                            highlighted = highlightedId == "appearance_hover_notebooks",
+                        )
+                    }
+                    SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_previews")) {
+                        SettingsSwitchRow(
+                            title = "Previews of notebooks and pages",
+                            hint = "Hold the pen above a notebook, a page or a chapter of a PDF to see it larger.",
+                            checked = settings.hoverPreviews,
+                            onChange = repo::setHoverPreviews,
+                            highlighted = highlightedId == "appearance_hover_previews",
+                        )
+                    }
+                    SettingsInsetRule()
+                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_delay")) {
+                        SettingsSliderRow(
+                            title = "Wait before something opens",
+                            valueLabel = hoverDelayLabel(settings.hoverDelayMs),
+                            value = settings.hoverDelayMs, range = 100..1500, step = 100,
+                            highlighted = highlightedId == "appearance_hover_delay",
+                            onChange = repo::setHoverDelay,
+                        )
+                    }
+                }
+                Text(
+                    "For pens the tablet notices just above the screen. The wait is also for button names; the dot shows at once.",
+                    style = aiText(12f, lineHeight = 17f),
+                    color = Oi.colors.textMuted,
+                )
             }
         }
         SettingsCategory.NOTEBOOKS -> {
@@ -1233,11 +1280,18 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
     )
 }
 
+/** 500 → "0.5 s". */
+internal fun hoverDelayLabel(ms: Int) = "%.1f s".format(java.util.Locale.ROOT, ms / 1000f)
+
 private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
     SettingsSearchEntry("appearance_pure_black", "Pure black", "Appearance", SettingsCategory.APPEARANCE, "amoled oled theme dark true black"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
-    SettingsSearchEntry("appearance_hover_previews", "Previews under a hovering pen", "Appearance", SettingsCategory.APPEARANCE, "hover stylus s pen preview peek thumbnail notebook page"),
+    SettingsSearchEntry("appearance_hover_dot", "Dot under the pen", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen cursor pointer ink colour width eraser size"),
+    SettingsSearchEntry("appearance_hover_tools", "Tool settings", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen toolbar options bar"),
+    SettingsSearchEntry("appearance_hover_notebooks", "Notebooks on the Back button", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen recent all library switch"),
+    SettingsSearchEntry("appearance_hover_previews", "Previews of notebooks and pages", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen preview peek thumbnail"),
+    SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen delay time seconds"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),

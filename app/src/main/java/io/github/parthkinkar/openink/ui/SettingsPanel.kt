@@ -168,6 +168,38 @@ fun SettingsPanel(
                 )
             }
 
+            PanelSection("Hovering pen")
+            PanelCard {
+                PanelSwitchRow(
+                    "Dot under the pen",
+                    "Shows the colour and width you're about to draw with, or the eraser's size.",
+                    settings.hoverDot, repo::setHoverDot,
+                )
+                CardDivider()
+                PanelSwitchRow(
+                    "Tool settings",
+                    "Hold the pen above a tool to see its settings bar. Tap something in it to switch to that tool.",
+                    settings.hoverTools, repo::setHoverTools,
+                )
+                CardDivider()
+                PanelSwitchRow(
+                    "Notebooks on the Back button",
+                    "Hold the pen above Back to see your recent and all notebooks, and tap one to open it.",
+                    settings.hoverNotebooks, repo::setHoverNotebooks,
+                )
+                CardDivider()
+                PanelSwitchRow(
+                    "Previews of notebooks and pages",
+                    "Hold the pen above a page or a chapter of a PDF to see it larger.",
+                    settings.hoverPreviews, repo::setHoverPreviews,
+                )
+                CardDivider()
+                SettingsSliderRow(
+                    title = "Wait before something opens", valueLabel = hoverDelayLabel(settings.hoverDelayMs),
+                    value = settings.hoverDelayMs, range = 100..1500, step = 100, onChange = repo::setHoverDelay,
+                )
+            }
+
             PanelSection("Finger taps")
             PanelCard {
                 PanelSwitchRow(

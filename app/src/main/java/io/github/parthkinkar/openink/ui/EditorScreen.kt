@@ -390,11 +390,12 @@ fun EditorScreen(
     var nibAngle by tools::nibAngle
     var penPressures by tools::penPressures
     var favouritePens by tools::favouritePens
-    val colorKind = when (tool) {
+    fun colorKindOf(t: Tool) = when (t) {
         Tool.HIGHLIGHTER -> WidthKind.HIGHLIGHTER
         Tool.SHAPE -> WidthKind.SHAPE
         else -> penType.kind
     }
+    val colorKind = colorKindOf(tool)
     val color = colors.getValue(colorKind)
     var widths by tools::widths
     var eraserMode by tools::eraserMode
@@ -1057,8 +1058,22 @@ fun EditorScreen(
         surface.brush = Brushes.create(tool, paneColors.getValue(colorKind).toArgb(), widths.getValue(widthKind).current, penSpec(penType))
     }
 
+    // What opens under a hovering pen: a tool's settings bar, and the notebooks under Back.
+    val hoverScope = rememberCoroutineScope()
+    // A card or menu opened from the settings bar takes the window's focus: the bar waits for it.
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    val toolHover = remember(windowInfo) { HoverOpen<Tool>(hoverScope, busy = { !windowInfo.isWindowFocused }) { app.settings.state.value.hoverDelayMs.toLong() } }
+    val backHover = remember { HoverOpen<Unit>(hoverScope) { app.settings.state.value.hoverDelayMs.toLong() } }
+    LaunchedEffect(active, viewOnly, settings.hoverTools, settings.hoverNotebooks) {
+        if (!active || viewOnly || !settings.hoverTools) toolHover.close()
+        if (!active || !settings.hoverNotebooks) backHover.close()
+    }
+
     // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
     SideEffect {
+        surface.hoverDot = settings.hoverDot
+        surface.onPenDown = { toolHover.close(); backHover.close() }
+        surface.onPenOverPage = { toolHover.pageSeen(); backHover.pageSeen() }
         surface.onPenSeen = {
             if (!ToolMemory.penSeen && !viewOnly) {
                 ToolMemory.penSeen = true
@@ -1276,9 +1291,10 @@ fun EditorScreen(
     // A favourite saved on light paper is the same pen on dark paper, where its colour has a lighter twin.
     val penInUse = FavouritePen(penType, colors.getValue(penType.kind).toArgb(), widths.getValue(penType.kind).current, lineStyle, nibAngle, penSpec(penType).pressure).clean()
         .let { now -> favouritePens.firstOrNull { now == it.copy(colorArgb = Color(it.colorArgb).inPalette(light, dark, palette).toArgb()) } ?: now }
-    val toolbarState = ToolbarState(
-        tool = tool, onTool = { tool = it }, penErasing = penErasing,
-        color = color, onColor = { colors = colors + (colorKind to it) }, palette = palette, paletteId = paletteId,
+    /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
+    fun toolbarStateFor(shown: Tool, rulerBar: Boolean) = ToolbarState(
+        tool = shown, onTool = { tool = it }, penErasing = penErasing,
+        color = colors.getValue(colorKindOf(shown)), onColor = { colors = colors + (colorKindOf(shown) to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
         nibAngle = nibAngle, onNibAngle = { nibAngle = it },
@@ -1327,7 +1343,7 @@ fun EditorScreen(
         laser = laser, onLaser = { laser = it },
         sticky = sticky,
         ruler = ruler, onRuler = { ruler = it }, rulerAngle = rulerAngle,
-        rulerBar = rulerBar, onRulerBar = { rulerBar = it },
+        rulerBar = rulerBar, onRulerBar = { tools.rulerBar = it },
         clipEntries = clipEntries, clipThumb = { app.clipboard.thumbFile(it.id) },
         onClipPaste = { pasteEntry(it, null) },
         onClipDelete = { e -> app.appScope.launch(DiskDispatcher) { app.clipboard.delete(e.id) } },
@@ -1356,6 +1372,19 @@ fun EditorScreen(
             doPaste(floatArrayOf(0f, 0f, cx, cy), PasteSource.Picture)
         },
     )
+    val toolbarState = toolbarStateFor(tool, rulerBar)
+    val hoverTool = toolHover.takeIf { settings.hoverTools }
+    val barShown = optionsOpen || toolHover.shown != null
+    val optionsBar: @Composable (Boolean) -> Unit = { vertical ->
+        val peeked = toolHover.shown
+        Box(
+            Modifier.penHover(onOver = { toolHover.enter(HoverArea.OPENED) }, onLeft = { toolHover.leave(HoverArea.OPENED) }, fingers = true, onPress = {
+                // A tap in a hovered tool's settings picks that tool too. The bar stays the same
+                // one, so the tap goes on to what it was meant for.
+                if (peeked != null) { tool = peeked; rulerBar = false }
+            }),
+        ) { ToolOptionsBar(if (peeked == null) toolbarState else toolbarStateFor(peeked, rulerBar = false), vertical) }
+    }
     var pageConfirm by remember(notebookId) { mutableStateOf<PageConfirm?>(null) }
     pageConfirm?.let { PageConfirmDialog(surface, it) { pageConfirm = null } }
     // Narrow screens (portrait): the clusters fold into a panel button each, so they and the
@@ -1420,6 +1449,7 @@ fun EditorScreen(
             notebookId = notebookId,
             onOpenNotebook = { if (it != notebookId) { commitTyping(); onOpenNotebook(it) } },
             compact = compactClusters,
+            backHover = backHover.takeIf { settings.hoverNotebooks },
             pagesLabel = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "${p.currentPageIndex() + 1} / ${p.pageCount()} pages" } },
         )
     }
@@ -1815,28 +1845,24 @@ fun EditorScreen(
                 ToolbarPosition.TOP -> TopBars(
                     modifier = Modifier.fillMaxWidth().then(edge),
                     side = sideCluster,
-                    toolbar = {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess)
-                            if (optionsOpen) { Spacer(Modifier.height(6.dp)); ToolOptionsBar(toolbarState, vertical = false) }
-                        }
-                    },
+                    toolbar = { Toolbar(toolbarState, visibleTools, false, Sym.ExpandMore, Sym.ExpandLess, hoverTool) },
+                    options = { if (barShown) optionsBar(false) },
                     right = rightCluster,
                 )
                 ToolbarPosition.BOTTOM -> Column(
                     Modifier.align(Alignment.BottomCenter).then(edge),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = false); Spacer(Modifier.height(6.dp)) }
-                    Toolbar(toolbarState, visibleTools, false, Sym.ExpandLess, Sym.ExpandMore)
+                    if (barShown) { optionsBar(false); Spacer(Modifier.height(6.dp)) }
+                    Toolbar(toolbarState, visibleTools, false, Sym.ExpandLess, Sym.ExpandMore, hoverTool)
                 }
                 ToolbarPosition.LEFT -> Box(
                     Modifier.fillMaxSize().padding(start = 6.dp, top = BarSpan + 6.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronRight, Sym.ChevronLeft)
-                        if (optionsOpen) { Spacer(Modifier.width(6.dp)); ToolOptionsBar(toolbarState, vertical = true) }
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronRight, Sym.ChevronLeft, hoverTool)
+                        if (barShown) { Spacer(Modifier.width(6.dp)); optionsBar(true) }
                     }
                 }
                 ToolbarPosition.RIGHT -> Box(
@@ -1844,8 +1870,8 @@ fun EditorScreen(
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (optionsOpen) { ToolOptionsBar(toolbarState, vertical = true); Spacer(Modifier.width(6.dp)) }
-                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronLeft, Sym.ChevronRight)
+                        if (barShown) { optionsBar(true); Spacer(Modifier.width(6.dp)) }
+                        Toolbar(toolbarState, visibleTools, true, Sym.ChevronLeft, Sym.ChevronRight, hoverTool)
                     }
                 }
             }
@@ -1907,9 +1933,11 @@ private fun TopBars(
     modifier: Modifier,
     side: @Composable () -> Unit,
     toolbar: @Composable () -> Unit,
+    /** The tool's settings under the toolbar. Wider or narrower, it never moves the toolbar. */
+    options: @Composable () -> Unit,
     right: @Composable () -> Unit,
 ) {
-    Layout(contents = listOf(side, toolbar, right), modifier = modifier) { (sideM, barM, rightM), constraints ->
+    Layout(contents = listOf(side, toolbar, options, right), modifier = modifier) { (sideM, barM, optionsM, rightM), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val sideP = sideM.first().measure(loose)
         val rightP = rightM.first().measure(loose)
@@ -1919,9 +1947,15 @@ private fun TopBars(
         val minX = sideP.width + gap
         val maxX = constraints.maxWidth - rightP.width - gap - barP.width
         val barX = ((constraints.maxWidth - barP.width) / 2).coerceAtMost(maxX).coerceAtLeast(minX)
-        layout(constraints.maxWidth, maxOf(sideP.height, barP.height, rightP.height)) {
+        val optionsP = optionsM.firstOrNull()?.measure(loose.copy(maxWidth = free))
+        val optionsY = barP.height + 6.dp.roundToPx()
+        layout(constraints.maxWidth, maxOf(sideP.height, optionsP?.let { optionsY + it.height } ?: barP.height, rightP.height)) {
             sideP.place(0, 0)
             barP.place(barX, 0)
+            optionsP?.let {
+                val last = constraints.maxWidth - rightP.width - gap - it.width
+                it.place((barX + (barP.width - it.width) / 2).coerceAtMost(last).coerceAtLeast(minX), optionsY)
+            }
             rightP.place(constraints.maxWidth - rightP.width, 0)
         }
     }

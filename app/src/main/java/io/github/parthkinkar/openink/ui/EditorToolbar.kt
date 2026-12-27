@@ -159,11 +159,11 @@ internal fun BarDivider(vertical: Boolean, dock: Boolean = false) {
 
 /** The floating 2.0 surface: `card`, 1-dp `outline` border, pill corners, soft shadow. */
 @Composable
-internal fun FloatingBar(dock: Boolean = false, content: @Composable () -> Unit) {
+internal fun FloatingBar(dock: Boolean = false, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = Oi.colors
     val shape = RoundedCornerShape(if (dock) 26.dp else 22.dp)
     Box(
-        Modifier
+        modifier
             .shadow(if (dock) 14.dp else 10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
             .background(c.card)
@@ -204,6 +204,8 @@ internal fun SideCluster(
     compact: Boolean = false,
     /** "3 / 12 pages" under Pages in the portrait panel. */
     pagesLabel: String? = null,
+    /** Hovering over Back shows the notebooks (null: switched off). */
+    backHover: HoverOpen<Unit>? = null,
 ) {
     var picking by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
@@ -211,7 +213,11 @@ internal fun SideCluster(
     Box {
         FloatingBar(dock = true) {
             BarLine(vertical = false, dock = true) {
-                ClusterButton(Sym.ArrowBack, "Back to library", onClick = onBack)
+                if (backHover == null) ClusterButton(Sym.ArrowBack, "Back to library", onClick = onBack)
+                else Box(Modifier.penHover(onOver = { backHover.enter(HoverArea.BAR); backHover.over(Unit) }, onLeft = { backHover.left(Unit); backHover.leave(HoverArea.BAR) })) {
+                    // Without its name, which would lie over the notebooks.
+                    BarButton(onClick = { backHover.close(); onBack() }) { SymIcon(Sym.ArrowBack, size = 20.dp, tint = Oi.colors.text, contentDescription = "Back to library") }
+                }
                 BarDivider(vertical = false, dock = true)
                 if (compact) {
                     PanelTrigger(
@@ -239,6 +245,7 @@ internal fun SideCluster(
                 }
             }
         }
+        if (backHover?.shown != null) NotebooksPeek(notebookId, backHover, onOpenNotebook)
         if (compact && panel) {
             ClusterPanel(alignEnd = false, width = 296.dp, onDismiss = { panel = false }) {
                 LeftClusterPanel(
@@ -610,9 +617,12 @@ internal fun Toolbar(
     /** Arrow icons ([Sym]) for the settings bar: shown while it's closed / open (they point where it opens). */
     arrowClosed: String,
     arrowOpen: String,
+    /** Hovering over a tool shows its settings (null: switched off). */
+    toolHover: HoverOpen<Tool>? = null,
 ) = with(state) {
     val c = Oi.colors
-    FloatingBar(dock = true) {
+    val area = if (toolHover == null) Modifier else Modifier.penHover(onOver = { toolHover.enter(HoverArea.BAR) }, onLeft = { toolHover.leave(HoverArea.BAR) })
+    FloatingBar(dock = true, area) {
         BarLine(vertical, dock = true) {
             BarButton(onClick = onUndo, enabled = canUndo, name = "Undo") {
                 SymIcon(Sym.Undo, size = 20.dp, tint = if (canUndo) c.textMuted else c.textFaint, contentDescription = "Undo")
@@ -666,7 +676,14 @@ internal fun Toolbar(
                         val current = mode != null && tool == mode
                         // With the eraser hidden from the toolbar, the current tool's button shows it.
                         val selected = if (penErasing && eraser) id == ToolId.ERASER else current
-                        ToolButton(id.label, selected, onClick = { if (mode != null) onTool(mode) }) { outline ->
+                        ToolButton(
+                            id.label, selected, onClick = { if (mode != null) onTool(mode) },
+                            peeked = mode != null && toolHover?.shown == mode,
+                            // Without its name, which would lie over the settings.
+                            showName = toolHover == null,
+                            modifier = if (toolHover == null || mode == null) Modifier
+                            else Modifier.penHover(onOver = { toolHover.over(mode) }, onLeft = { toolHover.left(mode) }),
+                        ) { outline ->
                             ToolGlyph(if (penErasing && !eraser && current) ToolId.ERASER else id, outline)
                         }
                     }
@@ -712,13 +729,19 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
 
 /** A tool in the dock: 40 dp, `primarySoft` with a `primary` ring when selected. */
 @Composable
-private fun ToolButton(label: String, selected: Boolean, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+private fun ToolButton(
+    label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    /** The pen hovers over it and its settings show. */
+    peeked: Boolean = false, showName: Boolean = true,
+    icon: @Composable (Color) -> Unit,
+) {
     val c = Oi.colors
     val glow by animateFloatAsState(if (selected) 1f else 0f, tween(140), label = "tool")
     BarButton(
         onClick = onClick,
-        name = label,
-        modifier = Modifier
+        name = label.takeIf { showName },
+        modifier = modifier
+            .then(if (peeked && !selected) Modifier.background(c.field, CircleShape) else Modifier)
             .then(if (glow > 0f) Modifier.background(c.primarySoft.copy(alpha = glow), CircleShape).border(1.dp, c.primary.copy(alpha = glow), CircleShape) else Modifier)
             .semantics { contentDescription = label },
     ) {
