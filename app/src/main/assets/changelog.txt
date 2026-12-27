@@ -1,3 +1,11 @@
+# 2.19.0
+- Three new pens beside the ballpoint: fountain, calligraphy with a flat nib whose angle you set, and brush, from hair-thin to very thick. Tap the pen's name in the bar under the toolbar. Each pen keeps its own colour and widths
+- Pressure slider for every pen: from off to very sensitive. 5 is the pen's normal feel
+- Try before you write: the settings of the pens, highlighter and laser pointer now have a sheet to try them on while you change them. Nothing on it is saved
+- Favourite pens: save up to six pens with their colour and width, and switch with one tap
+- Lasso your writing and tap the pen icon to change its pen
+- Openink 2.18.0 and older show the new pens as the ballpoint, so update all your devices if you sync
+
 # 2.18.0
 - Template library: 18 page templates with real previews, among them Cornell, two columns, vocabulary, meeting, to-do, daily, weekly and monthly planners, music, isometric and Smith chart. In a notebook tap ... at the top right, then Page template; or choose one in New notebook
 - My templates: make your own from your settings, a picture, a PDF page or a page you wrote (... -> Save page as template). Share one as a file, or open one from somebody else
