@@ -103,14 +103,20 @@ class MainActivity : ComponentActivity() {
         // Some system UI (keyboard, share sheet, permission prompts) can bring the bars back.
         if (hasFocus) enterFullScreen()
     }
+
+    private val samsungPen = SamsungPen()
+
     // Debug builds log the stylus's buttons here (see PenButtonLog); release builds skip it.
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         PenButtonLog.motion(ev, "touch")
-        return super.dispatchTouchEvent(ev)
+        return samsungPen.dispatch(ev) { super.dispatchTouchEvent(it) }
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
         PenButtonLog.motion(ev, "hover")
+        // To Android these touches are unknown, so they might come this way.
+        if (SamsungPenRules.isSamsung(ev.actionMasked)) return dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER || ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE) samsungPen.hovering()
         return super.dispatchGenericMotionEvent(ev)
     }
 
