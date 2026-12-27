@@ -377,10 +377,12 @@ fun EditorScreen(
     val density = LocalDensity.current
     val darkUi = LocalDarkUi.current
 
+    /** Its tab was left a moment ago: the canvas is still there, with its undo steps. */
+    val kept = remember(notebookId) { if (sideNotesOf == null) pane.ready.take(notebookId) else null }
     val session = remember(notebookId) {
-        EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
+        kept?.session ?: EditorSession(notebookId, app.notebookStore, app.library, app.appScope, sideNotesOf)
     }
-    var loaded by remember(notebookId) { mutableStateOf(false) }
+    var loaded by remember(notebookId) { mutableStateOf(kept != null) }
 
     // Every notebook (and canvas) opens with the pen; colours and sizes stay as they were.
     val tools = pane.tools
@@ -477,7 +479,7 @@ fun EditorScreen(
     var showPageManager by remember { mutableStateOf(false) }
     // Cropping a picture: the canvas shows the crop frame, the editor its buttons.
     var cropping by remember { mutableStateOf(false) }
-    var zoomLocked by remember(notebookId) { mutableStateOf(false) }
+    var zoomLocked by remember(notebookId) { mutableStateOf(kept?.zoomLocked ?: false) }
     // The page/zoom chip appears when the user scrolls or zooms, and hides 5 s later.
     var scrollTick by remember { mutableIntStateOf(0) }
     var chipVisible by remember { mutableStateOf(false) }
@@ -490,7 +492,7 @@ fun EditorScreen(
     var penErasing by remember { mutableStateOf(false) }
 
     val surface: InkSurfaceView = remember(notebookId) {
-        val view = when (kind) {
+        val view = kept?.surface ?: when (kind) {
             NotebookKind.PAGES -> PagedCanvasView(context)
             NotebookKind.CANVAS -> InfiniteCanvasView(context)
         }
@@ -506,13 +508,14 @@ fun EditorScreen(
             onPenErasing = { penErasing = it }
             onCropChanged = { cropping = it }
             // Pictures decode in the background; redraw when each one is ready.
-            assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
+            if (kept == null) assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
             if (this is PagedCanvasView) {
                 assetsDir = app.notebookStore.assetsDir(notebookId)
-                pdfPages = PdfPageRenderer(app.notebookStore.assetsDir(notebookId)) {
+                val pageReady: () -> Unit = {
                     refresh()
                     viewportTick++ // a page may turn out dark: the pen's colours follow it
                 }
+                if (kept == null) pdfPages = PdfPageRenderer(app.notebookStore.assetsDir(notebookId), pageReady) else pdfPages?.onReady = pageReady
             }
             session.surface = this
         }
@@ -520,6 +523,7 @@ fun EditorScreen(
     // The canvas sits in the editor's view group, in this pane's part of the screen.
     DisposableEffect(surface) {
         pane.host.addView(surface, android.widget.FrameLayout.LayoutParams(area.rect.width, area.rect.height).apply { leftMargin = area.rect.left; topMargin = area.rect.top })
+        if (kept != null) surface.notifyHistory()
         onDispose { pane.host.removeView(surface); split.closed(pane.second, surface) }
     }
     LaunchedEffect(surface, area.rect) {
@@ -818,8 +822,8 @@ fun EditorScreen(
     val viewOnlyNow by rememberUpdatedState(viewOnly)
     LaunchedEffect(notebookId) {
         if (meta != null) app.settings.noteOpened(notebookId)
-        val saved = withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
-        session.load()
+        val saved = if (kept != null) null else withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
+        if (kept == null) session.load()
         if (saved != null) {
             zoomLocked = saved.zoomLocked
             // Reopen where the notebook was left, unless a search result says where to go.
@@ -949,12 +953,19 @@ fun EditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, session) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); session.flush(); saveViewNow(); app.recordings.pause() }
+            if (event == Lifecycle.Event.ON_STOP) { commitTextNow(); surface.landInk(); session.flush(); saveViewNow(); app.recordings.pause() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             commitTextNow()
+            surface.landInk()
+            // It may be kept for its tab: nothing half done stays on it.
+            surface.clearSelection()
+            surface.clearPrintedArea()
+            surface.clearTextSelection()
+            surface.clearTableSelection()
+            surface.setSearchHighlights(emptyList(), 0, scroll = false)
             session.flush()
             saveViewNow()
             checkTaskLinksNow()
@@ -968,14 +979,14 @@ fun EditorScreen(
     BackHandler(enabled = tableTyping != null) { commitTableTyping() }
     LaunchedEffect(tool, viewOnly) { if (tool != Tool.TABLE || viewOnly) { commitTableTyping(); tablePlusMenu = false } }
     BackHandler(enabled = cropping) { surface.endCrop(commit = false) }
-    // Close the PDF files and free their bitmaps when the notebook closes.
-    DisposableEffect(surface) {
-        onDispose { (surface as? PagedCanvasView)?.pdfPages?.close() }
-    }
     // Drive sync leaves a notebook alone while it's open here.
     DisposableEffect(notebookId) {
         OpenNotebooks.ids += notebookId
+        pane.ready.opened(notebookId, surface)
         onDispose {
+            // Kept for its tab, or closed: that closes the PDF files and frees their bitmaps.
+            val leaving = ReadyNotebook.Kept(notebookId, surface, session, zoomLocked)
+            if (pane.second || !loaded || !pane.ready.keep(leaving)) leaving.close()
             OpenNotebooks.ids -= notebookId
             app.ai.requestIndex() // read what was written
             app.notesFolder.request(io.github.parthkinkar.openink.folder.NotesFolderManager.CLOSE_DELAY_MS)

@@ -240,7 +240,7 @@ internal fun SideCluster(
                     }
                     Box {
                         ClusterButton(Sym.MenuBook, "Switch notebook") { picking = true }
-                        NotePickerMenu(notebookId, expanded = picking, onDismiss = { picking = false }, onPick = onOpenNotebook)
+                        if (picking) NotebooksPicker(notebookId, onDismiss = { picking = false }, onPick = onOpenNotebook)
                     }
                 }
             }
@@ -454,7 +454,7 @@ private fun LeftClusterPanel(
         if (onPages != null) add { m ->
             Box(m) {
                 PanelTile(Modifier.fillMaxWidth(), Sym.MenuBook, "Notes", "Switch note") { picking = true }
-                NotePickerMenu(notebookId, expanded = picking, onDismiss = { picking = false }, onPick = onOpenNotebook)
+                if (picking) NotebooksPicker(notebookId, onDismiss = { picking = false }, onPick = onOpenNotebook)
             }
         }
     }
@@ -468,7 +468,7 @@ private fun LeftClusterPanel(
         // Canvas (no Pages): Search + Summarize side by side, Notes as a full row under them.
         Box {
             PanelRow(Sym.MenuBook, "Notes", "Switch note", chevron = true) { picking = true }
-            NotePickerMenu(notebookId, expanded = picking, onDismiss = { picking = false }, onPick = onOpenNotebook)
+            if (picking) NotebooksPicker(notebookId, onDismiss = { picking = false }, onPick = onOpenNotebook)
         }
     }
     if (!viewOnly) {

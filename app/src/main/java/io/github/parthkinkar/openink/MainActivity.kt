@@ -5,6 +5,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.compose.runtime.DisposableEffect
+import io.github.parthkinkar.openink.storage.DiskDispatcher
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -164,6 +167,27 @@ class MainActivity : ComponentActivity() {
                 var folderId by rememberSaveable { mutableStateOf<String?>(null) }
                 var openNotebookId by rememberSaveable { mutableStateOf<String?>(null) }
 
+                // Tabs: every notebook opened gets one; the notebook used before this one stays ready.
+                val tabs by app.tabs.state.collectAsState()
+                val ready = remember { io.github.parthkinkar.openink.ui.ReadyNotebook(app) }
+                fun changeTabs(change: (io.github.parthkinkar.openink.storage.Tabs) -> io.github.parthkinkar.openink.storage.Tabs) {
+                    if (app.tabs.update(change)) app.appScope.launch(DiskDispatcher) { app.tabs.save() }
+                }
+                ready.next = { openNotebookId.takeIf { app.settings.state.value.notebookTabs } }
+                ready.hasTab = { id -> id in app.tabs.state.value.ids }
+                DisposableEffect(ready) {
+                    val trim = androidx.core.util.Consumer<Int> { level ->
+                        // Low on memory, or long in the background. (Leaving the app for a moment, UI_HIDDEN, is neither.)
+                        if (level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) ready.drop()
+                    }
+                    addOnTrimMemoryListener(trim)
+                    onDispose { removeOnTrimMemoryListener(trim); ready.drop() }
+                }
+                LaunchedEffect(openNotebookId, settings.notebookTabs) {
+                    val id = openNotebookId
+                    if (id == null || !settings.notebookTabs) ready.drop() else changeTabs { it.opened(id) }
+                }
+
                 // PDF import (library button or another app): import, then open the new notebook
                 // (or, when several notebooks were made, show them in the library).
                 var importRequest by remember { mutableStateOf<PdfImportRequest?>(null) }
@@ -208,11 +232,29 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     } else {
+                        val library by app.library.state.collectAsState()
+                        val shownTabs = if (settings.notebookTabs) tabs.opened(notebookId).ids.mapNotNull { library.notebook(it) } else emptyList()
+                        val splits by app.splitStates.changes.collectAsState()
+                        val beside = remember(shownTabs, splits, library) { io.github.parthkinkar.openink.ui.besideNames(shownTabs, library, app.splitStates) }
+                        io.github.parthkinkar.openink.ui.EditorWithTabs(
+                            shownTabs, notebookId, beside,
+                            onPick = { openNotebookId = it },
+                            onClose = { id ->
+                                if (id == openNotebookId) openNotebookId = tabs.opened(id).let { t -> t.closed(t.ids.filter { library.notebook(it) == null }) }.after(id)
+                                changeTabs { it.closed(listOf(id)) }
+                                ready.drop(id)
+                            },
+                            onCloseOthers = { id -> openNotebookId = id; changeTabs { it.opened(id).onlyKept(id) }; ready.drop() },
+                            onBeside = { ready.split?.showBeside(it) },
+                            onShowInLibrary = { io.github.parthkinkar.openink.ui.LibraryJump.show = it; openNotebookId = null },
+                            onMove = { id, to -> changeTabs { it.moved(id, to) } },
+                        ) {
                         // key: switching notebooks (note picker) builds a fresh editor for the new one.
                         key(notebookId) {
                             SplitEditor(
                                 notebookId = notebookId,
                                 settings = settings,
+                                ready = ready,
                                 onClose = { io.github.parthkinkar.openink.ui.NoteJump.clear(); openNotebookId = null },
                                 onOpenSettings = { settingsPage = SettingsPage.MAIN; fullSettings = false; showSettings = true },
                                 onOpenNotebook = { openNotebookId = it },
@@ -225,6 +267,7 @@ class MainActivity : ComponentActivity() {
                                     fullSettings = true; showSettings = true
                                 },
                             )
+                        }
                         }
                     }
                     importRequest?.let { request ->

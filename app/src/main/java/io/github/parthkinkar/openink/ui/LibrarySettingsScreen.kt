@@ -816,6 +816,20 @@ private fun NotebooksCategoryContent(
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Tabs")
+            SettingsGroup {
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_tabs")) {
+                    SettingsSwitchRow(
+                        title = "Notebook tabs",
+                        hint = TabsHint,
+                        checked = settings.notebookTabs,
+                        onChange = repo::setNotebookTabs,
+                        highlighted = highlightedId == "notebooks_tabs",
+                    )
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsSectionLabel("Toolbar")
             SettingsGroup {
                 Box(Modifier.flashScrollTarget(highlightedId == "notebooks_position")) {
@@ -1294,6 +1308,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen delay time seconds"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
+    SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Notebooks › Tabs", SettingsCategory.NOTEBOOKS, "tab strip open switch several multiple"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
     SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),
