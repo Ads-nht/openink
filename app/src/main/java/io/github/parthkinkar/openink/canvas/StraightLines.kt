@@ -1,5 +1,10 @@
 package io.github.parthkinkar.openink.canvas
 
+import androidx.ink.brush.Brush
+import androidx.ink.brush.InputToolType
+import androidx.ink.strokes.MutableStrokeInputBatch
+import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -11,6 +16,34 @@ object StraightLines {
 
     /** A line this close to level or upright (degrees) becomes exactly that. */
     const val SNAP_DEGREES = 6f
+
+    /** Holding still: this long, within so far, at the end of a line at least so long; then level or upright within so much. */
+    const val HOLD_MS = 500L
+    const val HOLD_SLOP_DP = 4f
+    const val HOLD_MIN_LENGTH_DP = 40f
+    const val HOLD_SNAP_DEGREES = 3f
+
+    private const val STEP_PT = 4f
+
+    /** A straight line's ink, with points every few points of length, so parts of it can be erased or selected like any stroke. */
+    fun stroke(brush: Brush, x0: Float, y0: Float, x1: Float, y1: Float, pressure: Float, toolType: InputToolType): Stroke? {
+        val n = Math.round(hypot(x1 - x0, y1 - y0) / STEP_PT).coerceIn(1, 600)
+        // The fountain pen's width follows speed: a line drawn calmly has the width it was drawn with.
+        val step = if (Brushes.penTypeOf(brush.family) == PenType.FOUNTAIN) (STEP_PT / brush.size * 10).toLong().coerceIn(4L, 200L) else 4L
+        return runCatching {
+            val batch = MutableStrokeInputBatch()
+            for (i in 0..n) {
+                val t = i / n.toFloat()
+                val x = x0 + (x1 - x0) * t
+                val y = y0 + (y1 - y0) * t
+                batch.add(
+                    if (toolType == InputToolType.MOUSE) StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * step, toolType = toolType)
+                    else StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * step, toolType = toolType, pressure = pressure),
+                )
+            }
+            Stroke(brush, batch)
+        }.getOrNull()
+    }
 
     /** The end of a line from ([x0], [y0]) towards ([x], [y]), exactly level or upright when it's nearly so. */
     fun snapEnd(x0: Float, y0: Float, x: Float, y: Float, degrees: Float = SNAP_DEGREES): Pair<Float, Float> {

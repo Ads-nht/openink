@@ -73,6 +73,8 @@ import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.LaserMode
 import io.github.parthkinkar.openink.canvas.LaserSettings
+import io.github.parthkinkar.openink.canvas.FavouritePen
+import io.github.parthkinkar.openink.canvas.PenType
 import io.github.parthkinkar.openink.canvas.LineStyle
 import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
@@ -111,26 +113,36 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
 
 /**
  * A row (horizontal bar) or column (bar on the left/right edge). [dock] is the tool dock and the
- * clusters (40-dp buttons, 52 dp high); otherwise a 44-dp settings bar.
+ * clusters (40-dp buttons, 52 dp high); otherwise a 44-dp settings bar. [end] stays in view at the
+ * end while the rest scrolls.
  */
 @Composable
-internal fun BarLine(vertical: Boolean, dock: Boolean = false, content: @Composable () -> Unit) {
+internal fun BarLine(vertical: Boolean, dock: Boolean = false, end: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val across = if (dock) 6.dp else 5.dp
     val along = 8.dp
     val gap = Arrangement.spacedBy(if (dock) 2.dp else 4.dp, Alignment.CenterHorizontally)
+    val endGap = if (dock) 2.dp else 4.dp
     // Scrolls if there are ever more tools than fit on the screen.
     if (vertical) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = across, vertical = along),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (dock) 2.dp else 4.dp, Alignment.CenterVertically),
-        ) { content() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    .padding(start = across, end = across, top = along, bottom = if (end == null) along else endGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (dock) 2.dp else 4.dp, Alignment.CenterVertically),
+            ) { content() }
+            if (end != null) Box(Modifier.padding(bottom = along)) { end() }
+        }
     } else {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = along, vertical = across),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = gap,
-        ) { content() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())
+                    .padding(start = along, end = if (end == null) along else endGap, top = across, bottom = across),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = gap,
+            ) { content() }
+            if (end != null) Box(Modifier.padding(end = along)) { end() }
+        }
     }
 }
 
@@ -527,7 +539,16 @@ internal class ToolbarState(
     /** Which of the user's ink palettes [palette] is (light or dark paper), for its pencil (edit) button. */
     val paletteId: PaletteId,
     val widths: Map<WidthKind, WidthPresets>, val onWidths: (WidthKind, WidthPresets) -> Unit,
-    /** The pen's line pattern (solid, dashed, long dash, dotted). */
+    /** Which pen the pen tool draws with, each with its own colour and widths, and the calligraphy pen's nib. */
+    val penType: PenType, val onPenType: (PenType) -> Unit,
+    val penColor: (PenType) -> Color,
+    val nibAngle: Int, val onNibAngle: (Int) -> Unit,
+    /** Saved pens: the list and changing it, switching to one, and its colour on this paper. */
+    val favouritePens: List<FavouritePen>, val onFavouritePens: (List<FavouritePen>) -> Unit,
+    val onFavouritePen: (FavouritePen) -> Unit, val favouriteColor: (FavouritePen) -> Color,
+    /** The pen as it is now, the way it would be saved. */
+    val penInUse: FavouritePen,
+    /** The ballpoint's line pattern (solid, dashed, long dash, dotted). */
     val lineStyle: LineStyle, val onLineStyle: (LineStyle) -> Unit,
     /** The page on screen is shown in night mode: colour swatches show what ink will look like. */
     val night: Boolean,
@@ -535,7 +556,10 @@ internal class ToolbarState(
     val eraserSize: EraserSize, val onEraserSize: (EraserSize) -> Unit,
     /** App settings shown on the pen and eraser cards (also in the notebook's Settings panel). */
     val scribbleToErase: Boolean, val onScribbleToErase: (Boolean) -> Unit,
-    val penPressure: Boolean, val onPenPressure: (Boolean) -> Unit,
+    /** How much the pen in use follows pressure (see [io.github.parthkinkar.openink.canvas.PenPressure]). */
+    val onPenPressure: (Int) -> Unit,
+    /** For the pen card's test sheet: the page's zoom now, and whether fingers draw. */
+    val pixelsPerPoint: () -> Float, val fingersDraw: Boolean,
     val straightHighlighter: Boolean, val onStraightHighlighter: (Boolean) -> Unit,
     val holdToStraighten: Boolean, val onHoldToStraighten: (Boolean) -> Unit,
     /** 0 (off) to 10. */
@@ -669,7 +693,7 @@ internal fun Toolbar(
 @Composable
 private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
     when (id) {
-        ToolId.PEN -> PenIcon(outline, color.inkAt(night))
+        ToolId.PEN -> PenTypeIcon(penType, outline, color.inkAt(night))
         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
         ToolId.LASSO -> LassoIcon(outline)
@@ -785,30 +809,46 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
 
     /** The ⚙ button and its card. */
     @Composable
-    fun tune(title: String, sym: String, content: @Composable () -> Unit) {
+    fun tune(title: String, sym: String, pinned: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
         Box {
             ToolSettingsButton(open = card) { card = !card }
-            if (card) ToolSettingsPopup(title, sym, vertical, onDismiss = { card = false }) { content() }
+            if (card) ToolSettingsPopup(title, sym, vertical, onDismiss = { card = false }, pinned = pinned) { content() }
         }
     }
 
+    // For the cards' test sheets: the page on screen looks dark.
+    val darkPaper = night || paletteId == PaletteId.INK_DARK
     FloatingBar {
-        BarLine(vertical) {
+        val penSettings: (@Composable () -> Unit)? = if (tool != Tool.PEN) null else {
+            {
+                val kind = penType.kind
+                tune(penType.label, Sym.InkPen, pinned = {
+                    PenTestSheet(penInUse, color.inkAt(night), darkPaper, remember { pixelsPerPoint() }, fingersDraw, penSmoothing, holdToStraighten, scribbleToErase)
+                }) {
+                    PenCardContent(
+                        penInUse, onNibAngle, onPenPressure,
+                        color, night, palette, paletteId, onColor, widths.getValue(kind), { onWidths(kind, it) },
+                        lineStyle, onLineStyle, scribbleToErase, onScribbleToErase,
+                        holdToStraighten, onHoldToStraighten, penSmoothing, onPenSmoothing,
+                    )
+                }
+            }
+        }
+        BarLine(vertical, end = penSettings) {
             when (tool) {
                 Tool.PEN -> {
-                    LineStylePill(lineStyle, vertical, onLineStyle)
+                    val kind = penType.kind
+                    PenPill(state, vertical)
+                    if (penType == PenType.BALLPOINT) LineStylePill(lineStyle, vertical, onLineStyle)
                     BarDivider(vertical)
                     colours()
                     BarDivider(vertical)
-                    // Keyed, so an open width slider can't carry over to the other tool.
-                    key(WidthKind.PEN) { WidthDots(WidthKind.PEN, widths.getValue(WidthKind.PEN), vertical) { onWidths(WidthKind.PEN, it) } }
+                    // Keyed, so an open width slider can't carry over to the other tool or pen.
+                    key(kind) { WidthDots(kind, widths.getValue(kind), vertical) { onWidths(kind, it) } }
                     BarDivider(vertical)
-                    tune("Pen", Sym.InkPen) {
-                        PenCardContent(
-                            color, night, palette, paletteId, onColor, widths.getValue(WidthKind.PEN), { onWidths(WidthKind.PEN, it) },
-                            lineStyle, onLineStyle, penPressure, onPenPressure, scribbleToErase, onScribbleToErase,
-                            holdToStraighten, onHoldToStraighten, penSmoothing, onPenSmoothing,
-                        )
+                    if (favouritePens.isNotEmpty()) {
+                        FavouritePens(state)
+                        BarDivider(vertical)
                     }
                 }
                 Tool.HIGHLIGHTER -> {
@@ -816,7 +856,9 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     BarDivider(vertical)
                     key(WidthKind.HIGHLIGHTER) { WidthDots(WidthKind.HIGHLIGHTER, widths.getValue(WidthKind.HIGHLIGHTER), vertical) { onWidths(WidthKind.HIGHLIGHTER, it) } }
                     BarDivider(vertical)
-                    tune("Highlighter", Sym.Draw) {
+                    tune("Highlighter", Sym.Draw, pinned = {
+                        HighlighterTestSheet(color.inkAt(night), widths.getValue(WidthKind.HIGHLIGHTER).current, darkPaper, remember { pixelsPerPoint() }, fingersDraw, straightHighlighter, holdToStraighten)
+                    }) {
                         HighlighterCardContent(
                             color, night, palette, paletteId, onColor, widths.getValue(WidthKind.HIGHLIGHTER), { onWidths(WidthKind.HIGHLIGHTER, it) },
                             straightHighlighter, onStraightHighlighter, holdToStraighten, onHoldToStraighten,
@@ -888,7 +930,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                         }
                     }
                     BarDivider(vertical)
-                    tune("Laser pointer", Sym.Flare) { LaserSettingsContent(laser, onLaser) }
+                    tune("Laser pointer", Sym.Flare, pinned = { LaserTestSheet(laser, darkPaper, fingersDraw) }) { LaserSettingsContent(laser, onLaser) }
                 }
                 Tool.TABLE -> {
                     TableToolOptions(tableStyle, onTableStyle, vertical, onOpenCard = { card = true }, onInsert = onInsertTable)

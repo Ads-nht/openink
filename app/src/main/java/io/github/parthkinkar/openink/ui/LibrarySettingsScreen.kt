@@ -854,7 +854,7 @@ private fun NotebooksCategoryContent(
                 Box(Modifier.flashScrollTarget(highlightedId == "notebooks_pressure")) {
                     SettingsSwitchRow(
                         title = "Pressure",
-                        hint = "The pen draws thicker when you press harder. Off: always the width you picked.",
+                        hint = "The ballpoint pen draws thicker when you press harder. How much is set on the pen's own card. Off: always the width you picked.",
                         checked = settings.penPressure,
                         onChange = repo::setPenPressure,
                         highlighted = highlightedId == "notebooks_pressure",

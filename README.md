@@ -48,6 +48,10 @@ is about 47 MB; AI models are separate, optional downloads.
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them).
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
+- **Four pens**: ballpoint, fountain (pressure and speed shape the line), calligraphy (a flat nib whose
+  angle you set) and brush (from hair-thin to very thick). Each keeps its own colour, widths and pressure sensitivity, and
+  the settings of the pens, highlighter and laser have a sheet to try them on while you change them. Save up
+  to six favourite pens and switch to one with a tap, or lasso your writing and change its pen
 - **Highlighter under the ink**: it always lies below your writing and a PDF's printed text, so text
   stays clear. A switch makes every highlight a straight line, exactly level or upright when nearly so
 - **Straight and steady lines**: keep the pen still at the end of a line and it turns straight, and a
@@ -59,7 +63,7 @@ is about 47 MB; AI models are separate, optional downloads.
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
   background
 - **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), duplicate,
-  recolour, change thickness or line style (dashed, dotted), copy, cut, paste, delete, screenshot
+  recolour, change thickness, pen or line style (dashed, dotted), copy, cut, paste, delete, screenshot
 - **Tidy up handwriting**: lasso your writing and tap Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes

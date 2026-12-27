@@ -380,6 +380,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // ---- Viewport (pan / zoom) ---------------------------------------------------------------
 
     protected var scale = 1f
+    /** Screen pixels per point of the page, as it's zoomed now. */
+    val pixelsPerPoint: Float get() = scale
     protected var offsetX = 0f
     protected var offsetY = 0f
     /** Default zoom: an A4 page width fills the free width. Same for both layouts, so ink sizes match. */
@@ -689,7 +691,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val n = inputs.size
         val xs = FloatArray(n) { inputs[it].x + home.originX }
         val ys = FloatArray(n) { inputs[it].y + home.originY }
-        if (!Scribble.isScribble(xs, ys, SCRIBBLE_MIN_LENGTH_DP * density / scale)) return false
+        if (!Scribble.isScribble(xs, ys, Scribble.MIN_LENGTH_DP * density / scale)) return false
         val reach = scribble.brush.size / 2f
         val margin = reach + 2f
         val left = xs.min() - margin
@@ -1657,7 +1659,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (snap == null) {
             noteDrawn(event, index)
             holdX = event.getX(index); holdY = event.getY(index)
-            if (holdToStraighten) postDelayed(holdStill, HOLD_MS)
+            if (holdToStraighten) postDelayed(holdStill, StraightLines.HOLD_MS)
         }
     }
 
@@ -1673,10 +1675,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
         if (holdToStraighten) {
             noteDrawn(event, index)
-            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) > HOLD_SLOP_DP * density) {
+            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) > StraightLines.HOLD_SLOP_DP * density) {
                 holdX = event.getX(index); holdY = event.getY(index)
                 removeCallbacks(holdStill)
-                postDelayed(holdStill, HOLD_MS)
+                postDelayed(holdStill, StraightLines.HOLD_MS)
             }
         }
         stabilizer?.let { steady ->
@@ -1738,7 +1740,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val holdStill = Runnable {
         val id = activeStrokeId ?: return@Runnable
         if (mode != Mode.DRAW || rulerSnap != null) return@Runnable
-        if (!StraightLines.isNearlyStraight(drawnXs, drawnYs, drawnCount, HOLD_MIN_LENGTH_DP * density / scale)) return@Runnable
+        if (!StraightLines.isNearlyStraight(drawnXs, drawnYs, drawnCount, StraightLines.HOLD_MIN_LENGTH_DP * density / scale)) return@Runnable
         val key = strokeRegions.remove(id) ?: return@Runnable
         val mark = strokeMarks.remove(id)
         strokeBrushes.remove(id)
@@ -1750,7 +1752,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val pressure = drawnPressure.copyOf(drawnCount).also { it.sort() }[drawnCount / 2].coerceIn(0f, 1f)
         beginLine(
             key, drawnXs[0], drawnYs[0], drawnXs[drawnCount - 1], drawnYs[drawnCount - 1], brush, pressure,
-            if (activeIsStylus) InputToolType.STYLUS else InputToolType.TOUCH, HOLD_SNAP_DEGREES, mark,
+            if (activeIsStylus) InputToolType.STYLUS else InputToolType.TOUCH, StraightLines.HOLD_SNAP_DEGREES, mark,
         )
         lineHeld = true
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1787,31 +1789,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val index = event.findPointerIndex(activePointerId)
         if (index < 0) return
         if (lineHeld) {
-            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) <= HOLD_SLOP_DP * density * 2) return
+            if (hypot(event.getX(index) - holdX, event.getY(index) - holdY) <= StraightLines.HOLD_SLOP_DP * density * 2) return
             lineHeld = false
         }
         updateLine(toDocX(event.getX(index)), toDocY(event.getY(index)))
     }
 
-    /** Points every few points of length, so parts of it can be erased or selected like any stroke. */
     private fun buildLine(l: Line): Stroke? {
         val (ox, oy) = regionOrigin(l.key) ?: return null
-        val length = hypot(l.x1 - l.x0, l.y1 - l.y0)
-        val n = (length / LINE_STEP_PT).roundToInt().coerceIn(1, 600)
-        if (length * scale < MIN_LINE_DP * density) return null
-        return runCatching {
-            val batch = MutableStrokeInputBatch()
-            for (i in 0..n) {
-                val t = i / n.toFloat()
-                val x = l.x0 + (l.x1 - l.x0) * t - ox
-                val y = l.y0 + (l.y1 - l.y0) * t - oy
-                batch.add(
-                    if (l.toolType == InputToolType.MOUSE) StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * 4L, toolType = l.toolType)
-                    else StrokeInput.create(x = x, y = y, elapsedTimeMillis = i * 4L, toolType = l.toolType, pressure = l.pressure),
-                )
-            }
-            Stroke(l.brush, batch)
-        }.getOrNull()
+        if (hypot(l.x1 - l.x0, l.y1 - l.y0) * scale < MIN_LINE_DP * density) return null
+        return StraightLines.stroke(l.brush, l.x0 - ox, l.y0 - oy, l.x1 - ox, l.y1 - oy, l.pressure, l.toolType)
     }
 
     private fun endLine(commit: Boolean) {
@@ -3211,9 +3198,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Applies to pen strokes and shapes; highlighter strokes and pictures keep their look. */
     fun setSelectionLineStyle(style: LineStyle) = restyle(
-        stroke = { if (Brushes.isHighlighter(it.family)) it else it.copy(family = Brushes.penFamily(style, Brushes.followsPressure(it.family))) },
+        stroke = { Brushes.withLineStyle(it, style) },
         element = { e -> if (e is ShapeElement) e.copy(lineStyle = style.name) else e },
     )
+
+    /** Pen shared by every selected pen stroke, or null if mixed (or there are none). */
+    fun selectionPen(): PenType? = selection.mapNotNull { item -> item.stroke?.let { Brushes.penTypeOf(it.brush.family) } }.distinct().singleOrNull()
+
+    /** Redraws selected writing with another pen; highlighter strokes and shapes keep their look. */
+    fun setSelectionPen(pen: PenSpec) = restyle(stroke = { Brushes.withPen(it, pen) }, element = { it })
 
     fun deleteSelection() {
         if (selection.isEmpty()) return
@@ -5181,7 +5174,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         /** A pinch to below this fraction of its start puts a ruler that can't be resized away. */
         const val RULER_CLOSE_RATIO = 0.55f
         /** A scribble must be at least this long on screen (shorter ones are letters or dots). */
-        const val SCRIBBLE_MIN_LENGTH_DP = 12f
         /** Long press: how far from a word still counts, handle size and reach, and palm rejection. */
         const val LONG_PRESS_SLACK_DP = 10f
         /** How long the pen hovers over a folded note before it's shown. */
@@ -5215,13 +5207,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         /** Releasing a pull faster than this (dp/s, upwards) doesn't add a page. */
         const val FLICK_VELOCITY_DP = 1500f
         const val MAX_UNDO = 200
-        /** Hold to straighten: how long, how still, the shortest line, and when it snaps level or upright. */
-        const val HOLD_MS = 500L
-        const val HOLD_SLOP_DP = 4f
-        const val HOLD_MIN_LENGTH_DP = 40f
-        const val HOLD_SNAP_DEGREES = 3f
-        /** Straight lines: a point every so many points; shorter than this on screen is only a tap. */
-        const val LINE_STEP_PT = 4f
+        /** A straight line shorter than this on screen is only a tap. */
         const val MIN_LINE_DP = 3f
         const val CATCH_UP_STEPS = 8
         /** Closing a gap leaves this much between what stays and what moves. */

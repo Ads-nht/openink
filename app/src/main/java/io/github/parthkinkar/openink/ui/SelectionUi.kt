@@ -79,6 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.canvas.FavouritePen
+import io.github.parthkinkar.openink.canvas.PenSpec
+import io.github.parthkinkar.openink.canvas.PenType
 import io.github.parthkinkar.openink.canvas.LineStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -133,6 +136,8 @@ fun SelectionActionBar(
     onScreenshot: () -> Unit,
     onConvert: () -> Unit,
     onSummarize: () -> Unit,
+    /** The nib a selection gets when it's changed to the calligraphy pen. */
+    penSpec: (PenType) -> PenSpec = { PenSpec(it) },
     /** Lasso → Make task (null hides the button). */
     onMakeTask: (() -> Unit)? = null,
     /** Lasso → Send to notes: to the notebook beside this one (null hides the button). */
@@ -245,6 +250,18 @@ fun SelectionActionBar(
             if (onTable == null) {
                 val widthKind = if (onlyImages) BarSlider.BORDER else BarSlider.THICKNESS
                 ContextSymButton(Sym.LineWeight, widthKind.title, selected = slider == widthKind) { toggleSlider(widthKind) }
+            }
+
+            // Another pen for selected writing
+            if (revision >= 0 && surface.selectionHasHandwriting()) {
+                val pen = surface.selectionPen()
+                ContextMenuButton("Pen", "Pen", width = 230.dp, icon = { tint -> SymIcon(Sym.InkPen, size = 20.dp, tint = tint) }) { close ->
+                    PenType.entries.forEach { type ->
+                        OiMenuRow(type.label, selected = type == pen, onClick = { surface.setSelectionPen(penSpec(type)); close() }) { tint ->
+                            InkSample(FavouritePen(type, 0, type.kind.defaults[1], nibAngle = penSpec(type).nibAngle), tint, Modifier.size(44.dp, 22.dp), maxInk = 7.dp)
+                        }
+                    }
+                }
             }
 
             // Line style (only when pen strokes or shapes are selected)

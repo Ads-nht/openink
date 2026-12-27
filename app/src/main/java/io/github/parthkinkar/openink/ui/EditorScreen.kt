@@ -32,6 +32,11 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.LaserMode
+import io.github.parthkinkar.openink.canvas.FavouritePen
+import io.github.parthkinkar.openink.canvas.NibAngle
+import io.github.parthkinkar.openink.canvas.PenPressure
+import io.github.parthkinkar.openink.canvas.PenSpec
+import io.github.parthkinkar.openink.canvas.PenType
 import io.github.parthkinkar.openink.canvas.LineStyle
 import io.github.parthkinkar.openink.canvas.LaserSettings
 import io.github.parthkinkar.openink.canvas.StickyMeasure
@@ -130,8 +135,8 @@ private val BarSpan = 52.dp
  * they survive an app restart. The tool itself isn't kept: every notebook opens with the pen.
  */
 private object ToolMemory {
-    /** The colour of the pen, highlighter and shapes tools, each its own. */
-    var colors = mapOf(WidthKind.PEN to InkColors[0], WidthKind.HIGHLIGHTER to InkColors[4], WidthKind.SHAPE to InkColors[0])
+    /** The colour of every pen, the highlighter and the shapes tool, each its own. */
+    var colors = WidthKind.entries.associateWith { if (it == WidthKind.HIGHLIGHTER) InkColors[4] else InkColors[0] }
     /** The width circles of the pen, highlighter and shapes tools. */
     var widths = WidthKind.entries.associateWith { WidthPresets(it.defaults) }
     var eraserMode = EraserMode.PARTIAL
@@ -142,6 +147,11 @@ private object ToolMemory {
     var selectMode = SelectMode.FREEHAND
     var shapeKind = ShapeKind.LINE
     var lineStyle = LineStyle.SOLID
+    var penType = PenType.BALLPOINT
+    var nibAngle = NibAngle.DEFAULT
+    /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
+    var penPressures = PenType.entries.associateWith { it.startPressure }
+    var favouritePens = emptyList<FavouritePen>()
     var textStyle = TextStyleChoice()
     var textColor: Color? = null
     var laser = LaserSettings()
@@ -170,7 +180,10 @@ private object ToolMemory {
             val saved = o.optJSONObject("widths")?.optJSONObject(kind.name)
             val list = saved?.optJSONArray("values")
             val values = kind.defaults.mapIndexed { i, d -> (list?.optDouble(i, d.toDouble())?.toFloat() ?: d).coerceIn(kind.min, kind.max) }
-            WidthPresets(values, (saved?.optInt("selected", 1) ?: oldChoice ?: 1).coerceIn(0, values.lastIndex))
+            WidthPresets(
+                values, (saved?.optInt("selected", 1) ?: oldChoice ?: 1).coerceIn(0, values.lastIndex),
+                custom = saved?.optDouble("custom")?.toFloat()?.takeIf { it.isFinite() }?.coerceIn(kind.min, kind.max),
+            )
         }
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
@@ -179,6 +192,12 @@ private object ToolMemory {
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
+        penType = pick("penType", PenType.entries.toTypedArray(), penType)
+        nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
+        o.optJSONObject("penPressures")?.let { p ->
+            penPressures = PenType.entries.associateWith { p.optInt(it.name, it.startPressure).coerceIn(0, PenPressure.MAX) }
+        }
+        favouritePens = FavouritePen.fromJson(o.optJSONArray("favouritePens"))
         o.optJSONObject("text")?.let { t ->
             textStyle = TextStyleChoice(
                 font = TextFont.of(t.optString("font")),
@@ -248,12 +267,16 @@ private object ToolMemory {
         .put("colors", JSONObject().apply { colors.forEach { (kind, c) -> put(kind.name, c.toArgb()) } })
         .put("widths", JSONObject().apply {
             widths.forEach { (kind, p) ->
-                put(kind.name, JSONObject().put("values", JSONArray(p.values.map { it.toDouble() })).put("selected", p.selected))
+                put(kind.name, JSONObject().put("values", JSONArray(p.values.map { it.toDouble() })).put("selected", p.selected)
+                    .apply { p.custom?.let { put("custom", it.toDouble()) } })
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
+        .put("penType", penType.name).put("nibAngle", nibAngle)
+        .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
+        .put("favouritePens", FavouritePen.toJson(favouritePens))
         .put("laser", JSONObject()
             .put("mode", laser.mode.name).put("size", laser.size).put("color", laser.colorArgb)
             .put("trail", laser.trailSeconds.toDouble()).put("delay", laser.fadeDelaySeconds.toDouble()))
@@ -294,6 +317,10 @@ class EditorTools(saved: String) {
     var selectMode by mutableStateOf(ToolMemory.selectMode)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
+    var penType by mutableStateOf(ToolMemory.penType)
+    var nibAngle by mutableStateOf(ToolMemory.nibAngle)
+    var penPressures by mutableStateOf(ToolMemory.penPressures)
+    var favouritePens by mutableStateOf(ToolMemory.favouritePens)
     var textStyle by mutableStateOf(ToolMemory.textStyle)
     var textColor by mutableStateOf(ToolMemory.textColor ?: InkColors[0])
     var laser by mutableStateOf(ToolMemory.laser)
@@ -359,10 +386,14 @@ fun EditorScreen(
     val tools = pane.tools
     var tool by tools::tool
     var colors by tools::colors
+    var penType by tools::penType
+    var nibAngle by tools::nibAngle
+    var penPressures by tools::penPressures
+    var favouritePens by tools::favouritePens
     val colorKind = when (tool) {
         Tool.HIGHLIGHTER -> WidthKind.HIGHLIGHTER
         Tool.SHAPE -> WidthKind.SHAPE
-        else -> WidthKind.PEN
+        else -> penType.kind
     }
     val color = colors.getValue(colorKind)
     var widths by tools::widths
@@ -372,6 +403,14 @@ fun EditorScreen(
     var selectMode by tools::selectMode
     var shapeKind by tools::shapeKind
     var lineStyle by tools::lineStyle
+    /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
+    fun penSpec(type: PenType) = PenSpec(
+        type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
+    ).clean()
+    fun setPenPressure(type: PenType, level: Int) {
+        if (type == PenType.BALLPOINT && settings.penPressure != (level > 0)) app.settings.setPenPressure(level > 0)
+        if (type != PenType.BALLPOINT || level > 0) penPressures = penPressures + (type to level)
+    }
     var textStyle by tools::textStyle
     var textColor by tools::textColor
     var laser by tools::laser
@@ -971,7 +1010,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -981,6 +1020,10 @@ fun EditorScreen(
             ToolMemory.selectMode = selectMode
             ToolMemory.shapeKind = shapeKind
             ToolMemory.lineStyle = lineStyle
+            ToolMemory.penType = penType
+            ToolMemory.nibAngle = nibAngle
+            ToolMemory.penPressures = penPressures
+            ToolMemory.favouritePens = favouritePens
             ToolMemory.textStyle = textStyle
             ToolMemory.textColor = textColor
             ToolMemory.optionsOpen = optionsOpen
@@ -1004,8 +1047,8 @@ fun EditorScreen(
         surface.shapeWidthPt = widths.getValue(WidthKind.SHAPE).current
         // A selection only lives while the lasso tool is active.
         if (tool != Tool.LASSO) surface.clearSelection()
-        val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else WidthKind.PEN
-        surface.brush = Brushes.create(tool, paneColors.getValue(colorKind).toArgb(), widths.getValue(widthKind).current, lineStyle, settings.penPressure)
+        val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else penType.kind
+        surface.brush = Brushes.create(tool, paneColors.getValue(colorKind).toArgb(), widths.getValue(widthKind).current, penSpec(penType))
     }
 
     // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
@@ -1224,16 +1267,33 @@ fun EditorScreen(
         surface.onLongPressEmpty = { if (!offerPaste()) Toast.makeText(context, "Nothing to paste", Toast.LENGTH_SHORT).show() }
     }
 
+    // A favourite saved on light paper is the same pen on dark paper, where its colour has a lighter twin.
+    val penInUse = FavouritePen(penType, colors.getValue(penType.kind).toArgb(), widths.getValue(penType.kind).current, lineStyle, nibAngle, penSpec(penType).pressure).clean()
+        .let { now -> favouritePens.firstOrNull { now == it.copy(colorArgb = Color(it.colorArgb).inPalette(light, dark, palette).toArgb()) } ?: now }
     val toolbarState = ToolbarState(
         tool = tool, onTool = { tool = it }, penErasing = penErasing,
         color = color, onColor = { colors = colors + (colorKind to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
+        penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
+        nibAngle = nibAngle, onNibAngle = { nibAngle = it },
+        favouritePens = favouritePens, onFavouritePens = { favouritePens = it },
+        onFavouritePen = { pen ->
+            penType = pen.type
+            colors = colors + (pen.type.kind to Color(pen.colorArgb).inPalette(light, dark, palette))
+            widths = widths + (pen.type.kind to widths.getValue(pen.type.kind).use(pen.width))
+            if (pen.type == PenType.BALLPOINT) lineStyle = pen.lineStyle
+            if (pen.type == PenType.CALLIGRAPHY) nibAngle = pen.nibAngle
+            setPenPressure(pen.type, pen.pressure)
+        },
+        favouriteColor = { Color(it.colorArgb).inPalette(light, dark, palette) },
+        penInUse = penInUse,
         lineStyle = lineStyle, onLineStyle = { lineStyle = it },
         night = nightShown,
         eraserMode = eraserMode, onEraserMode = { eraserMode = it },
         eraserSize = eraserSize, onEraserSize = { eraserSize = it },
         scribbleToErase = settings.scribbleToErase, onScribbleToErase = app.settings::setScribbleToErase,
-        penPressure = settings.penPressure, onPenPressure = app.settings::setPenPressure,
+        onPenPressure = { setPenPressure(penType, it) },
+        pixelsPerPoint = { surface.pixelsPerPoint }, fingersDraw = !stylusOnly,
         straightHighlighter = settings.straightHighlighter, onStraightHighlighter = app.settings::setStraightHighlighter,
         holdToStraighten = settings.holdToStraighten, onHoldToStraighten = app.settings::setHoldToStraighten,
         penSmoothing = settings.penSmoothing, onPenSmoothing = app.settings::setPenSmoothing,
@@ -1378,7 +1438,7 @@ fun EditorScreen(
                     surface = surface,
                     revision = selectionTick,
                     colors = palette,
-                    night = nightShown,
+                    penSpec = ::penSpec, night = nightShown,
                     onScreenshot = { showScreenshot = true },
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },

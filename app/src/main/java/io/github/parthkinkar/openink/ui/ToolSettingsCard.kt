@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
 import android.graphics.Path as AndroidPath
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -76,13 +81,34 @@ import kotlin.math.sin
  */
 
 /**
+ * Keeps a resting hand from touching a card that is written on: while the pen is on or just above
+ * the card (and a moment after), fingers neither press anything nor close it.
+ */
+private class PalmGuard {
+    private var until = 0L
+    fun penHere(leaving: Boolean) { until = SystemClock.uptimeMillis() + if (leaving) 200 else 500 }
+    val on get() = SystemClock.uptimeMillis() < until
+}
+
+private fun Modifier.guardedBy(guard: PalmGuard) = pointerInput(guard) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { it.type == PointerType.Stylus }) guard.penHere(leaving = event.type == PointerEventType.Exit)
+            else if (guard.on) event.changes.forEach { it.consume() }
+        }
+    }
+}
+
+/**
  * A card hanging from its anchor (the button it is declared beside): just below it (above it on
  * a bottom toolbar), its left edge lined up with the button; beside it for a toolbar on the left
  * or right edge, its top level with the button. It moves only as far as needed to stay inside
- * the window. Tapping outside or Back closes it.
+ * the window. Tapping outside or Back closes it. [pinned] stays at the top while the rest scrolls;
+ * it is meant for writing on, so a resting hand is ignored.
  */
 @Composable
-internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, onDismiss: () -> Unit, pinned: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val density = LocalDensity.current
     val provider = remember(vertical, density) {
         BesideAnchor(vertical, gap = with(density) { 12.dp.roundToPx() }, margin = with(density) { 12.dp.roundToPx() }, pad = with(density) { CardShadowRoom.roundToPx() })
@@ -90,7 +116,8 @@ internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, on
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 24).dp - CardShadowRoom * 2
     val c = Oi.colors
     val shape = RoundedCornerShape(24.dp)
-    Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+    val guard = remember { PalmGuard() }
+    Popup(popupPositionProvider = provider, onDismissRequest = { if (!guard.on) onDismiss() }, properties = PopupProperties(focusable = true)) {
         Column(
             Modifier
                 .padding(CardShadowRoom)
@@ -100,8 +127,8 @@ internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, on
                 .clip(shape)
                 .background(c.card)
                 .border(1.dp, c.outline, shape)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp),
+                .then(if (pinned != null) Modifier.guardedBy(guard) else Modifier.verticalScroll(rememberScrollState()))
+                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = if (pinned != null) 0.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +146,14 @@ internal fun ToolSettingsPopup(title: String, sym: String, vertical: Boolean, on
                     SymIcon(Sym.Close, size = 18.dp, tint = c.textMuted, contentDescription = "Close")
                 }
             }
-            content()
+            if (pinned == null) content()
+            else {
+                pinned()
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) { content() }
+            }
         }
     }
 }
@@ -158,11 +192,10 @@ internal val LaserColors = listOf(
     Color(0xFFFFFFFF), // white
 )
 
-/** The laser pointer's settings card: preview, mode, size, the mode's own slider, colour. */
+/** The laser pointer's settings card below its test sheet: mode, size, the mode's own slider, colour. */
 @Composable
 internal fun LaserSettingsContent(laser: LaserSettings, onLaser: (LaserSettings) -> Unit) {
     var pickingColor by remember { mutableStateOf(false) }
-    LaserPreview(laser, Modifier.fillMaxWidth().height(108.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         LaserMode.entries.forEach { m ->
             IconTile(m.label, laser.mode == m, Modifier.weight(1f), onClick = { onLaser(laser.copy(mode = m)) }) { tint ->
@@ -227,20 +260,19 @@ internal fun LaserModeIcon(mode: LaserMode, color: Color, size: Dp = 22.dp) {
     }
 }
 
-/** Live demo of the laser as set: moves along a figure eight (dot, line) or draws, waits and fades (delay). */
+/** Dotted paper with, while [on], a live demo of the laser as set: moves along a figure eight (dot, line) or draws, waits and fades (delay). */
 @Composable
-private fun LaserPreview(laser: LaserSettings, modifier: Modifier) {
+internal fun LaserDemo(laser: LaserSettings, on: Boolean, grid: Color, modifier: Modifier) {
     var now by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(on) {
+        if (!on) return@LaunchedEffect
         val start = withFrameMillis { it }
         while (true) withFrameMillis { now = it - start }
     }
-    val grid = Oi.colors.outline
     val path = remember { AndroidPath() }
-    Canvas(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Oi.colors.bg).border(1.dp, Oi.colors.outline, RoundedCornerShape(16.dp)),
-    ) {
+    Canvas(modifier) {
         dottedGrid(grid)
+        if (!on) return@Canvas
         val r = laser.radiusDp * density
         val color = laser.colorArgb
         val w = size.width

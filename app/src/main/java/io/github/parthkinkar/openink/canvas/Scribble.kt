@@ -17,6 +17,9 @@ object Scribble {
     /** Turns needed: 3 turns = 4 passes over the writing (right, left, right, left). */
     private const val MIN_TURNS = 3
 
+    /** The shortest scribble that erases, on screen. */
+    const val MIN_LENGTH_DP = 12f
+
     /** A pass counts only once it has covered this share of the scribble's length. */
     private const val PASS_SHARE = 0.35f
 

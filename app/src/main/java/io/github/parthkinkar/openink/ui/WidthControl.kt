@@ -61,10 +61,10 @@ internal fun WidthDots(kind: WidthKind, presets: WidthPresets, vertical: Boolean
     var editing by remember { mutableStateOf(false) }
     val gapPx = with(LocalDensity.current) { (-4).dp.roundToPx() }
     presets.values.forEachIndexed { i, width ->
-        val selected = i == presets.selected
+        val selected = i == presets.shown
         Box {
             WidthDot(kind, width, selected) {
-                if (selected) editing = true else onChange(presets.copy(selected = i))
+                if (selected) editing = true else onChange(presets.pick(i))
             }
             if (selected && editing) {
                 Popup(

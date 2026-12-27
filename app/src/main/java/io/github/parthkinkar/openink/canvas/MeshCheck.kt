@@ -71,7 +71,7 @@ object MeshCheck {
             val y = HEIGHT / 2f - (HEIGHT / 2f - 12f) * cos(t * 2 * PI * CRESTS).toFloat()
             inputs.add(InputToolType.STYLUS, 10f + t * (WIDTH - 20f), y, i * 4L)
         }
-        return Stroke(Brushes.create(Tool.PEN, Color.BLACK, 3f, pressure = false), inputs.toImmutable())
+        return Stroke(Brushes.create(Tool.PEN, Color.BLACK, 3f, PenSpec(pressure = 0)), inputs.toImmutable())
     }
 
     @SuppressLint("WrongConstant")

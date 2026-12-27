@@ -25,11 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.LineStyle
+import io.github.parthkinkar.openink.canvas.FavouritePen
+import io.github.parthkinkar.openink.canvas.PenType
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.WidthKind
@@ -405,59 +406,38 @@ internal fun WidthBlock(label: String, kind: WidthKind, presets: WidthPresets, s
         onMinus = { onChange(presets.withCurrent(down())) }, onPlus = { onChange(presets.withCurrent(up())) },
         minusEnabled = width > kind.min, plusEnabled = width < kind.max, minusLabel = "Thinner", plusLabel = "Thicker",
     )
-    if (showPresets) PresetRow(presets.values.map { "${formatPt(it)} pt" }, presets.selected) { onChange(presets.copy(selected = it)) }
-}
-
-/** A wavy stroke across the preview well. */
-private fun DrawScope.wave(color: Color, widthPx: Float, effect: PathEffect?, alpha: Float = 1f) {
-    val path = Path()
-    val w = size.width
-    val h = size.height
-    val n = 48
-    for (i in 0..n) {
-        val t = i / n.toFloat()
-        val x = w * (0.15f + 0.7f * t)
-        val y = h / 2 + h * 0.12f * sin(t * 2.2f * Math.PI.toFloat() * 1.4f)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    drawPath(path, color.copy(alpha = alpha), style = Stroke(widthPx, cap = StrokeCap.Round, pathEffect = effect))
-}
-
-internal fun lineEffect(style: LineStyle, w: Float): PathEffect? = when (style) {
-    LineStyle.SOLID -> null
-    LineStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(w * 3, w * 2))
-    LineStyle.LONG_DASH -> PathEffect.dashPathEffect(floatArrayOf(w * 7, w * 3))
-    LineStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(0.01f, w * 2.2f))
+    if (showPresets) PresetRow(presets.values.map { "${formatPt(it)} pt" }, presets.shown) { onChange(presets.pick(it)) }
 }
 
 // ---- Pen ----------------------------------------------------------------------------------------
 
 @Composable
 internal fun PenCardContent(
+    pen: FavouritePen, onNibAngle: (Int) -> Unit, onPressure: (Int) -> Unit,
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
     lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
-    pressure: Boolean, onPressure: (Boolean) -> Unit,
     scribble: Boolean, onScribble: (Boolean) -> Unit,
     hold: Boolean, onHold: (Boolean) -> Unit,
     smoothing: Int, onSmoothing: (Int) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
-    PreviewWell {
-        Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
-            val w = (presets.current * 2.6f).coerceIn(1.5f, 14f).dp.toPx()
-            wave(shown, w, lineEffect(lineStyle, w))
-        }
-    }
-    WidthBlock("Thickness", WidthKind.PEN, presets, showPresets = true, onChange = onWidths)
+    WidthBlock("Thickness", pen.type.kind, presets, showPresets = true, onChange = onWidths)
     CardDivider()
-    CardLabel("Line style")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LineStyle.entries.forEach { s ->
-            val on = s == lineStyle
-            CardTile(on, Modifier.weight(1f).semantics { contentDescription = s.label }, height = 34.dp, radius = 10.dp, onClick = { onLineStyle(s) }) {
-                LineStyleSample(s, if (on) Oi.colors.onPrimarySoft else Oi.colors.textMuted, width = 34.dp)
+    if (pen.type == PenType.CALLIGRAPHY) {
+        NibAngleBlock(pen.nibAngle, onNibAngle)
+        CardDivider()
+    }
+    PressureBlock(pen.type, pen.pressure, onPressure)
+    CardDivider()
+    if (pen.type == PenType.BALLPOINT) {
+        CardLabel("Line style")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LineStyle.entries.forEach { s ->
+                val on = s == lineStyle
+                CardTile(on, Modifier.weight(1f).semantics { contentDescription = s.label }, height = 34.dp, radius = 10.dp, onClick = { onLineStyle(s) }) {
+                    LineStyleSample(s, if (on) Oi.colors.onPrimarySoft else Oi.colors.textMuted, width = 34.dp)
+                }
             }
         }
     }
@@ -470,7 +450,6 @@ internal fun PenCardContent(
         minusEnabled = level > 0, plusEnabled = level < 10, steps = 9, minusLabel = "Less steady", plusLabel = "Steadier",
     )
     CardHint("Evens out small shakes. The ink trails a little behind the pen.")
-    SwitchRow("Pressure", "Press harder for a thicker line", on = pressure, onChange = onPressure)
     SwitchRow("Scribble to erase", "Scratch back and forth over ink to erase", on = scribble, onChange = onScribble)
     SwitchRow("Hold to straighten", "Keep the pen still at the end of a line", on = hold, onChange = onHold)
     CardLabel("Colour")
@@ -488,11 +467,6 @@ internal fun HighlighterCardContent(
     hold: Boolean, onHold: (Boolean) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
-    PreviewWell {
-        val h = (presets.current * 1.6f).coerceIn(8f, 34f).dp
-        Box(Modifier.width(214.dp).height(h).clip(RoundedCornerShape(h / 2)).background(color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.textMuted).copy(alpha = 0.45f)))
-        Text("Key theorem & proof", style = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp), color = Oi.colors.textMuted)
-    }
     WidthBlock("Thickness", WidthKind.HIGHLIGHTER, presets, showPresets = true, onChange = onWidths)
     CardDivider()
     SwitchRow("Straight lines", "Always draw a straight line, level or upright when nearly so", on = straight, onChange = onStraight)

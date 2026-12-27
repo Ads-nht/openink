@@ -88,9 +88,18 @@ internal object SelectionMath {
                 ),
             )
         }
-        val newBrush = if (sizeScale == 1f) brush else brush.copy(size = (brush.size * sizeScale).coerceIn(0.05f, 400f))
+        // A flat nib turns with its writing.
+        val turned = Brushes.turned(brush, turnOf(transform))
+        val newBrush = if (sizeScale == 1f) turned else turned.copy(size = (brush.size * sizeScale).coerceIn(0.05f, 400f))
         InkMarks.carry(stroke, Stroke(newBrush, batch))
     }.getOrNull()
+
+    /** How far [transform] turns things, in degrees clockwise. */
+    private fun turnOf(transform: Matrix): Float {
+        val v = floatArrayOf(1f, 0f)
+        transform.mapVectors(v)
+        return Math.toDegrees(kotlin.math.atan2(v[1], v[0]).toDouble()).toFloat()
+    }
 
     private const val MAX_SAMPLES = 48
 }

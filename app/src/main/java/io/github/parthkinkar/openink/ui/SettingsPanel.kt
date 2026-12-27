@@ -133,7 +133,7 @@ fun SettingsPanel(
             PanelCard {
                 PanelSwitchRow(
                     "Pressure",
-                    "The pen draws thicker when you press harder. Off: always the width you picked.",
+                    "The ballpoint pen draws thicker when you press harder. How much is set on the pen's own card. Off: always the width you picked.",
                     settings.penPressure, repo::setPenPressure,
                 )
                 CardDivider()
