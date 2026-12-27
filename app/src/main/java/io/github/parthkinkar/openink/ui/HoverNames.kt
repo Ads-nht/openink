@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,9 +55,11 @@ internal object HoverNames {
     var shown by mutableStateOf<Shown?>(null)
         private set
     private var hiddenAt = 0L
+    /** How long the pen rests over the first button (Settings → Appearance → Hovering pen). */
+    var firstDelayMs = 500L
 
     /** Moving on to the next button shows its name sooner than the first one. */
-    fun delayMs(): Long = if (shown != null || System.currentTimeMillis() - hiddenAt < 400) 120 else 500
+    fun delayMs(): Long = if (shown != null || System.currentTimeMillis() - hiddenAt < 400) minOf(120, firstDelayMs) else firstDelayMs
 
     fun show(s: Shown) { shown = s }
 
@@ -124,6 +128,9 @@ private class HoverNameNode(private var name: String) : Modifier.Node(), Pointer
 /** Shows the hovered button's name. Placed once, over the whole app. */
 @Composable
 internal fun HoverNameHost() {
+    val app = LocalContext.current.applicationContext as io.github.parthkinkar.openink.OpeninkApp
+    val settings by app.settings.state.collectAsState()
+    HoverNames.firstDelayMs = settings.hoverDelayMs.toLong()
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.onGloballyPositioned { origin = it.positionOnScreen() })
     val shown = HoverNames.shown ?: return

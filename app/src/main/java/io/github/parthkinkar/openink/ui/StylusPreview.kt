@@ -56,9 +56,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
-/** How long the pen rests over a card before its preview shows; the same as for button names. */
-private const val PREVIEW_DELAY_MS = 500L
-
 private class PreviewRequest(
     val owner: Any,
     val title: String,
@@ -101,7 +98,7 @@ internal fun StylusPreviewHost(
         val request = state.current
         if (request != null) key(request) {
             val bitmap by produceState<ImageBitmap?>(null, request) {
-                delay(PREVIEW_DELAY_MS)
+                delay(settings.hoverDelayMs.toLong()) // the same as for button names
                 value = try {
                     request.load()
                 } catch (e: CancellationException) {

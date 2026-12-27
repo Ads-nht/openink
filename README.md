@@ -44,7 +44,7 @@ is about 47 MB; AI models are separate, optional downloads.
   that off); a finger draws at a fixed width. **Stylus only** turns itself on the first time you use
   a pen, so a resting hand scrolls instead of drawing
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
-  eraser (it also erases shapes, and text word by word), optional scribble-to-erase (scribble over
+  eraser (it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them).
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
@@ -100,6 +100,8 @@ is about 47 MB; AI models are separate, optional downloads.
   and links to another place in the PDF, like a table of contents, with a button that takes you
   back. Writing over a link still works, and a hovering pen shows where it leads. **Not a link** stops Openink from
   offering text that only looks like an address
+- **PDF outline**: an imported PDF's own chapters and sections, in the Pages panel. It opens at the section you're reading,
+  can be searched, shows your bookmarks between the chapters, and stays in the PDFs you export
 - **Two notebook kinds**
   - Pages: A3 to A7, B5, Letter, the shape of your screen or your own size, portrait or landscape,
     any paper colour. Pull up at the end of the last page to add a new one
@@ -217,7 +219,10 @@ is about 47 MB; AI models are separate, optional downloads.
   gestures; switch those off in Android's settings to use them here
 - **Button names**: hold the pen just above a button in a notebook to see what it does
 - **Hover previews**: hold the pen just above a notebook in the library, or a page in the page manager,
-  to see it larger; can be switched off in Settings
+  to see it larger
+- **More for a hovering pen**: a dot shows the ink's colour and width, or the eraser's size, before you touch the
+  page. If you turn them on in Settings: hovering over a tool shows its settings bar, and hovering over
+  Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google

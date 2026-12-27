@@ -16,6 +16,7 @@ import io.github.parthkinkar.openink.canvas.ElementPainter
 import io.github.parthkinkar.openink.canvas.InkOrder
 import io.github.parthkinkar.openink.canvas.NightMode
 import io.github.parthkinkar.openink.canvas.PagePainter
+import io.github.parthkinkar.openink.canvas.PdfOutline
 import io.github.parthkinkar.openink.canvas.PdfPageSource
 import io.github.parthkinkar.openink.canvas.PdfTones
 import io.github.parthkinkar.openink.canvas.StickyFold
@@ -177,7 +178,9 @@ object PdfExporter {
                 doc.close()
             }
         }
-        if (parts.size == 1) return write(parts.first(), out)
+        // The outline of an imported PDF comes along, as far as its pages do.
+        val outline = PdfOutline.ofPages(store.assetsDir(id), sheets.map { it.page })
+        if (parts.size == 1 && outline.isEmpty()) return write(parts.first(), out)
         // Parts left behind when Android stopped the app in the middle of an export.
         File(System.getProperty("java.io.tmpdir").orEmpty()).listFiles().orEmpty()
             .filter { it.name.startsWith("export-") && it.name.endsWith(".part") && System.currentTimeMillis() - it.lastModified() > 86_400_000L }
@@ -188,7 +191,14 @@ object PdfExporter {
                 val file = File.createTempFile("export-", ".part").also { files += it }
                 file.outputStream().use { write(pages, it) }
             }
-            PdfJoiner.join(files, out)
+            if (files.size > 1) PdfJoiner.join(files, out, outline)
+            else {
+                // Only for the outline: without it, the PDF is still complete.
+                val whole = File.createTempFile("export-", ".part").also { files += it }
+                val joined = runCatching { whole.outputStream().buffered().use { PdfJoiner.join(files.take(1), it, outline) } }
+                    .onFailure { android.util.Log.w("OpeninkPdf", "Exported without its outline", it) }.isSuccess
+                (if (joined) whole else files.first()).inputStream().use { it.copyTo(out) }
+            }
         } finally {
             files.forEach { it.delete() }
         }

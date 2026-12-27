@@ -293,7 +293,7 @@ fun SplitEditor(
     val app = context.applicationContext as OpeninkApp
     val state = remember(notebookId) { SplitState(app, notebookId) }
     val tools = remember { EditorTools(app.settings.toolChoices) }
-    val host = remember { FrameLayout(context) }
+    val host = remember { PagesHost(context) }
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         val screen = IntRect(0, 0, constraints.maxWidth, constraints.maxHeight)
@@ -307,7 +307,7 @@ fun SplitEditor(
         val before = if (beside) IntRect(0, 0, cut, screen.height) else IntRect(0, 0, screen.width, cut)
         val after = if (beside) IntRect(cut + gap, 0, screen.width, screen.height) else IntRect(0, cut + gap, screen.width, screen.height)
 
-        AndroidView({ host }, Modifier.fillMaxSize())
+        AndroidView({ host }, Modifier.fillMaxSize().tellsWhenPenLeaves(host))
         @Composable
         fun Pane(id: String, second: Boolean) {
             val rect = if (secondId == null) screen else if (second == state.split.swapped) before else after

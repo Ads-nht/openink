@@ -92,6 +92,8 @@ fun OverlayPanel(
     actions: @Composable RowScope.() -> Unit = {},
     maxWidth: androidx.compose.ui.unit.Dp = 900.dp,
     stylusPreviews: Boolean = false,
+    /** Shown in the place of the title. */
+    titleContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -125,7 +127,8 @@ fun OverlayPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(title, style = OiType.DialogTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (titleContent != null) Box(Modifier.weight(1f)) { titleContent() }
+                    else Text(title, style = OiType.DialogTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     actions()
                     OiIconButton(Sym.Close, "Close", onClose, size = 40.dp, iconSize = 20.dp)
                 }
@@ -138,8 +141,8 @@ fun OverlayPanel(
 
 /** Page thumbnails render one at a time, off the main thread (an Ink renderer isn't thread-safe). */
 @OptIn(ExperimentalCoroutinesApi::class)
-private val thumbnailThread = Dispatchers.Default.limitedParallelism(1)
-private val thumbnailRenderer by lazy { Brushes.createOffscreenRenderer() }
+internal val thumbnailThread = Dispatchers.Default.limitedParallelism(1)
+internal val thumbnailRenderer by lazy { Brushes.createOffscreenRenderer() }
 
 /** Colour of a set bookmark ribbon: a warm red that shows on white, coloured and black paper. */
 internal val BookmarkRed = Color(0xFFE03131)
@@ -162,6 +165,8 @@ fun PageManagerPanel(
     onExportPages: (Set<String>) -> Unit = {},
     /** Make this page a template (the editor asks for its name). */
     onSaveTemplate: (String) -> Unit = {},
+    /** Go to a place of the outline: page (0-based) and height on it (null: the page). */
+    onOpenPlace: (Int, Float?) -> Unit = { page, y -> canvas.showPlaceOnPage(page, y) },
 ) {
     var pages by remember { mutableStateOf(canvas.pageList()) }
     fun currentPageId() = canvas.pageList().getOrNull(canvas.currentPageIndex())?.id
@@ -277,12 +282,24 @@ fun PageManagerPanel(
         gridState.requestScrollToItem(list.indexOfFirst { it.id in picked }.coerceAtLeast(0))
     }
 
+    // The outline of the notebook's PDFs: read from the files, and again when pages come, go or move.
+    val outline by produceState(emptyList<io.github.parthkinkar.openink.canvas.OutlineEntry>(), pages.map { it.id }) {
+        val dir = canvas.assetsDir ?: return@produceState
+        val now = pages
+        value = withContext(Dispatchers.IO) { io.github.parthkinkar.openink.canvas.PdfOutline.ofPages(dir, now) }
+    }
+    var wantsOutline by remember { mutableStateOf(canvas.outlineShown) }
+    val showOutline = wantsOutline && outline.isNotEmpty() && !selecting
+
     val c = Oi.colors
     OverlayPanel(
         if (selecting) "${picked.size} selected" else "Pages (${pages.size})",
         onClose,
         stylusPreviews = true,
-        actions = {
+        titleContent = if (outline.isEmpty() || selecting) null else ({
+            PagesOutlineSwitch(pages.size, showOutline) { wantsOutline = it; canvas.outlineShown = it }
+        }),
+        actions = if (showOutline) ({}) else ({
             HeaderPill(
                 label = if (selecting) "Done" else "Select",
                 sym = Sym.CheckCircle,
@@ -297,8 +314,12 @@ fun PageManagerPanel(
                 outlined = true,
                 onClick = { bookmarkedOnly = !bookmarkedOnly },
             )
-        },
+        }),
     ) {
+      if (showOutline) {
+          OutlineList(canvas, outline, pages) { page, y -> onOpenPlace(page, y); onClose() }
+          return@OverlayPanel
+      }
       // Registered after the panel's own Back handler, so Back leaves select mode first.
       BackHandler(enabled = selecting, onBack = ::endSelecting)
       Column(Modifier.fillMaxSize()) {

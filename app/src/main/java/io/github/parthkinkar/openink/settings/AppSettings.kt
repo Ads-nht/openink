@@ -94,6 +94,8 @@ data class AppSettings(
     val recentLooks: List<PageStyle> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
+    /** The partial eraser gets bigger while the pen moves fast. */
+    val eraserGrows: Boolean = false,
     /** Scribbling over writing with the pen erases it (off by default). */
     val scribbleToErase: Boolean = false,
     /** The pen's width follows how hard it's pressed. */
@@ -116,6 +118,13 @@ data class AppSettings(
     val keepScreenOn: Boolean = false,
     /** Holding the pen over a notebook or page shows a larger picture of it. */
     val hoverPreviews: Boolean = true,
+    /** A dot under the hovering pen: the ink's colour and width, or the eraser's size. */
+    val hoverDot: Boolean = true,
+    /** Hovering over a tool shows its settings bar; over Back, the recent and all notebooks. */
+    val hoverTools: Boolean = false,
+    val hoverNotebooks: Boolean = false,
+    /** How long the pen rests over something before it opens, in ms (also button names and previews). */
+    val hoverDelayMs: Int = 500,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
     val nightInvertPictures: Boolean = false,
     /** Night mode shows light paper pure black instead of dark grey. */
@@ -193,6 +202,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyPenLinks = booleanPreferencesKey("pen_opens_links")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
+    private val keyEraserGrows = booleanPreferencesKey("eraser_grows")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyPenPressure = booleanPreferencesKey("pen_pressure")
     private val keyStraightHighlighter = booleanPreferencesKey("straight_highlighter")
@@ -204,6 +214,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyThreeFingerTap = stringPreferencesKey("three_finger_tap")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
     private val keyHoverPreviews = booleanPreferencesKey("hover_previews")
+    private val keyHoverDot = booleanPreferencesKey("hover_dot")
+    private val keyHoverTools = booleanPreferencesKey("hover_tools")
+    private val keyHoverNotebooks = booleanPreferencesKey("hover_notebooks")
+    private val keyHoverDelay = androidx.datastore.preferences.core.intPreferencesKey("hover_delay_ms")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyNightBlack = booleanPreferencesKey("night_black_paper")
     private val keyPureBlack = booleanPreferencesKey("pure_black")
@@ -263,6 +277,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             favouriteTemplates = readTemplates(this[keyFavouriteTemplates]),
             recentLooks = readLooks(this[keyRecentLooks]),
             eraserBackToPen = this[keyEraserBack] ?: true,
+            eraserGrows = this[keyEraserGrows] ?: false,
             scribbleToErase = this[keyScribble] ?: false,
             penPressure = this[keyPenPressure] ?: true,
             straightHighlighter = this[keyStraightHighlighter] ?: false,
@@ -275,6 +290,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             threeFingerTap = TapAction.entries.firstOrNull { it.name == this[keyThreeFingerTap] } ?: TapAction.REDO,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
             hoverPreviews = this[keyHoverPreviews] ?: true,
+            hoverDot = this[keyHoverDot] ?: true,
+            hoverTools = this[keyHoverTools] ?: false,
+            hoverNotebooks = this[keyHoverNotebooks] ?: false,
+            hoverDelayMs = (this[keyHoverDelay] ?: 500).coerceIn(100, 1500),
             nightInvertPictures = this[keyNightPictures] ?: false,
             nightBlackPaper = this[keyNightBlack] ?: false,
             pureBlack = this[keyPureBlack] ?: false,
@@ -369,6 +388,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setPenOpensLinks(on: Boolean) = save { it[keyPenLinks] = on }
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
+    fun setEraserGrows(on: Boolean) = save { it[keyEraserGrows] = on }
 
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
 
@@ -393,6 +413,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
     fun setHoverPreviews(on: Boolean) = save { it[keyHoverPreviews] = on }
+    fun setHoverDot(on: Boolean) = save { it[keyHoverDot] = on }
+    fun setHoverTools(on: Boolean) = save { it[keyHoverTools] = on }
+    fun setHoverNotebooks(on: Boolean) = save { it[keyHoverNotebooks] = on }
+    fun setHoverDelay(ms: Int) = save { it[keyHoverDelay] = ms.coerceIn(100, 1500) }
 
     fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
 

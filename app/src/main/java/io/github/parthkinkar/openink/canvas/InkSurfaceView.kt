@@ -166,12 +166,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) { laserLayer.settings = value }
     var eraserMode: EraserMode = EraserMode.PARTIAL
     var eraserSize: EraserSize = EraserSize.MEDIUM
+    /** The partial eraser gets bigger while it moves fast ([EraserGrowth]). */
+    var eraserGrows: Boolean = false
     lateinit var brush: Brush
     var stylusOnly: Boolean = false
     /** A pen touched the page or hovers over it. */
     var onPenSeen: () -> Unit = {}
     /** The pen or a finger (not a palm) touched this view: with two notebooks side by side, it's the one in use now. */
     var onTouched: (stylus: Boolean) -> Unit = {}
+    /** The pen hovers over the page (told for every movement), and the pen touches it. */
+    var onPenOverPage: () -> Unit = {}
+    var onPenDown: () -> Unit = {}
     /** Whether the pen is in use in the notebook beside this one. */
     var penElsewhere: () -> Boolean = { false }
     /** A pen wrote or hovered here a moment ago. */
@@ -397,6 +402,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val rulerLayer = RulerLayer(context) { scale }.also {
         addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
+
+    /** What the hovering pen would draw or erase ([watchHoverDot]). */
+    private val hoverDotLayer = HoverDot(context).also { addView(it, LayoutParams(0, 0)) }
     private val bounds = RectF()
 
     /** Zoom relative to the default, in percent. */
@@ -556,7 +564,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // Blue, so the eraser outline shows on white and on black paper alike.
     private val eraserPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xE64C6EF5.toInt()
+        color = HoverDot.ERASER_ARGB
         strokeWidth = 1.5f * resources.displayMetrics.density
     }
     private var eraserCursorX = Float.NaN
@@ -583,7 +591,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawPdfLinks(canvas)
             drawStickyPeek(canvas)
             if (!eraserCursorX.isNaN()) {
-                canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
+                canvas.drawCircle(eraserCursorX, eraserCursorY, eraserRadiusDp * density, eraserPaint)
             }
             canvas.restoreToCount(saved)
             drawOverlay(canvas)
@@ -615,6 +623,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         inProgressLayer.addFinishedStrokesListener(this)
         // Added earlier (see their declarations); the ruler, then the laser, draw on top.
         rulerLayer.bringToFront()
+        hoverDotLayer.bringToFront()
         laserLayer.bringToFront()
         inProgressLayer.eagerInit()
     }
@@ -787,6 +796,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             followAnim?.cancel()
             val stylus = isStylus(event.getToolType(0))
             if (stylus || event.touchMajor <= PALM_DP * density) onTouched(stylus)
+            if (stylus) {
+                onPenDown()
+                // Compose keeps the end of hovering to itself when a touch follows it.
+                hoverDotLayer.hide()
+                endStickyPeek()
+                endLinkHover()
+            }
             settleInk.run() // the ink about to be drawn needs the whole surface
             if (printedArea != null) { printedArea = null; redraw(); onSelectionChanged() }
         }
@@ -2054,6 +2070,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
+    private val eraserGrowth = EraserGrowth()
+    private var eraseGrowing = false
+    private val eraserRadiusDp get() = if (eraseGrowing) eraserGrowth.radius else eraserSize.radiusDp
+
     /** The current erase uses the eraser tool (not the pen's eraser end or side button). */
     private var eraseWithTool = false
 
@@ -2076,6 +2096,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val y = event.getY(index)
         eraseLastX = toDocX(x)
         eraseLastY = toDocY(y)
+        // Not for whole strokes: a big circle would take every line it brushes against.
+        eraseGrowing = eraserGrows && eraserMode == EraserMode.PARTIAL
+        eraserGrowth.start(eraserSize.radiusDp, event.eventTime)
         eraseSegment(eraseLastX, eraseLastY, eraseLastX, eraseLastY)
         eraserCursorX = x
         eraserCursorY = y
@@ -2087,22 +2110,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (index < 0) return
         // Use the in-between samples too, so fast eraser swipes don't skip strokes.
         for (h in 0 until event.historySize) {
-            eraseTo(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)))
+            eraseTo(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)), event.getHistoricalEventTime(h))
         }
-        eraseTo(toDocX(event.getX(index)), toDocY(event.getY(index)))
+        eraseTo(toDocX(event.getX(index)), toDocY(event.getY(index)), event.eventTime)
         eraserCursorX = event.getX(index)
         eraserCursorY = event.getY(index)
         redraw()
     }
 
-    private fun eraseTo(x: Float, y: Float) {
+    private fun eraseTo(x: Float, y: Float, timeMs: Long) {
+        if (eraseGrowing) eraserGrowth.move(hypot(x - eraseLastX, y - eraseLastY) * scale / density, timeMs)
         eraseSegment(eraseLastX, eraseLastY, x, y)
         eraseLastX = x
         eraseLastY = y
     }
 
     private fun eraseSegment(ax: Float, ay: Float, bx: Float, by: Float) {
-        val r = eraserSize.radiusDp * density / scale
+        val r = eraserRadiusDp * density / scale
         val regions = regionsIn(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r)
         for (region in regions) {
             // Eraser path in the region's own coordinates.
@@ -4367,13 +4391,40 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
     }
 
+    /** A dot in the ink's colour and width, or the eraser's circle, under the hovering pen (switch in Settings). */
+    var hoverDot = true
+        set(value) { field = value; if (!value) hoverDotLayer.hide() }
+
+    private fun watchHoverDot(event: MotionEvent) {
+        val x = event.x
+        val y = event.y
+        val erases = tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        if (!hoverDot || viewOnly || crop != null || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) { hoverDotLayer.hide(); return }
+        if (erases) { hoverDotLayer.showEraser(x, y, eraserSize.radiusDp * density); return }
+        val (argb, width) = when (tool) {
+            Tool.PEN, Tool.HIGHLIGHTER -> brush.colorIntArgb to brush.size
+            Tool.SHAPE -> shapeColorArgb to shapeWidthPt
+            else -> { hoverDotLayer.hide(); return }
+        }
+        val night = showsNight(toDocX(x), toDocY(y))
+        val seen = if (night) (NightMode.ink(argb or (0xFF shl 24)) and 0xFFFFFF) or (argb and (0xFF shl 24)) else argb
+        hoverDotLayer.showInk(x, y, width * scale, seen, darkPaper = night || paperDarkAt(toDocX(x), toDocY(y)))
+    }
+
+    /** The dot takes the place of Android's own mark under a hovering pen. */
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? =
+        if (hoverDotLayer.shown && isStylus(event.getToolType(pointerIndex))) android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)
+        else super.onResolvePointerIcon(event, pointerIndex)
+
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (isStylus(event.getToolType(0))) {
             lastStylusTime = event.eventTime
             onPenSeen()
+            if (event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) onPenOverPage()
             removeCallbacks(longPress)
             watchStickyPeek(event)
             watchLinkHover(event)
+            watchHoverDot(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> laserLayer.hover(toDocX(event.x), toDocY(event.y))

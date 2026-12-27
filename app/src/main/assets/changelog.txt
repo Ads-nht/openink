@@ -1,3 +1,11 @@
+# 2.21.0
+- Outline of a PDF: if your PDF has chapters, open Pages and tap Outline at the top. Tap a chapter to go there, search the list, and find your own bookmarks between the chapters. PDFs you export keep their outline
+- Eraser that grows when you move fast: rub fast to clear a lot, slow down for details. Turn it on in Settings or on the eraser's card (Partial eraser only). It may lag on older tablets
+- Dot under a hovering pen: see the colour and width you're about to draw with, or the size of the eraser
+- Tool settings under a hovering pen: hold the pen above a tool to see its settings bar, and tap a colour to switch to that tool in that colour
+- Notebooks on the Back button: hold the pen above Back to see your recent and all notebooks, and jump straight to one
+- All of this is in Settings -> Appearance -> Hovering pen, with a slider for how long the pen waits. The last two are off until you turn them on
+
 # 2.20.0
 - Previews under a hovering pen: hold the pen just above a notebook in the library, or a page in the page manager, to see it larger. Made by ankitchanki on GitHub, thank you!
 - Don't want them? Settings -> Appearance -> Previews under a hovering pen

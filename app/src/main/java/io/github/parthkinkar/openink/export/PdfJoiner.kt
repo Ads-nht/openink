@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.export
 
+import io.github.parthkinkar.openink.canvas.OutlineEntry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -12,21 +13,25 @@ import java.io.RandomAccessFile
  *
  * Only for PdfDocument's own output: plain objects and one classic cross-reference table. Each
  * part's objects are copied under new numbers, and its page tree is hung under a new root.
+ * PdfDocument can't write an outline, so that is added here too.
  */
 object PdfJoiner {
 
-    fun join(parts: List<File>, out: OutputStream) {
+    /** [outline]: chapters to write into the PDF; they lead to its pages (0-based) and heights from the top. */
+    fun join(parts: List<File>, out: OutputStream, outline: List<OutlineEntry> = emptyList()) {
         val w = Counting(out)
         w.text("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n")
         val offsets = ArrayList<Long>().apply { add(0); add(0); add(0) } // 0 = unused, 1 = catalog, 2 = page tree
         val kids = ArrayList<Int>()
         var pages = 0
+        val sheets = ArrayList<Leaf>()
         for (part in parts) RandomAccessFile(part, "r").use { file ->
             val table = readTable(file)
             val shift = offsets.size - 1
             repeat(table.size - 1) { offsets.add(0) }
             val catalog = String(file.bytes(table.span(table.root)), Charsets.ISO_8859_1)
             val treeId = Regex("/Pages\\s+(\\d+)\\s+0\\s+R").find(catalog)?.groupValues?.get(1)?.toInt() ?: error("No page tree")
+            if (outline.isNotEmpty()) collectPages(file, table, treeId, null, 0) { id, height -> sheets += Leaf(id + shift, height) }
             for (id in 1 until table.size) {
                 if (id == table.root || table.offsets[id] <= 0) continue
                 var body = file.bytes(table.span(id))
@@ -43,9 +48,15 @@ object PdfJoiner {
             }
         }
         offsets[1] = w.count
-        w.text("1 0 obj\n<</Type /Catalog\n/Pages 2 0 R>>\nendobj\n")
+        val outlineId = offsets.size
+        val chapters = if (outline.isEmpty()) emptyList() else outlineObjects(outline, sheets, outlineId)
+        w.text("1 0 obj\n<</Type /Catalog\n/Pages 2 0 R${if (chapters.isEmpty()) "" else "\n/Outlines $outlineId 0 R"}>>\nendobj\n")
         offsets[2] = w.count
         w.text("2 0 obj\n<</Type /Pages\n/Count $pages\n/Kids [${kids.joinToString(" ") { "$it 0 R" }}]>>\nendobj\n")
+        chapters.forEachIndexed { i, body ->
+            offsets += w.count
+            w.text("${outlineId + i} 0 obj\n$body\nendobj\n")
+        }
         val start = w.count
         w.text("xref\n0 ${offsets.size}\n0000000000 65535 f \n")
         for (i in 1 until offsets.size) {
@@ -53,6 +64,43 @@ object PdfJoiner {
         }
         w.text("trailer\n<</Size ${offsets.size}\n/Root 1 0 R>>\nstartxref\n$start\n%%EOF\n")
         w.flush()
+    }
+
+    /** A page in the new file: its object's number and its height in points. */
+    private class Leaf(val id: Int, val height: Float)
+
+    /** The pages of a part in order; its page tree may have branches, which pass their size on. */
+    private fun collectPages(file: RandomAccessFile, table: Table, id: Int, inherited: Float?, depth: Int, add: (Int, Float) -> Unit) {
+        check(depth < 40) { "Page tree too deep" }
+        val text = String(file.bytes(table.span(id)), Charsets.ISO_8859_1)
+        val height = Regex("/MediaBox\\s*\\[\\s*\\S+\\s+\\S+\\s+\\S+\\s+([\\d.]+)").find(text)?.groupValues?.get(1)?.toFloatOrNull() ?: inherited
+        val kids = Regex("/Kids\\s*\\[([^]]*)]").find(text)?.groupValues?.get(1) ?: return add(id, height ?: error("No page size"))
+        Regex("(\\d+)\\s+0\\s+R").findAll(kids).forEach { collectPages(file, table, it.groupValues[1].toInt(), height, depth + 1, add) }
+    }
+
+    /** The outline as PDF objects numbered from [first] on, the outline itself first; chapters are folded. */
+    private fun outlineObjects(outline: List<OutlineEntry>, sheets: List<Leaf>, first: Int): List<String> {
+        val out = ArrayList<String>().apply { add("") }
+        fun size(e: OutlineEntry): Int = 1 + e.children.sumOf(::size)
+        /** Writes a level and returns the numbers of its first and last entry. */
+        fun level(entries: List<OutlineEntry>, parent: Int): Pair<Int, Int> {
+            var id = first + out.size
+            val ids = entries.map { e -> id.also { id += size(e) } }
+            entries.forEachIndexed { i, e ->
+                val at = out.size
+                out += ""
+                val under = if (e.children.isEmpty()) "" else level(e.children, ids[i]).let { (a, b) -> "/First $a 0 R/Last $b 0 R/Count -${e.children.size}" }
+                val title = (byteArrayOf(-2, -1) + e.title.toByteArray(Charsets.UTF_16BE)).joinToString("") { "%02X".format(java.util.Locale.ROOT, it) }
+                val to = sheets[e.page]
+                val place = e.y?.let { "/XYZ null ${"%.2f".format(java.util.Locale.ROOT, (to.height - it).coerceIn(0f, to.height))} null" } ?: "/Fit"
+                out[at] = "<</Title <$title>/Parent $parent 0 R/Dest [${to.id} 0 R $place]" +
+                    (if (i > 0) "/Prev ${ids[i - 1]} 0 R" else "") + (if (i < ids.lastIndex) "/Next ${ids[i + 1]} 0 R" else "") + "$under>>"
+            }
+            return ids.first() to ids.last()
+        }
+        val (a, b) = level(outline, first)
+        out[0] = "<</Type /Outlines/First $a 0 R/Last $b 0 R/Count ${outline.size}>>"
+        return out
     }
 
     /** Where each object of a part starts; an object ends where the next one (or the table) starts. */
