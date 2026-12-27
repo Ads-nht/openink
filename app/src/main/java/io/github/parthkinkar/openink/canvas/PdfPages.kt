@@ -98,7 +98,7 @@ class PdfPageSource(private val dir: File) : Closeable {
  * - a sharp "detail" bitmap of just the visible part, at screen resolution, rendered once the view
  *   stops moving ([requestDetail]).
  */
-class PdfPageRenderer(dir: File, private val onReady: () -> Unit) {
+class PdfPageRenderer(dir: File, var onReady: () -> Unit) {
 
     private val source = PdfPageSource(dir) // only used on [worker]
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "openink-pdf") }

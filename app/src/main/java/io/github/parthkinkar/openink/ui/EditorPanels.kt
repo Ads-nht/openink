@@ -1,6 +1,5 @@
 package io.github.parthkinkar.openink.ui
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +50,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -66,15 +64,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
-import io.github.parthkinkar.openink.model.NotebookKind
-import io.github.parthkinkar.openink.model.NotebookMeta
-import io.github.parthkinkar.openink.storage.DiskDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
@@ -812,88 +805,6 @@ private fun PageActionsMenu(
             OiMenuItem("Save as template", Sym.NoteAdd, { open = false; onSaveTemplate() })
             OiMenuDivider()
             OiMenuItem("Delete", Sym.Delete, { open = false; onDelete() }, danger = true, enabled = canDelete)
-        }
-    }
-}
-
-/**
- * Note picker: a menu of recently opened notebooks, then the other notebooks in the current
- * notebook's folder. Picking one switches to it without going back to the library.
- */
-@Composable
-fun NotePickerMenu(currentId: String, expanded: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val app = LocalContext.current.applicationContext as OpeninkApp
-    val library by app.library.state.collectAsState()
-    val settings by app.settings.state.collectAsState()
-    val current = library.notebook(currentId)
-
-    val recent = settings.recentNotebooks.filter { it != currentId }.mapNotNull { library.notebook(it) }.take(5)
-    val sameFolder = library.notebooksIn(current?.folderId).filter { it.id != currentId && it !in recent }
-    val folderName = current?.folderId?.let { library.folder(it)?.name } ?: "Library"
-
-    OiMenu(expanded = expanded, onDismiss = onDismiss, width = 300.dp) {
-        if (recent.isEmpty() && sameFolder.isEmpty()) {
-            Text(
-                "No other notebooks yet",
-                style = OiType.Meta, color = Oi.colors.textMuted,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            )
-        }
-        if (recent.isNotEmpty()) {
-            OiMenuLabel("Recent")
-            recent.forEach { nb -> NoteRow(nb, folder = nb.folderId?.let { library.folder(it)?.name }) { onDismiss(); onPick(nb.id) } }
-        }
-        if (sameFolder.isNotEmpty()) {
-            if (recent.isNotEmpty()) OiMenuDivider()
-            OiMenuLabel("In $folderName")
-            sameFolder.forEach { nb -> NoteRow(nb, folder = null) { onDismiss(); onPick(nb.id) } }
-        }
-    }
-}
-
-/** One notebook in the picker: thumbnail on paper, title, "Folder · 12 pages" or a Canvas badge. */
-@Composable
-private fun NoteRow(notebook: NotebookMeta, folder: String?, onClick: () -> Unit) {
-    val app = LocalContext.current.applicationContext as OpeninkApp
-    val c = Oi.colors
-    val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt) {
-        value = withContext(DiskDispatcher) {
-            val file = app.notebookStore.thumbnailFile(notebook.id)
-            if (!file.exists()) null
-            else BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
-        }
-    }
-    val pages = notebookPageCount(notebook)
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(width = 34.dp, height = 46.dp).clip(RoundedCornerShape(6.dp))
-                .background(Color.White).border(1.dp, c.outline, RoundedCornerShape(6.dp)),
-        ) {
-            thumbnail?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                notebook.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = OiType.Label.copy(fontSize = 13.5.sp), color = c.text,
-            )
-            if (notebook.kind == NotebookKind.CANVAS) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(c.primarySoft).padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    SymIcon(Sym.AllInclusive, size = 12.dp, tint = c.onPrimarySoft)
-                    Text("Canvas", style = OiType.Caps.copy(fontSize = 10.5.sp, letterSpacing = 0.sp), color = c.onPrimarySoft)
-                }
-            } else {
-                val count = pages?.let { if (it == 1) "1 page" else "$it pages" }
-                val line = listOfNotNull(folder, count).joinToString(" · ")
-                if (line.isNotEmpty()) Text(line, style = OiType.Meta.copy(fontSize = 11.5.sp), color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
         }
     }
 }

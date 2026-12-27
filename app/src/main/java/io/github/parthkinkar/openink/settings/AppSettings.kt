@@ -123,6 +123,8 @@ data class AppSettings(
     /** Hovering over a tool shows its settings bar; over Back, the recent and all notebooks. */
     val hoverTools: Boolean = false,
     val hoverNotebooks: Boolean = false,
+    /** Every opened notebook gets a tab; the strip shows from two on. */
+    val notebookTabs: Boolean = true,
     /** How long the pen rests over something before it opens, in ms (also button names and previews). */
     val hoverDelayMs: Int = 500,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
@@ -216,6 +218,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyHoverPreviews = booleanPreferencesKey("hover_previews")
     private val keyHoverDot = booleanPreferencesKey("hover_dot")
     private val keyHoverTools = booleanPreferencesKey("hover_tools")
+    private val keyNotebookTabs = booleanPreferencesKey("notebook_tabs")
     private val keyHoverNotebooks = booleanPreferencesKey("hover_notebooks")
     private val keyHoverDelay = androidx.datastore.preferences.core.intPreferencesKey("hover_delay_ms")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
@@ -293,6 +296,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             hoverDot = this[keyHoverDot] ?: true,
             hoverTools = this[keyHoverTools] ?: false,
             hoverNotebooks = this[keyHoverNotebooks] ?: false,
+            notebookTabs = this[keyNotebookTabs] ?: true,
             hoverDelayMs = (this[keyHoverDelay] ?: 500).coerceIn(100, 1500),
             nightInvertPictures = this[keyNightPictures] ?: false,
             nightBlackPaper = this[keyNightBlack] ?: false,
@@ -415,6 +419,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setHoverPreviews(on: Boolean) = save { it[keyHoverPreviews] = on }
     fun setHoverDot(on: Boolean) = save { it[keyHoverDot] = on }
     fun setHoverTools(on: Boolean) = save { it[keyHoverTools] = on }
+    fun setNotebookTabs(on: Boolean) = save { it[keyNotebookTabs] = on }
     fun setHoverNotebooks(on: Boolean) = save { it[keyHoverNotebooks] = on }
     fun setHoverDelay(ms: Int) = save { it[keyHoverDelay] = ms.coerceIn(100, 1500) }
 

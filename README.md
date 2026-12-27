@@ -115,6 +115,10 @@ is about 47 MB; AI models are separate, optional downloads.
 - **PDF import**: open any PDF as a notebook and write on it, sharp at any zoom. Use
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS
+- **Tabs**: every notebook you open gets a tab at the top. Switch with a tap; the one you came from is
+  back at once, with its undo steps. Two notes side by side share a tab with both names. Up to 10, still
+  there after a restart. Drag to reorder, or hold a tab to close the others, open it beside this one or
+  find it in the library. Can be turned off in Settings.
 - **PDF and notes side by side**: one button puts notes beside a PDF (above and below in portrait).
   Each PDF page has its own notes page, made when you first write on it, and the notes follow as you
   scroll; or pick any other notebook or canvas. Drag the divider, swap the sides, and use one toolbar

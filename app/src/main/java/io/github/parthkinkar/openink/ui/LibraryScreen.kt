@@ -213,6 +213,14 @@ fun LibraryScreen(
         TaskJump.pending = link
         onOpenNotebook(link.notebookId)
     }
+    // "Show in library" on a tab: its folder (or All notebooks), scrolled to it.
+    val askedNotebook = LibraryJump.show
+    LaunchedEffect(askedNotebook) {
+        val nb = askedNotebook?.let { state.notebook(it) } ?: return@LaunchedEffect
+        tagFilter = emptyList(); query = ""
+        if (nb.folderId == null) pageName = LibraryPage.NOTEBOOKS.name
+        if (folderId != nb.folderId) onOpenFolder(nb.folderId)
+    }
     val scrollSpots = rememberSaveable(saver = ScrollSpotsSaver) { mutableMapOf<String, IntArray>() }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
     val q = query.trim()
@@ -431,6 +439,22 @@ fun LibraryScreen(
                 LaunchedEffect(gridState) {
                     snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
                         .collect { (i, o) -> scrollSpots[spotKey] = intArrayOf(i, o) }
+                }
+                LaunchedEffect(gridState, askedNotebook) {
+                    val nb = askedNotebook?.let { state.notebook(it) } ?: return@LaunchedEffect
+                    if (currentId != nb.folderId || folder == null && page != LibraryPage.NOTEBOOKS || tagged || searching) return@LaunchedEffect
+                    // Screen by screen until it's there: headers and folders come before it.
+                    var at = 0
+                    while (true) {
+                        gridState.scrollToItem(at)
+                        withFrameNanos { }
+                        val seen = gridState.layoutInfo.visibleItemsInfo
+                        val last = seen.lastOrNull()?.index ?: break
+                        seen.firstOrNull { it.key == "n:" + nb.id }?.let { gridState.scrollToItem(it.index); at = -1 }
+                        if (at < 0 || last <= at || last >= gridState.layoutInfo.totalItemsCount - 1) break
+                        at = last
+                    }
+                    LibraryJump.show = null
                 }
                 var dragKey by remember { mutableStateOf<String?>(null) }
                 var dragOrder by remember { mutableStateOf<List<Entry>?>(null) }

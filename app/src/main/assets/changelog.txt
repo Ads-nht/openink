@@ -1,3 +1,12 @@
+# 2.22.0
+- Tabs: every notebook you open gets a tab at the top of the screen. Switch with a tap; the notebook you just left is back at once, and Undo still works in it. Up to 10 tabs, and they're still there after a restart
+- Two notes side by side share one tab with both names
+- Drag a tab to move it, or hold it for more: close the others, open it beside this one, or show it in the library
+- Don't want tabs? Settings -> Notebooks -> Notebook tabs
+- Switch notebook and the side notes' "Another notebook" now show your recent and all notebooks as pictures
+- Fixed: the app could crash when the pen hovered over the page while a notebook was opening
+- Fixed: a line drawn in the very last moment before leaving a notebook could get lost
+
 # 2.21.1
 - Fixed: on older Samsung tablets, like the Tab S7, holding the S Pen's button now erases. Thanks to multim366 on GitHub for the report and for testing the fix!
 

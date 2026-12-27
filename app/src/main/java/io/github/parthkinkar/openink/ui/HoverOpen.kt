@@ -178,36 +178,61 @@ internal fun NotebooksPeek(currentId: String, hover: HoverOpen<Unit>, onPick: (S
                 IntOffset(anchorBounds.left - with(density) { SideRoom.roundToPx() }, anchorBounds.bottom)
         }
     }
+    Popup(place, onDismissRequest = hover::close, properties = PopupProperties(focusable = false)) {
+        NotebooksCard(
+            currentId,
+            Modifier.penHover(onOver = { hover.enter(HoverArea.OPENED) }, onLeft = { hover.leave(HoverArea.OPENED) }, fingers = true),
+        ) { hover.close(); if (it != currentId) onPick(it) }
+    }
+}
+
+/** The same notebooks under a tapped button, or above it at the bottom of the screen. [alsoOpen]: another one that is on screen already. */
+@Composable
+internal fun NotebooksPicker(currentId: String, alsoOpen: String? = null, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val density = LocalDensity.current
+    val place = remember(density) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val left = anchorBounds.left - with(density) { SideRoom.roundToPx() }
+                return IntOffset(left.coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)), if (anchorBounds.bottom + popupContentSize.height <= windowSize.height) anchorBounds.bottom else maxOf(0, anchorBounds.top - popupContentSize.height))
+            }
+        }
+    }
+    Popup(place, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        NotebooksCard(currentId, alsoOpen = alsoOpen) { onDismiss(); if (it != currentId && it != alsoOpen) onPick(it) }
+    }
+}
+
+/** Recent / All notebooks, as pictures to tap. */
+@Composable
+private fun NotebooksCard(currentId: String, modifier: Modifier = Modifier, alsoOpen: String? = null, onTap: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as OpeninkApp
     val library by app.library.state.collectAsState()
     val settings by app.settings.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
-    val recent = settings.recentNotebooks.filter { it != currentId }.mapNotNull { library.notebook(it) }.take(9)
+    val recent = settings.recentNotebooks.filter { it != currentId && it != alsoOpen }.mapNotNull { library.notebook(it) }.take(9)
     val shown = if (tab == 0) recent else remember(library.notebooks) { library.notebooks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }) }
     val c = Oi.colors
     val shape = RoundedCornerShape(24.dp)
-    Popup(place, onDismissRequest = hover::close, properties = PopupProperties(focusable = false)) {
-        Column(
-            Modifier.penHover(onOver = { hover.enter(HoverArea.OPENED) }, onLeft = { hover.leave(HoverArea.OPENED) }, fingers = true)
-                .padding(start = SideRoom, end = SideRoom, top = 8.dp, bottom = SideRoom).width(452.dp)
-                .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
-                .clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(top = 14.dp),
-        ) {
-            Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
-                SettingsSegmented(listOf("Recent", "All notebooks"), tab, 13.5f) { tab = it }
-            }
-            if (shown.isEmpty()) {
-                Text("No other notebooks yet", style = OiType.Body, color = c.textMuted, modifier = Modifier.padding(18.dp))
-            } else key(tab) {
-                LazyVerticalGrid(
-                    GridCells.Fixed(3),
-                    Modifier.fillMaxWidth().then(if (shown.size > 6) Modifier.height(430.dp) else Modifier.height(if (shown.size > 3) 408.dp else 216.dp)),
-                    contentPadding = PaddingValues(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(shown, key = { it.id }) { n -> PeekCell(n, n.id == currentId) { hover.close(); if (n.id != currentId) onPick(n.id) } }
-                }
+    Column(
+        modifier.padding(start = SideRoom, end = SideRoom, top = 8.dp, bottom = SideRoom).width(452.dp)
+            .shadow(18.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(shape).background(c.card).border(1.dp, c.outline, shape).padding(top = 14.dp),
+    ) {
+        Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
+            SettingsSegmented(listOf("Recent", "All notebooks"), tab, 13.5f) { tab = it }
+        }
+        if (shown.isEmpty()) {
+            Text("No other notebooks yet", style = OiType.Body, color = c.textMuted, modifier = Modifier.padding(18.dp))
+        } else key(tab) {
+            LazyVerticalGrid(
+                GridCells.Fixed(3),
+                Modifier.fillMaxWidth().then(if (shown.size > 6) Modifier.height(430.dp) else Modifier.height(if (shown.size > 3) 408.dp else 216.dp)),
+                contentPadding = PaddingValues(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(shown, key = { it.id }) { n -> PeekCell(n, n.id == currentId || n.id == alsoOpen) { onTap(n.id) } }
             }
         }
     }

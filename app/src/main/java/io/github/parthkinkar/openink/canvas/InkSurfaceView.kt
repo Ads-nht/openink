@@ -168,6 +168,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var eraserSize: EraserSize = EraserSize.MEDIUM
     /** The partial eraser gets bigger while it moves fast ([EraserGrowth]). */
     var eraserGrows: Boolean = false
+    /** The editor sets it a moment after the page appears; until then the pen neither draws nor shows a dot. */
     lateinit var brush: Brush
     var stylusOnly: Boolean = false
     /** A pen touched the page or hovers over it. */
@@ -661,6 +662,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         pacer.release()
     }
 
+    /**
+     * Puts the last stroke on its page now. It gets there a few frames after the pen lifts, which is
+     * too late when the notebook is left at once. Also ends a stroke still being drawn, so not for autosave.
+     */
+    fun landInk() {
+        if (strokeRegions.isEmpty()) return
+        pacer.flush()
+        inProgressLayer.flush(LAND_INK_MS, java.util.concurrent.TimeUnit.MILLISECONDS, false)
+    }
+
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         for ((id, drawn) in strokes) {
             val real = strokeBrushes.remove(id)
@@ -791,6 +802,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!::brush.isInitialized) return false
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             lastTouchAt = SystemClock.uptimeMillis()
             followAnim?.cancel()
@@ -4399,7 +4411,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val x = event.x
         val y = event.y
         val erases = tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-        if (!hoverDot || viewOnly || crop != null || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) { hoverDotLayer.hide(); return }
+        if (!hoverDot || !::brush.isInitialized || viewOnly || crop != null || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) { hoverDotLayer.hide(); return }
         if (erases) { hoverDotLayer.showEraser(x, y, eraserSize.radiusDp * density); return }
         val (argb, width) = when (tool) {
             Tool.PEN, Tool.HIGHLIGHTER -> brush.colorIntArgb to brush.size
@@ -5193,7 +5205,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return elements to strokes
     }
 
-    private fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
+    fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
 
     /** Copy of an element with a fresh id (pasting creates new objects). */
     protected fun Element.withNewId(): Element = when (this) {
@@ -5211,6 +5223,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private companion object {
         /** How long a new size must last before the live ink layer follows. */
         const val INK_SETTLE_MS = 300L
+        const val LAND_INK_MS = 250L // only waits this long if the chip is busy
         /** Table selection: the column/row strips' thickness, and how far the move / + buttons sit from the corners. */
         const val TABLE_STRIP_DP = 10f
         /** The smallest part of a printed page the lasso takes, points. */

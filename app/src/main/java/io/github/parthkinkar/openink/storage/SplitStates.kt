@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.storage
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.io.File
 
@@ -26,6 +27,9 @@ class SplitStates(private val file: File) {
 
     private val map: MutableMap<String, Split> by lazy { read() }
 
+    /** Goes up with every change, for what shows them (the tabs). */
+    val changes = MutableStateFlow(0)
+
     @Synchronized
     fun get(notebookId: String): Split = map[notebookId] ?: (map[LAST] ?: Split()).copy(open = false, other = null)
 
@@ -33,6 +37,7 @@ class SplitStates(private val file: File) {
     fun put(notebookId: String, split: Split) {
         map[notebookId] = split
         map[LAST] = split
+        changes.value++
     }
 
     /** Forgets deleted notebooks, also where they were open beside another one. */
@@ -41,6 +46,7 @@ class SplitStates(private val file: File) {
         val gone = notebookIds.toSet()
         map.keys.removeAll(gone)
         map.filter { it.value.other in gone }.forEach { (id, s) -> map[id] = s.copy(open = false, other = null) }
+        changes.value++
     }
 
     fun save() {

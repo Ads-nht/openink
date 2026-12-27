@@ -91,6 +91,11 @@ fun SettingsPanel(
                 )
             }
 
+            PanelSection("Tabs")
+            PanelCard {
+                PanelSwitchRow("Notebook tabs", TabsHint, settings.notebookTabs, repo::setNotebookTabs)
+            }
+
             PanelSection("Toolbar")
             PanelCard {
                 Row(

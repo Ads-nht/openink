@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -269,7 +270,7 @@ class PaneArea(val rect: IntRect, val screen: IntRect) {
 }
 
 /** What an [EditorScreen] needs to know about being one of two. */
-class EditorPane(val state: SplitState, val second: Boolean, val area: PaneArea, val host: FrameLayout, val tools: EditorTools) {
+class EditorPane(val state: SplitState, val second: Boolean, val area: PaneArea, val host: FrameLayout, val tools: EditorTools, val ready: ReadyNotebook) {
     val active get() = state.secondActive == second
     val single get() = state.secondId == null
 }
@@ -283,6 +284,7 @@ class EditorPane(val state: SplitState, val second: Boolean, val area: PaneArea,
 fun SplitEditor(
     notebookId: String,
     settings: AppSettings,
+    ready: ReadyNotebook,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNotebook: (String) -> Unit,
@@ -292,6 +294,10 @@ fun SplitEditor(
     val context: Context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
     val state = remember(notebookId) { SplitState(app, notebookId) }
+    DisposableEffect(state) {
+        ready.split = state
+        onDispose { if (ready.split === state) ready.split = null }
+    }
     val tools = remember { EditorTools(app.settings.toolChoices) }
     val host = remember { PagesHost(context) }
     val density = LocalDensity.current
@@ -314,7 +320,7 @@ fun SplitEditor(
             EditorScreen(
                 notebookId = id,
                 settings = settings,
-                pane = EditorPane(state, second, PaneArea(rect, screen), host, tools),
+                pane = EditorPane(state, second, PaneArea(rect, screen), host, tools, ready),
                 onClose = onClose,
                 onOpenSettings = onOpenSettings,
                 onOpenNotebook = { target -> if (second) state.showBeside(target) else onOpenNotebook(target) },
@@ -396,7 +402,7 @@ internal fun SplitPill(state: SplitState, title: String, surface: InkSurfaceView
                         OiMenuItem("Side notes", Sym.Description, onClick = { menu = false; state.showBeside(null) }, description = "A notes page for each page", selected = state.sideNotes)
                         OiMenuItem("Another notebook…", Sym.MenuBook, onClick = { menu = false; picking = true }, selected = !state.sideNotes)
                     }
-                    NotePickerMenu(state.firstId, picking, onDismiss = { picking = false }, onPick = state::showBeside)
+                    if (picking) NotebooksPicker(state.firstId, alsoOpen = state.secondId, onDismiss = { picking = false }, onPick = state::showBeside)
                 }
                 if (follows) {
                     val linked = state.split.linked
