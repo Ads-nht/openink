@@ -94,6 +94,8 @@ data class AppSettings(
     val recentLooks: List<PageStyle> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
+    /** The partial eraser gets bigger while the pen moves fast. */
+    val eraserGrows: Boolean = false,
     /** Scribbling over writing with the pen erases it (off by default). */
     val scribbleToErase: Boolean = false,
     /** The pen's width follows how hard it's pressed. */
@@ -193,6 +195,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTools = stringPreferencesKey("tool_choices")
     private val keyPenLinks = booleanPreferencesKey("pen_opens_links")
     private val keyEraserBack = booleanPreferencesKey("eraser_back_to_pen")
+    private val keyEraserGrows = booleanPreferencesKey("eraser_grows")
     private val keyScribble = booleanPreferencesKey("scribble_to_erase")
     private val keyPenPressure = booleanPreferencesKey("pen_pressure")
     private val keyStraightHighlighter = booleanPreferencesKey("straight_highlighter")
@@ -263,6 +266,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             favouriteTemplates = readTemplates(this[keyFavouriteTemplates]),
             recentLooks = readLooks(this[keyRecentLooks]),
             eraserBackToPen = this[keyEraserBack] ?: true,
+            eraserGrows = this[keyEraserGrows] ?: false,
             scribbleToErase = this[keyScribble] ?: false,
             penPressure = this[keyPenPressure] ?: true,
             straightHighlighter = this[keyStraightHighlighter] ?: false,
@@ -369,6 +373,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setPenOpensLinks(on: Boolean) = save { it[keyPenLinks] = on }
     fun setEraserBackToPen(on: Boolean) = save { it[keyEraserBack] = on }
+    fun setEraserGrows(on: Boolean) = save { it[keyEraserGrows] = on }
 
     fun setScribbleToErase(on: Boolean) = save { it[keyScribble] = on }
 

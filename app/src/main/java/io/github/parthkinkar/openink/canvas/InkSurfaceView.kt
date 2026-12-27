@@ -166,6 +166,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) { laserLayer.settings = value }
     var eraserMode: EraserMode = EraserMode.PARTIAL
     var eraserSize: EraserSize = EraserSize.MEDIUM
+    /** The partial eraser gets bigger while it moves fast ([EraserGrowth]). */
+    var eraserGrows: Boolean = false
     lateinit var brush: Brush
     var stylusOnly: Boolean = false
     /** A pen touched the page or hovers over it. */
@@ -583,7 +585,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawPdfLinks(canvas)
             drawStickyPeek(canvas)
             if (!eraserCursorX.isNaN()) {
-                canvas.drawCircle(eraserCursorX, eraserCursorY, eraserSize.radiusDp * density, eraserPaint)
+                canvas.drawCircle(eraserCursorX, eraserCursorY, eraserRadiusDp * density, eraserPaint)
             }
             canvas.restoreToCount(saved)
             drawOverlay(canvas)
@@ -2054,6 +2056,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
+    private val eraserGrowth = EraserGrowth()
+    private var eraseGrowing = false
+    private val eraserRadiusDp get() = if (eraseGrowing) eraserGrowth.radius else eraserSize.radiusDp
+
     /** The current erase uses the eraser tool (not the pen's eraser end or side button). */
     private var eraseWithTool = false
 
@@ -2076,6 +2082,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val y = event.getY(index)
         eraseLastX = toDocX(x)
         eraseLastY = toDocY(y)
+        // Not for whole strokes: a big circle would take every line it brushes against.
+        eraseGrowing = eraserGrows && eraserMode == EraserMode.PARTIAL
+        eraserGrowth.start(eraserSize.radiusDp, event.eventTime)
         eraseSegment(eraseLastX, eraseLastY, eraseLastX, eraseLastY)
         eraserCursorX = x
         eraserCursorY = y
@@ -2087,22 +2096,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (index < 0) return
         // Use the in-between samples too, so fast eraser swipes don't skip strokes.
         for (h in 0 until event.historySize) {
-            eraseTo(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)))
+            eraseTo(toDocX(event.getHistoricalX(index, h)), toDocY(event.getHistoricalY(index, h)), event.getHistoricalEventTime(h))
         }
-        eraseTo(toDocX(event.getX(index)), toDocY(event.getY(index)))
+        eraseTo(toDocX(event.getX(index)), toDocY(event.getY(index)), event.eventTime)
         eraserCursorX = event.getX(index)
         eraserCursorY = event.getY(index)
         redraw()
     }
 
-    private fun eraseTo(x: Float, y: Float) {
+    private fun eraseTo(x: Float, y: Float, timeMs: Long) {
+        if (eraseGrowing) eraserGrowth.move(hypot(x - eraseLastX, y - eraseLastY) * scale / density, timeMs)
         eraseSegment(eraseLastX, eraseLastY, x, y)
         eraseLastX = x
         eraseLastY = y
     }
 
     private fun eraseSegment(ax: Float, ay: Float, bx: Float, by: Float) {
-        val r = eraserSize.radiusDp * density / scale
+        val r = eraserRadiusDp * density / scale
         val regions = regionsIn(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r)
         for (region in regions) {
             // Eraser path in the region's own coordinates.

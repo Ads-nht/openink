@@ -144,6 +144,12 @@ fun SettingsPanel(
                 )
                 CardDivider()
                 PanelSwitchRow(
+                    "Eraser grows when moving fast",
+                    "Rub fast to clear more, slow down for details. For the Partial eraser. May lag on older tablets.",
+                    settings.eraserGrows, repo::setEraserGrows,
+                )
+                CardDivider()
+                PanelSwitchRow(
                     "Scribble to erase",
                     "Scribble back and forth over writing with the pen to erase strokes, typed words and shapes under it.",
                     settings.scribbleToErase, repo::setScribbleToErase,

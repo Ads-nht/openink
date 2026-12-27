@@ -881,6 +881,16 @@ private fun NotebooksCategoryContent(
                     )
                 }
                 SettingsInsetRule()
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_eraser_grows")) {
+                    SettingsSwitchRow(
+                        title = "Eraser grows when moving fast",
+                        hint = "Rub fast to clear more, slow down for details. For the Partial eraser. May lag on older tablets.",
+                        checked = settings.eraserGrows,
+                        onChange = repo::setEraserGrows,
+                        highlighted = highlightedId == "notebooks_eraser_grows",
+                    )
+                }
+                SettingsInsetRule()
                 Box(Modifier.flashScrollTarget(highlightedId == "notebooks_scribble_erase")) {
                     SettingsSwitchRow(
                         title = "Scribble to erase",
@@ -1234,6 +1244,7 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
     SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),
     SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
+    SettingsSearchEntry("notebooks_eraser_grows", "Eraser grows when moving fast", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser size speed bigger dynamic"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
     SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "straight line ruler shape"),
     SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "hyperlink table of contents url tap web"),

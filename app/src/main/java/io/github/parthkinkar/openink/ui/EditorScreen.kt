@@ -1010,7 +1010,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1036,6 +1036,7 @@ fun EditorScreen(
         surface.tool = tool
         surface.eraserMode = eraserMode
         surface.eraserSize = eraserSize
+        surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
         surface.viewOnly = viewOnly
@@ -1297,6 +1298,7 @@ fun EditorScreen(
         straightHighlighter = settings.straightHighlighter, onStraightHighlighter = app.settings::setStraightHighlighter,
         holdToStraighten = settings.holdToStraighten, onHoldToStraighten = app.settings::setHoldToStraighten,
         penSmoothing = settings.penSmoothing, onPenSmoothing = app.settings::setPenSmoothing,
+        eraserGrows = settings.eraserGrows, onEraserGrows = app.settings::setEraserGrows,
         eraserBackToPen = settings.eraserBackToPen, onEraserBackToPen = app.settings::setEraserBackToPen,
         clearLabel = if (surface is InfiniteCanvasView) "Clear canvas" else "Clear current page",
         onClear = {

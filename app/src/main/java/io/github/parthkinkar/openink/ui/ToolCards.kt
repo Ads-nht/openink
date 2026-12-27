@@ -489,6 +489,7 @@ private fun EraserSize.ringDp() = when (this) {
 internal fun EraserCardContent(
     mode: EraserMode, onMode: (EraserMode) -> Unit,
     size: EraserSize, onSize: (EraserSize) -> Unit,
+    grows: Boolean, onGrows: (Boolean) -> Unit,
     backToPen: Boolean, onBackToPen: (Boolean) -> Unit,
     clearLabel: String, onClear: () -> Unit,
 ) {
@@ -511,6 +512,12 @@ internal fun EraserCardContent(
             }
         }
     }
+    SwitchRow(
+        "Grow when moving fast",
+        if (mode == EraserMode.PARTIAL) "Rub fast to clear more, slow down for details. May lag on older tablets."
+        else "Only works with Partial. Whole stroke keeps the size above.",
+        on = grows, onChange = onGrows,
+    )
     SwitchRow("Back to pen after erasing", "Switch back when stylus lifts", on = backToPen, onChange = onBackToPen)
     CardDivider()
     CardButton(clearLabel, Sym.Delete, CardButtonKind.Danger) { confirm = true }

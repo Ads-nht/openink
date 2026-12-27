@@ -44,7 +44,7 @@ is about 47 MB; AI models are separate, optional downloads.
   that off); a finger draws at a fixed width. **Stylus only** turns itself on the first time you use
   a pen, so a resting hand scrolls instead of drawing
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
-  eraser (it also erases shapes, and text word by word), optional scribble-to-erase (scribble over
+  eraser (it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them).
   Each tool's settings sit in a fold-away bar, so the toolbar stays short

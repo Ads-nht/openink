@@ -565,6 +565,7 @@ internal class ToolbarState(
     /** 0 (off) to 10. */
     val penSmoothing: Int, val onPenSmoothing: (Int) -> Unit,
     val eraserBackToPen: Boolean, val onEraserBackToPen: (Boolean) -> Unit,
+    val eraserGrows: Boolean, val onEraserGrows: (Boolean) -> Unit,
     /** "Clear current page" / "Clear canvas" on the eraser card (asks first). */
     val clearLabel: String, val onClear: () -> Unit,
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
@@ -874,7 +875,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     EraserSize.entries.forEach { s -> EraserSizeButton(s, selected = s == eraserSize) { onEraserSize(s) } }
                     BarDivider(vertical)
                     tune("Eraser", Sym.InkEraser) {
-                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserBackToPen, onEraserBackToPen, clearLabel, onClear)
+                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, clearLabel, onClear)
                     }
                 }
                 Tool.LASSO -> {
