@@ -892,6 +892,14 @@ fun EditorScreen(
         }
     }
 
+    /** Goes to a place in this notebook, with the pill that leads back to where the user was. */
+    fun goWithWayBack(canvas: PagedCanvasView, page: Int, y: Float?) {
+        commitTyping()
+        val here = canvas.currentPageIndex()
+        NoteJump.push(NoteJump.Back(notebookId, "Back to p. ${here + 1}", here, canvas.currentView(zoomLocked), notebookId))
+        canvas.showPlaceOnPage(page, y)
+    }
+
     /** The page of this notebook a link inside its PDF leads to, or -1. */
     fun pageOfLink(link: io.github.parthkinkar.openink.canvas.PdfLink) = (surface as? PagedCanvasView)?.pageOfPdf(link.asset, link.page) ?: -1
 
@@ -911,10 +919,7 @@ fun EditorScreen(
                 val to = pageOfLink(l)
                 if (to < 0) Toast.makeText(context, "That page isn't in this notebook any more", Toast.LENGTH_SHORT).show()
                 else {
-                    commitTyping()
-                    val here = canvas.currentPageIndex()
-                    NoteJump.push(NoteJump.Back(notebookId, "Back to p. ${here + 1}", here, canvas.currentView(zoomLocked), notebookId))
-                    canvas.showPlaceOnPage(to, l.y)
+                    goWithWayBack(canvas, to, l.y)
                 }
             }
         }
@@ -1849,7 +1854,7 @@ fun EditorScreen(
 
         if (showPageManager) {
             (surface as? PagedCanvasView)?.let {
-                PageManagerPanel(it, onClose = { showPageManager = false }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
+                PageManagerPanel(it, onClose = { showPageManager = false }, onOpenPlace = { page, y -> goWithWayBack(it, page, y) }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
             }
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.

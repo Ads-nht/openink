@@ -100,6 +100,8 @@ is about 47 MB; AI models are separate, optional downloads.
   and links to another place in the PDF, like a table of contents, with a button that takes you
   back. Writing over a link still works, and a hovering pen shows where it leads. **Not a link** stops Openink from
   offering text that only looks like an address
+- **PDF outline**: an imported PDF's own chapters and sections, in the Pages panel. It opens at the section you're reading,
+  can be searched, shows your bookmarks between the chapters, and stays in the PDFs you export
 - **Two notebook kinds**
   - Pages: A3 to A7, B5, Letter, the shape of your screen or your own size, portrait or landscape,
     any paper colour. Pull up at the end of the last page to add a new one

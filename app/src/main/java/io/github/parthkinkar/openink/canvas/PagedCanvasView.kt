@@ -353,6 +353,21 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     /** The page a link inside a PDF leads to, or -1 (deleted, or moved to another notebook). */
     fun pageOfPdf(asset: String, pdfPage: Int): Int = pages.indexOfFirst { it.page.pdf?.asset == asset && it.page.pdf?.pageIndex == pdfPage }
 
+    /** The Pages panel was left at the outline, not at the pages. */
+    var outlineShown = false
+
+    /** The place gone to last, and the view it gave: near the end it can't scroll to the top. */
+    private class WentTo(val index: Int, val y: Float, val offsetY: Float, val scale: Float)
+    private var wentTo: WentTo? = null
+
+    /** What is being read: the current page, and the height on it a little below the top of the view. */
+    fun readingPlace(): Pair<Int, Float> {
+        wentTo?.takeIf { it.offsetY == offsetY && it.scale == scale && it.index in pages.indices }?.let { return it.index to it.y }
+        val i = currentPageIndex()
+        val below = 120 * density
+        return i to maxOf(toDocY(padTop + below) - (tops.getOrNull(i) ?: 0f), below / scale)
+    }
+
     /** Goes to height [y] of page [index] (null: its top) at this zoom, and lights the place up. */
     fun showPlaceOnPage(index: Int, y: Float?) {
         val style = pages.getOrNull(index)?.page?.style ?: return
@@ -362,6 +377,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             offsetY -= maxOf(0f, at * scale - 60 * density) // clear of the tool settings bar
             clampViewport()
         }
+        wentTo = WentTo(index, at ?: 0f, offsetY, scale)
         redraw()
         val left = lefts[index]
         val top = tops[index] + (at ?: 0f)

@@ -9,7 +9,7 @@ import java.nio.channels.FileChannel
 import java.util.zip.Inflater
 
 /**
- * Reads the links of a PDF straight from the file. Android's own functions (15+) leave out links
+ * Reads the links and the outline of a PDF straight from the file. Android's own functions (15+) leave out links
  * written as a plain destination, which is how Chrome, Google Docs and others write a table of
  * contents, so they are only the fallback for files this can't read (encrypted or damaged).
  *
@@ -45,6 +45,7 @@ class PdfLinkFile(file: File) : Closeable {
     private val pages = ArrayList<Page>()
     private val pageOfId = HashMap<Int, Int>()
     private val names = HashMap<String, Any?>()
+    private var outlines: Any? = null
 
     init {
         try {
@@ -55,6 +56,7 @@ class PdfLinkFile(file: File) : Closeable {
             check(pages.isNotEmpty()) { "No pages" }
             dict(root["Dests"])?.map?.forEach { (k, v) -> names[k] = v }
             dict(root["Names"])?.let { collectNames(it["Dests"], HashSet(), 0) }
+            outlines = root["Outlines"]
         } catch (e: Throwable) { close(); throw e }
     }
 
@@ -94,6 +96,39 @@ class PdfLinkFile(file: File) : Closeable {
         }
         val (to, y) = place(target, 0) ?: return null
         return Found(boxes, null, to, y)
+    }
+
+    /** The document's outline (chapters and sections); empty if it has none. */
+    fun outline(): List<OutlineEntry> = runCatching { dict(outlines) }.getOrNull()?.let { entries(it["First"], HashSet(), 0) }.orEmpty()
+
+    /** An entry and the ones after it on its level. [seen] stops lists that lead back to themselves. */
+    private fun entries(first: Any?, seen: HashSet<Int>, depth: Int): List<OutlineEntry> {
+        val out = ArrayList<OutlineEntry>()
+        var next = first
+        while (next is Ref && depth < MAX_DEPTH && seen.size < MAX_ENTRIES && seen.add(next.id)) {
+            val d = runCatching { dict(next) }.getOrNull() ?: break
+            val title = runCatching { value(d["Title"]) as? ByteArray }.getOrNull()?.let(::title).orEmpty()
+            val to = runCatching {
+                val action = dict(d["A"])
+                place(d["Dest"] ?: action?.takeIf { value(it["S"]) == Name("GoTo") }?.get("D"), 0)
+            }.getOrNull()
+            val children = entries(d["First"], seen, depth + 1)
+            if (title.isNotEmpty() || children.isNotEmpty()) out += OutlineEntry(title.ifEmpty { "Untitled" }, to?.first ?: -1, to?.second, children)
+            next = d["Next"]
+        }
+        return out
+    }
+
+    /** Text of the document's structure: UTF-16 or UTF-8 with a mark in front, else PDF's own set. */
+    private fun title(b: ByteArray): String {
+        fun starts(vararg mark: Int) = b.size >= mark.size && mark.indices.all { (b[it].toInt() and 255) == mark[it] }
+        val text = when {
+            starts(0xFE, 0xFF) -> String(b, 2, b.size - 2, Charsets.UTF_16BE)
+            starts(0xFF, 0xFE) -> String(b, 2, b.size - 2, Charsets.UTF_16LE)
+            starts(0xEF, 0xBB, 0xBF) -> String(b, 3, b.size - 3, Charsets.UTF_8)
+            else -> buildString { for (x in b) { val c = x.toInt() and 255; append(if (c in 0x80..0xA0) DOC_ENCODING[c - 0x80] else c.toChar()) } }
+        }
+        return text.replace(Regex("[\\p{Cntrl}\\s\u00A0]+"), " ").trim()
     }
 
     /** Page and height of a destination: an array, a name for one, or a dictionary around one. */
@@ -472,5 +507,10 @@ class PdfLinkFile(file: File) : Closeable {
     private companion object {
         const val FREE = Long.MIN_VALUE
         const val MAX_STREAM = 64_000_000
+        const val MAX_ENTRIES = 20_000
+        const val MAX_DEPTH = 40
+        /** PDFDocEncoding from 0x80 to 0xA0, where it differs from Latin-1. */
+        const val DOC_ENCODING = "\u2022\u2020\u2021\u2026\u2014\u2013\u0192\u2044\u2039\u203A\u2212\u2030\u201E\u201C\u201D\u2018" +
+            "\u2019\u201A\u2122\uFB01\uFB02\u0141\u0152\u0160\u0178\u017D\u0131\u0142\u0153\u0161\u017E\uFFFD\u20AC"
     }
 }
