@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.folder.FolderHidden
 import io.github.parthkinkar.openink.folder.FolderTree
 import io.github.parthkinkar.openink.folder.NotOffered
 import io.github.parthkinkar.openink.folder.NotesFolderEngine
@@ -46,6 +47,12 @@ class NotesFolderTest {
         override fun move(id: String, from: String, to: String): String { if (!canMove) throw NotOffered("move"); return to(id, File(to, File(id).name)) }
         private fun to(id: String, target: File): String { check(!target.exists()) { "exists: $target" }; check(File(id).renameTo(target)); return target.path }
         override fun delete(id: String) { check(File(id).deleteRecursively()) }
+    }
+
+    /** Android 16's storage while it hides everything: no lists, only items asked for by name. */
+    private class HiddenTree(val disk: DiskTree) : FolderTree by disk {
+        override fun list(folder: String): List<TreeItem> = throw FolderHidden()
+        override fun named(parent: String, name: String) = File(parent, name).takeIf { it.exists() }?.let { TreeItem(it.path, it.name, it.isDirectory, it.length()) }
     }
 
     /** A tablet: its library, notebook files and engine. */
@@ -117,6 +124,36 @@ class NotesFolderTest {
             assertEquals(0, b.pdfs)
             assertTrue(runCatching { a.save(tree, state().also { it.takeOver = false }) }.exceptionOrNull() is OtherTablet)
         }
+    }
+
+    @Test fun goesOnInTheSameFolderWhileAndroidHidesIt() {
+        val tree = newFolder(); val hidden = HiddenTree(tree); val a = filled(); val st = state()
+        a.save(tree, st)
+        val before = tree.files()
+        val writes = tree.writes
+        a.save(hidden, st, full = true)
+        assertEquals("nothing is written again", writes, tree.writes)
+        a.add(one, "Algebra", "f2", at = 2, text = "more"); a.add("33333333-cccc", "New", "f1")
+        a.save(hidden, st)
+        assertEquals(before + setOf("Uni/New.pdf", "$data/notebooks/33333333-cccc/notebook.openink"), tree.files())
+        assertEquals("pdf of more", File(tree.root, "Uni/Maths/Algebra.pdf").readText())
+        // Deleting still puts away, and no folder is removed that might hold something else.
+        File(tree.root, "Uni/Maths/mine.txt").writeText("x")
+        a.lib = a.lib.copy(notebooks = a.lib.notebooks.filter { it.id != one })
+        a.save(hidden, st)
+        assertTrue(File(tree.root, "Uni/Maths/mine.txt").exists())
+        assertFalse(File(tree.root, "$data/notebooks/$one").exists())
+        a.save(tree, st)
+        assertEquals(1, tree.root.walkTopDown().count { it.name.startsWith(data) })
+        // On another tablet: it must not look like a folder without notes.
+        assertTrue(runCatching { Tablet("B").engine(hidden).look() }.exceptionOrNull() is FolderHidden)
+    }
+
+    @Test fun startsNothingInAFolderAndroidHides() {
+        val tree = newFolder(); File(tree.root, "someone's.txt").writeText("x")
+        assertTrue(runCatching { filled().save(HiddenTree(tree), state()) }.exceptionOrNull() is FolderHidden)
+        assertTrue(runCatching { Tablet("B").engine(HiddenTree(tree)).look() }.exceptionOrNull() is FolderHidden)
+        assertEquals(sortedSetOf("someone's.txt"), tree.files())
     }
 
     @Test fun onlyWritesWhatChanged() {

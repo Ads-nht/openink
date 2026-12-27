@@ -252,7 +252,8 @@ class NotesFolderEngine(
             val parent = if (parts.size == 1) home else walker.find(home, parts.dropLast(1))?.id
             val item = parent?.let { walker.child(it, parts.last()) }
             if (item != null && item.folder) {
-                if (walker.tree.list(item.id).isNotEmpty()) continue // something else is in it
+                val empty = try { walker.tree.list(item.id).isEmpty() } catch (e: FolderHidden) { false }
+                if (!empty) continue // something else is in it, or nobody can tell
                 walker.delete(parent, item)
             }
             st.pdfFolders -= path
@@ -303,7 +304,8 @@ class NotesFolderEngine(
     /** Deleted for more than [KEEP_DAYS] days: gone for good. Only folders this app made. */
     private fun removeOld(home: String) {
         val deleted = walker.child(home, DELETED)?.takeIf { it.folder } ?: return
-        for (item in walker.list(deleted.id)) {
+        val items = try { walker.list(deleted.id) } catch (e: FolderHidden) { return } // the next run
+        for (item in items) {
             val day = item.name.takeIf { item.folder && it.length > 10 && it[10] == ' ' }?.let { n -> runCatching { LocalDate.parse(n.take(10)) }.getOrNull() } ?: continue
             if (day.plusDays(KEEP_DAYS) < today() && walker.child(item.id, INFO) != null) walker.delete(deleted.id, item)
         }
@@ -332,7 +334,7 @@ class NotesFolderEngine(
         val deleted = walker.child(home, DELETED) ?: throw IOException("Nothing deleted")
         val dir = walker.child(d.entryId, d.notebookId) ?: throw IOException("Notebook is gone")
         bring(dir, null, d.title, asCopy = source.library().notebook(d.notebookId) != null, incomplete = true, null)
-        walker.list(deleted.id).firstOrNull { it.id == d.entryId }?.let { walker.delete(deleted.id, it) }
+        walker.delete(deleted.id, TreeItem(d.entryId, "", true, -1))
     }
 
     // ---- Restoring ---------------------------------------------------------------------------
@@ -353,7 +355,11 @@ class NotesFolderEngine(
 
     /** Looks what's in the folder; null when Openink never saved there. */
     fun look(): Found? {
-        val data = home(make = false)?.let { walker.child(it, DATA) } ?: return null
+        val data = home(make = false)?.let { walker.child(it, DATA) }
+        if (data == null) {
+            walker.list(rootId) // throws when it's hidden: then nobody knows that there are no notes
+            return null
+        }
         val library = readText(data.id, LIBRARY)?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
         if ((library?.optInt("format", 1) ?: 1) > FORMAT) throw NewerFormat()
         val ids = walker.child(data.id, NOTEBOOKS)?.let { n -> walker.list(n.id).filter { it.folder && ID.matches(it.name) }.map { it.name } }.orEmpty()

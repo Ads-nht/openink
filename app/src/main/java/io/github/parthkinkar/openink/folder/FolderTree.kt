@@ -14,7 +14,10 @@ data class TreeItem(val id: String, val name: String, val folder: Boolean, val s
  */
 interface FolderTree {
     val rootId: String
+    /** Throws [FolderHidden] instead of an empty list when the storage hides what's in [folder]. */
     fun list(folder: String): List<TreeItem>
+    /** Asks for one item by its name, without a list: this still works when the storage hides [parent]. */
+    fun named(parent: String, name: String): TreeItem? = null
     fun createFolder(parent: String, name: String): String
     /** Makes a new file (the name must be free). */
     fun createFile(parent: String, name: String, write: (OutputStream) -> Unit): String
@@ -28,16 +31,36 @@ interface FolderTree {
 /** The storage app behind the folder doesn't offer this; there's another way. */
 class NotOffered(what: String) : IOException("This storage can't $what")
 
+/** The storage answers "empty" for a folder that isn't, or that it can't know about: never take that as empty. */
+class FolderHidden : IOException("Android isn't showing what's in the folder right now")
+
 /** Remembers what's in each folder during one run (asking Android is slow), and the safer building blocks. */
 class TreeWalker(val tree: FolderTree) {
     private val listed = HashMap<String, MutableList<TreeItem>>()
+    /** Folders whose list can't be had: [listed] only has the items asked for by name so far. */
+    private val hidden = HashSet<String>()
 
-    fun list(folder: String): List<TreeItem> = listing(folder).toList()
-    private fun listing(folder: String) = listed.getOrPut(folder) { tree.list(folder).toMutableList() }
+    fun list(folder: String): List<TreeItem> {
+        val l = listing(folder)
+        if (folder in hidden) throw FolderHidden()
+        return l.toList()
+    }
+
+    private fun listing(folder: String) = listed.getOrPut(folder) {
+        try {
+            tree.list(folder).toMutableList()
+        } catch (e: FolderHidden) {
+            hidden += folder
+            mutableListOf()
+        }
+    }
 
     /** Shared storage on Android doesn't tell capitals apart, so neither does this. */
     fun child(parent: String, name: String): TreeItem? =
-        listing(parent).let { l -> l.firstOrNull { it.name == name } ?: l.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+        listing(parent).let { l ->
+            l.firstOrNull { it.name == name } ?: l.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: if (parent in hidden) tree.named(parent, name)?.also { l += it } else null
+        }
 
     /** The folder [name] in [parent], made if needed. */
     fun folder(parent: String, name: String): String {
