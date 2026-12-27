@@ -1,3 +1,8 @@
+# 2.17.1
+- Fixed: on some tablets with Android 16, the notes folder filled up with copies named "Openink data (don't edit) (1)", "(2)" and so on, and then saving stopped. Android sometimes claims that a folder is empty when it isn't. Openink no longer falls for that, and goes on in the folder it already uses. Your notes in the app were never affected
+- If you have such copies: the one without a number is the one in use. The numbered ones are no longer needed once Settings shows that your notes were saved
+- When Android refuses every folder ("Can't use this folder"), Openink now says why and what to do
+
 # 2.17.0
 - Highlights & notes: every highlight, sticky note and bookmark of a notebook in one list. Tap ... at the top right. Highlights show the text under them, or a small picture where there is no text
 - Tap an entry to jump to its place. Filter by kind or colour, search, and sort by page or newest first (Openink remembers dates from this version on)

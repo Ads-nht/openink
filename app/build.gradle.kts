@@ -22,8 +22,8 @@ android {
         // Android 10+: needed for the front-buffer (low-latency) ink renderer.
         minSdk = 29
         targetSdk = 35
-        versionCode = 52
-        versionName = "2.17.0"
+        versionCode = 53
+        versionName = "2.17.1"
         // ARM only: the handwriting recognizer's native library is large, and Android tablets are ARM.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,9 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.folder.FolderHidden
 import io.github.parthkinkar.openink.folder.NewerFormat
 import io.github.parthkinkar.openink.folder.NotesFolderEngine
 import io.github.parthkinkar.openink.folder.NotesFolderManager
+import io.github.parthkinkar.openink.folder.SafTree
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -50,7 +53,16 @@ import kotlinx.coroutines.withContext
 internal fun rememberNotesFolderPicker(): () -> Unit {
     val context = LocalContext.current
     var picked by remember { mutableStateOf<Uri?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> picked = uri }
+    var refused by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        picked = uri
+        refused = uri == null && Build.VERSION.SDK_INT >= 36 && SafTree.storageAsleep()
+    }
+    if (refused) OiDialog(onDismiss = { refused = false }, width = 480.dp, gap = 16.dp) {
+        DlgTitle("Did Android refuse every folder?")
+        DlgText("If it said “Can't use this folder” everywhere, or showed “No items”, that's a fault in Android's own storage service, not in your folder. Restart the tablet, then choose the folder again.")
+        DlgActions { DlgButton("OK", { refused = false }, DlgKind.Primary, padding = PaddingValues(horizontal = 24.dp)) }
+    }
     picked?.let { tree -> NotesFolderFlow(tree) { picked = null } }
     return {
         runCatching { picker.launch(null) }.onFailure { Toast.makeText(context, "This tablet has no folder picker", Toast.LENGTH_LONG).show() }
@@ -195,6 +207,9 @@ private fun NotesFolderFlow(tree: Uri, onDone: () -> Unit) {
         } catch (e: NewerFormat) {
             folder.forget(tree)
             step = NotesFolderStep.Problem("A newer version of Openink saved this folder. Update Openink on this tablet, then choose it again.")
+        } catch (e: FolderHidden) {
+            folder.forget(tree)
+            step = NotesFolderStep.Problem("Android isn't showing what's in this folder right now, so Openink can't tell if there are notes in it. Nothing was changed. Restart the tablet, then choose the folder again.")
         } catch (e: Exception) {
             android.util.Log.w("OpeninkFolder", "Folder can't be used", e)
             folder.forget(tree)
