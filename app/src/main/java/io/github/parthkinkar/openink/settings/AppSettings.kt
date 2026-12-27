@@ -114,6 +114,8 @@ data class AppSettings(
     val threeFingerTap: TapAction = TapAction.REDO,
     /** The tablet doesn't dim or lock while a notebook is open. */
     val keepScreenOn: Boolean = false,
+    /** Holding the pen over a notebook or page shows a larger picture of it. */
+    val hoverPreviews: Boolean = true,
     /** Night mode also darkens inserted pictures (off: they keep their real colours). */
     val nightInvertPictures: Boolean = false,
     /** Night mode shows light paper pure black instead of dark grey. */
@@ -201,6 +203,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyTwoFingerTap = stringPreferencesKey("two_finger_tap")
     private val keyThreeFingerTap = stringPreferencesKey("three_finger_tap")
     private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
+    private val keyHoverPreviews = booleanPreferencesKey("hover_previews")
     private val keyNightPictures = booleanPreferencesKey("night_invert_pictures")
     private val keyNightBlack = booleanPreferencesKey("night_black_paper")
     private val keyPureBlack = booleanPreferencesKey("pure_black")
@@ -271,6 +274,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             twoFingerTap = TapAction.entries.firstOrNull { it.name == this[keyTwoFingerTap] } ?: TapAction.UNDO,
             threeFingerTap = TapAction.entries.firstOrNull { it.name == this[keyThreeFingerTap] } ?: TapAction.REDO,
             keepScreenOn = this[keyKeepScreenOn] ?: false,
+            hoverPreviews = this[keyHoverPreviews] ?: true,
             nightInvertPictures = this[keyNightPictures] ?: false,
             nightBlackPaper = this[keyNightBlack] ?: false,
             pureBlack = this[keyPureBlack] ?: false,
@@ -388,6 +392,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     fun setThreeFingerTap(action: TapAction) = save { it[keyThreeFingerTap] = action.name }
 
     fun setKeepScreenOn(on: Boolean) = save { it[keyKeepScreenOn] = on }
+    fun setHoverPreviews(on: Boolean) = save { it[keyHoverPreviews] = on }
 
     fun setNightInvertPictures(on: Boolean) = save { it[keyNightPictures] = on }
 
