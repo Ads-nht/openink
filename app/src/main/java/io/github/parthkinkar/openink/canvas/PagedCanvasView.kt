@@ -758,6 +758,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun canPull() = !viewOnly && pages.isNotEmpty()
 
+    override fun canGutterPull() = canPull() && !hasPdf()
+
     /** Pull distance (screen px) that adds a page when released. */
     private val pullToAdd get() = 120 * density
 

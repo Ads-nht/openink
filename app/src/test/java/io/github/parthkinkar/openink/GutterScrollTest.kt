@@ -65,6 +65,14 @@ class GutterScrollTest {
         }
     }
 
+    @Test fun gutterPullToAddIsLimitedToPlainPagedNotebooks() {
+        assertTrue(GutterScroll.allowsPagePull(gutter = true, plainNotebook = true))
+        assertFalse(GutterScroll.allowsPagePull(gutter = true, plainNotebook = false))
+        // Regular finger drags retain the original pull handling in either document type.
+        assertTrue(GutterScroll.allowsPagePull(gutter = false, plainNotebook = true))
+        assertTrue(GutterScroll.allowsPagePull(gutter = false, plainNotebook = false))
+    }
+
     @Test fun hardwareEraserAndOtherToolsDoNotEvenCheckGutter() {
         val noCheck = { error("Gutter geometry must not be evaluated for this input") }
         assertFalse(GutterScroll.shouldPan(Tool.PEN, stylus = true, erasing = true, outsidePaper = noCheck))

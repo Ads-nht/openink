@@ -13,6 +13,9 @@ internal object GutterScroll {
     ): Boolean = x >= left - tolerance && x <= left + width + tolerance &&
         y >= top - tolerance && y <= top + height + tolerance
 
+    /** Keep existing finger panning; permit deliberate pull-to-add only on plain notebook gutters. */
+    fun allowsPagePull(gutter: Boolean, plainNotebook: Boolean): Boolean = !gutter || plainNotebook
+
     /** Only pen/highlighter strokes may become gutter drags. Hardware erasers take priority. */
     fun shouldPan(tool: Tool, stylus: Boolean, erasing: Boolean, outsidePaper: () -> Boolean): Boolean =
         stylus && !erasing && (tool == Tool.PEN || tool == Tool.HIGHLIGHTER) && outsidePaper()

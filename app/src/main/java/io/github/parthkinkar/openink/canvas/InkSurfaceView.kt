@@ -282,6 +282,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Whether dragging past the bottom builds up a [pull]. */
     protected open fun canPull(): Boolean = false
 
+    /** Ordinary paper notebooks can use the existing deliberate pull-to-add gesture from the gutter. */
+    protected open fun canGutterPull(): Boolean = false
+
     /** The gesture ended with [pull] > 0 (the pull is reset afterwards). */
     protected open fun onPullReleased(pull: Float) {}
 
@@ -299,6 +302,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * swipe or fling that reaches the end never adds a page by accident.
      */
     private var pullArmed = false
+    private var gutterPagePull = false
 
     private fun atBottomEnd(): Boolean {
         scrollBounds(bounds)
@@ -2247,6 +2251,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         lastX = event.getX(index)
         lastY = event.getY(index)
         mode = if (gutter) Mode.GUTTER_PAN else Mode.PAN
+        gutterPagePull = gutter && canGutterPull()
+        if (gutter) pullArmed = atBottomEnd()
         velocityTracker?.recycle()
         velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
     }
@@ -2257,13 +2263,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         velocityTracker?.addMovement(event)
         offsetX += event.getX(index) - lastX
         val dy = event.getY(index) - lastY
-        offsetY += if (mode == Mode.GUTTER_PAN) dy else consumePull(dy)
+        val allowPull = GutterScroll.allowsPagePull(mode == Mode.GUTTER_PAN, gutterPagePull)
+        offsetY += if (allowPull) consumePull(dy) else dy
         val wantedY = offsetY
         lastX = event.getX(index)
         lastY = event.getY(index)
         clampViewport()
-        // The gutter is for navigation, not for pulling a new page into existence.
-        if (mode != Mode.GUTTER_PAN) addPull(wantedY)
+        // PDF gutter drags remain navigation-only; plain paper notebooks can deliberately pull to add a page.
+        if (allowPull) addPull(wantedY)
         notifyUserScroll()
     }
 
