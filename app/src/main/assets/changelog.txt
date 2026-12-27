@@ -1,3 +1,12 @@
+# 2.18.0
+- Template library: 18 page templates with real previews, among them Cornell, two columns, vocabulary, meeting, to-do, daily, weekly and monthly planners, music, isometric and Smith chart. In a notebook tap ... at the top right, then Page template; or choose one in New notebook
+- My templates: make your own from your settings, a picture, a PDF page or a page you wrote (... -> Save page as template). Share one as a file, or open one from somebody else
+- Set line spacing, line width and two line colours. Star your favourites to keep them on top
+- New page sizes: B5, Letter, the shape of your screen, or any size in millimetres
+- New pages look like the page before, with your own templates too
+- If Drive sync is on, your own templates sync as well
+- Icons sit exactly in the middle of their buttons
+
 # 2.17.2
 - Notes folder on Android 16: Openink saves all notebooks there once more, because after the fault fixed in 2.17.1 the folder could still hold older versions of some. This happens by itself, in the background
 - Settings -> Storage & privacy -> Notes folder: if there are old copies of your notes from that fault, "Remove old copies" deletes them for you. It only offers copies that this tablet made

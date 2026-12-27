@@ -88,6 +88,10 @@ data class AppSettings(
     val hiddenTools: Set<ToolId> = emptySet(),
     /** Recently opened notebooks, newest first (for the note picker). */
     val recentNotebooks: List<String> = emptyList(),
+    /** Starred in the template library, in the order they were starred. */
+    val favouriteTemplates: List<PageTemplate> = emptyList(),
+    /** Looks used last (one per template, newest first), without a paper size. */
+    val recentLooks: List<PageStyle> = emptyList(),
     /** After erasing with the eraser tool, the pen (or highlighter) comes back when the pen/finger lifts. */
     val eraserBackToPen: Boolean = true,
     /** Scribbling over writing with the pen erases it (off by default). */
@@ -224,7 +228,16 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyDriveRecordings = booleanPreferencesKey("drive_recordings")
     private val keyDrivePdfTemplate = booleanPreferencesKey("drive_pdf_template")
     private val keyDrivePdfQuality = stringPreferencesKey("drive_pdf_quality")
+    private val keyFavouriteTemplates = stringPreferencesKey("favourite_templates")
+    private val keyRecentLooks = stringPreferencesKey("recent_looks")
     private val keyPalettes = stringPreferencesKey("palettes")
+
+    private fun readTemplates(names: String?) = names.orEmpty().split(',').mapNotNull { n -> PageTemplate.entries.firstOrNull { it.name == n } }
+
+    private fun readLooks(json: String?): List<PageStyle> = runCatching {
+        val a = org.json.JSONArray(json ?: return emptyList())
+        List(a.length()) { PageStyleJson.read(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
 
     private fun readPalettes(json: String?): Map<String, List<Int>> = runCatching {
         val o = JSONObject(json ?: return emptyMap())
@@ -244,6 +257,8 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             hiddenTools = this[keyHidden].orEmpty().split(',')
                 .mapNotNull { name -> ToolId.entries.firstOrNull { it.name == name } }.toSet(),
             recentNotebooks = this[keyRecent].orEmpty().split(',').filter { it.isNotEmpty() },
+            favouriteTemplates = readTemplates(this[keyFavouriteTemplates]),
+            recentLooks = readLooks(this[keyRecentLooks]),
             eraserBackToPen = this[keyEraserBack] ?: true,
             scribbleToErase = this[keyScribble] ?: false,
             penPressure = this[keyPenPressure] ?: true,
@@ -319,6 +334,19 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         newStyles[kind] = style
         val json = PageStyleJson.write(style, JSONObject()).toString()
         save { it[styleKey(kind)] = json }
+    }
+
+    fun setFavouriteTemplate(template: PageTemplate, on: Boolean) = save {
+        val others = readTemplates(it[keyFavouriteTemplates]) - template
+        it[keyFavouriteTemplates] = (if (on) others + template else others).joinToString(",") { t -> t.name }
+    }
+
+    /** Remembers the look of a page or canvas that was just set, for "Favourites and recent". */
+    fun noteLookUsed(style: PageStyle) = save {
+        // One of the user's own keeps its size: it's part of it.
+        val look = if (style.own.isEmpty()) style.onSizeOf(PageStyle()) else style
+        val looks = (listOf(look) + readLooks(it[keyRecentLooks]).filter { l -> l.template != style.template || l.own != style.own }).take(8)
+        it[keyRecentLooks] = org.json.JSONArray(looks.map { l -> PageStyleJson.write(l, JSONObject()) }).toString()
     }
 
     /** Remembers that a notebook was just opened (most recent first, up to 12). */

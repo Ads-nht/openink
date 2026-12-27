@@ -1079,7 +1079,7 @@ internal enum class PageConfirm { CLEAR, DELETE }
  * the number of the page they act on. [onConfirm] asks first ([PageConfirmDialog]).
  */
 @Composable
-internal fun PageActions(surface: InkSurfaceView, viewportTick: Int, close: () -> Unit, onTemplate: () -> Unit, onConfirm: (PageConfirm) -> Unit) {
+internal fun PageActions(surface: InkSurfaceView, viewportTick: Int, close: () -> Unit, onTemplate: () -> Unit, onSaveTemplate: (pageId: String) -> Unit, onConfirm: (PageConfirm) -> Unit) {
     val c = Oi.colors
     val paged = surface as? PagedCanvasView
     val pages = paged?.pageCount() ?: 0
@@ -1088,6 +1088,7 @@ internal fun PageActions(surface: InkSurfaceView, viewportTick: Int, close: () -
         style = OiType.Caps, color = c.textFaint, modifier = Modifier.padding(start = 4.dp),
     )
     PanelRow(Sym.Palette, if (paged != null) "Page template" else "Canvas template", if (paged != null) "Size, paper colour, lines" else "Paper colour, lines", chevron = true) { close(); onTemplate() }
+    if (paged != null) PanelRow(Sym.NoteAdd, "Save page as template", "Reuse it for other pages", chevron = false) { close(); paged.currentPageId()?.let(onSaveTemplate) }
     val (open, folded) = remember { surface.stickyCounts() }
     if (open > 0) PanelRow(Sym.StickyNote2, "Fold all sticky notes", "Into small markers", chevron = false) { close(); surface.foldAllStickies(true) }
     if (folded > 0) PanelRow(Sym.StickyNote2, "Open all sticky notes", if (folded == 1) "1 is folded" else "$folded are folded", chevron = false) { close(); surface.foldAllStickies(false) }

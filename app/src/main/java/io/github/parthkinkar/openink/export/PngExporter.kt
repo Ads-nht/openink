@@ -97,10 +97,11 @@ object PngExporter {
         if (pageId != null) {
             val page = info.pages.first { it.id == pageId }
             val style = page.style
+            val bg = page.pdf?.takeIf { options.includeBackground || it.templateId.isEmpty() }
             val scale = scaleFor(style.width, style.height, options)
             return bitmap(style.width, style.height, scale) { canvas ->
                 PdfPageSource(store.assetsDir(id)).use { pdfPages ->
-                    val pdfPage: ((Canvas) -> Unit)? = page.pdf?.let {
+                    val pdfPage: ((Canvas) -> Unit)? = bg?.let {
                         { c -> PdfPageSource.drawBlocking(c, pdfPages, it, style.width, style.height, scale) }
                     }
                     val save = canvas.save()
@@ -118,7 +119,7 @@ object PngExporter {
                 PdfExporter.drawContent(
                     canvas, Matrix().apply { setScale(scale, scale) },
                     store.readPageElements(id, pageId), store.readStrokes(id, pageId), renderer, assets,
-                    dark = PdfTones.isDark(store.assetsDir(id), page.pdf) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb)),
+                    dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb)),
                 )
             }
         }

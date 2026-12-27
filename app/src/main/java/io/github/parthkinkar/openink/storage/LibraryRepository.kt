@@ -34,6 +34,9 @@ class LibraryRepository(
     private val notebookStore: NotebookStore,
     private val scope: CoroutineScope,
 ) {
+    /** For the backgrounds of new notebooks. */
+    var templates: TemplateStore? = null
+
     /**
      * [rev] counts structural changes (folders, titles, moves, new and deleted notebooks), so
      * Drive sync can tell whether the library changed since it last uploaded it.
@@ -253,19 +256,23 @@ class LibraryRepository(
     fun createNotebook(title: String, folderId: String?, style: PageStyle, kind: NotebookKind): NotebookMeta {
         val now = System.currentTimeMillis()
         // A canvas has no page size or custom (PDF) size.
-        val look = style.copy(customWidth = 0f, customHeight = 0f)
-            .let { if (kind == NotebookKind.CANVAS) it.copy(size = PaperSize.A4, landscape = false) else it }
+        val own = kind == NotebookKind.PAGES && style.own.isNotEmpty() && templates?.state?.value?.get(style.own)?.let { templates!!.ready(it) } == true
+        val look = if (own) style else if (kind == NotebookKind.CANVAS || style.hasPdfSize) {
+            style.copy(own = "", customWidth = 0f, customHeight = 0f, size = PaperSize.A4, landscape = style.landscape && kind == NotebookKind.PAGES)
+        } else style
         val meta = NotebookMeta(newId(), title.trim(), folderId, now, now, look.template, kind,
             position = _state.value.nextNotebookPosition(folderId))
         change { it.copy(notebooks = it.notebooks + meta) }
         scope.launch(DiskDispatcher) {
-            notebookStore.createNotebook(meta.id, kind, look)
+            val assets = notebookStore.assetsDir(meta.id)
+            val background = if (own) templates?.place(look, assets) else null
+            notebookStore.createNotebook(meta.id, kind, if (own && background == null) look.withoutOwn() else look, background)
             // An empty notebook still gets a thumbnail showing its paper.
             runCatching {
                 val info = notebookStore.readInfo(meta.id)
                 val renderer = Brushes.createOffscreenRenderer()
                 val thumb = when (kind) {
-                    NotebookKind.PAGES -> PagePainter.renderThumbnail(info.pages.first().style, emptyList(), emptyList(), null, renderer, THUMB_WIDTH_PX)
+                    NotebookKind.PAGES -> PagePainter.renderThumbnail(info.pages.first().style, emptyList(), emptyList(), null, renderer, THUMB_WIDTH_PX, pdf = background?.let { assets to it })
                     NotebookKind.CANVAS -> PagePainter.renderCanvas(info.style, emptyList(), emptyList(), null,
                         android.graphics.RectF(0f, 0f, Paper.WIDTH, Paper.HEIGHT), renderer, THUMB_WIDTH_PX, THUMB_HEIGHT_PX)
                 }

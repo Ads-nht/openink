@@ -50,7 +50,7 @@ class TextFinder(private val ai: AiManager, private val notebooks: NotebookStore
             }
         }
 
-        val bg = snapshot.pdf ?: return null
+        val bg = snapshot.pdf?.takeIf { it.templateId.isEmpty() } ?: return null
         val assets = notebooks.assetsDir(notebookId)
         val key = "$notebookId/${bg.asset}#${bg.pageIndex}"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -82,7 +82,7 @@ class TextFinder(private val ai: AiManager, private val notebooks: NotebookStore
                 out += lines.zip(texts).flatMap { (line, text) -> if (text.isBlank()) emptyList() else inkWords(line, text, n++) }
             }
         }
-        val bg = snapshot.pdf ?: return out
+        val bg = snapshot.pdf?.takeIf { it.templateId.isEmpty() } ?: return out
         val assets = notebooks.assetsDir(notebookId)
         val key = "$notebookId/${bg.asset}#${bg.pageIndex}"
         var printed = emptyList<Word>()

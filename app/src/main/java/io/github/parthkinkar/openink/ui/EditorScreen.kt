@@ -432,6 +432,8 @@ fun EditorScreen(
     /** Pages picked in the page manager for "Export" (null = no dialog). */
     var exportPageIds by remember { mutableStateOf<Set<String>?>(null) }
     var showTemplateEditor by remember { mutableStateOf(false) }
+    /** The page being saved as a template of the user's own. */
+    var templatePageId by remember { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
     // Cropping a picture: the canvas shows the crop frame, the editor its buttons.
     var cropping by remember { mutableStateOf(false) }
@@ -1308,7 +1310,7 @@ fun EditorScreen(
                 app.library.setNightMode(notebookId, it)
             },
             onExport = { showExport = true },
-            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { showTemplateEditor = true }, onConfirm = { commitTyping(); pageConfirm = it }) },
+            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }) },
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
@@ -1785,7 +1787,7 @@ fun EditorScreen(
 
         if (showPageManager) {
             (surface as? PagedCanvasView)?.let {
-                PageManagerPanel(it, onClose = { showPageManager = false }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
+                PageManagerPanel(it, onClose = { showPageManager = false }, onSaveTemplate = { id -> templatePageId = id }, onExportPages = { ids -> ids.forEach(it::keepPage); exportPageIds = ids })
             }
             exportPageIds?.let { ids ->
                 // Save first; the export reads from disk on the same thread, after this save.
@@ -1794,15 +1796,27 @@ fun EditorScreen(
             }
         }
 
+        templatePageId?.let { id ->
+            SavePageTemplateDialog(notebookId, id, save = { (surface as? PagedCanvasView)?.keepPage(id); session.flush() }, onDone = { templatePageId = null })
+        }
+
         if (showTemplateEditor) {
             when (surface) {
-                is PagedCanvasView -> PageStyleEditor(
+                is PagedCanvasView -> androidx.compose.runtime.CompositionLocalProvider(LocalPageBackground provides surface.currentOwnBackground()) { PageStyleEditor(
                     initial = surface.currentPageStyle(),
                     forCanvas = false,
                     pdfPage = surface.currentPageIsPdf(),
-                    onApply = { style, all -> surface.applyStyle(style, all); viewportTick++ },
+                    onApply = { style, all ->
+                        if (style.own.isEmpty()) { surface.applyStyle(style, all); viewportTick++ }
+                        else scope.launch {
+                            // The background goes into this notebook first.
+                            val background = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.templates.place(style, app.notebookStore.assetsDir(notebookId)) }.getOrNull() }
+                            surface.applyStyle(style, all, background)
+                            viewportTick++
+                        }
+                    },
                     onClose = { showTemplateEditor = false },
-                )
+                ) }
                 is InfiniteCanvasView -> PageStyleEditor(
                     initial = surface.style,
                     forCanvas = true,

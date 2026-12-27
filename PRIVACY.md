@@ -1,13 +1,13 @@
 # Openink privacy policy
 
-Last updated: 26 December 2026
+Last updated: 27 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
 
 ## Your notes
 
-Notes, tasks, imported PDFs, pictures and settings are stored in the app's private storage on your
+Notes, tasks, page templates, imported PDFs, pictures and settings are stored in the app's private storage on your
 device. They leave it only in these cases:
 
 - **You export, share or copy something.** It goes where you send it.
@@ -51,7 +51,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 - Openink asks only for the `drive.file` permission: it can see and change only the files it
   created itself, not the rest of your Drive.
-- It stores your notebooks, your to-do list, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
+- It stores your notebooks, your to-do list, your own page templates, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
   Recordings: their names, dates and lengths are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.

@@ -17,6 +17,7 @@ import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.PageStyle
 import io.github.parthkinkar.openink.model.Paper
+import io.github.parthkinkar.openink.model.PdfBackground
 import io.github.parthkinkar.openink.model.newId
 import kotlin.math.abs
 
@@ -89,7 +90,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     fun isDraft(pageId: String) = draft?.page?.id == pageId
 
-    fun hasPdf() = pages.any { it.page.pdf != null }
+    fun hasPdf() = pages.any { it.page.imported != null }
 
     /** The page of the other notebook that the page on screen belongs to. */
     fun currentSource(): PageSource? = pages.getOrNull(currentPageIndex())?.page?.source
@@ -117,10 +118,11 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val place = source?.let { order(it.pageId) } ?: 0
         val at = pages.indexOfLast { p -> p.page.source?.let { order(it.pageId) in 0..place } == true } + 1
         // Looks like the notes around it (the size of a PDF page isn't taken over).
-        val style = (pages.getOrNull(at - 1) ?: pages.firstOrNull())?.page?.style?.takeIf { !it.hasCustomSize }
-            ?: PageStyle(template = io.github.parthkinkar.openink.model.PageTemplate.RULED)
+        val near = (pages.getOrNull(at - 1) ?: pages.firstOrNull())?.page
+        val page = if (near != null && (near.style.own.isNotEmpty() || !near.style.hasPdfSize)) pageLike(near, source)
+            else Page(newId(), PageStyle(template = io.github.parthkinkar.openink.model.PageTemplate.RULED), source = source)
         val first = pages.isEmpty()
-        val state = PageState(Page(newId(), style, source = source), mutableListOf())
+        val state = PageState(page, mutableListOf())
         draft = state
         pages.add(at, state)
         relayout()
@@ -212,7 +214,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             index++
         }
         val model = pages[index].page
-        val state = PageState(Page(newId(), model.style.let { if (it.hasCustomSize) PageStyle(template = it.template) else it }, source = model.source), mutableListOf())
+        val state = PageState(if (model.style.own.isEmpty() && model.style.hasPdfSize) Page(newId(), PageStyle(template = model.style.template), source = model.source) else pageLike(model, model.source), mutableListOf())
         val (elements, strokes) = make(state, SentNote.TOP)
         state.elements += elements
         state.strokes += strokes
@@ -230,7 +232,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     override fun printedPageAt(docX: Float, docY: Float): RectF? {
         val i = pageIndexAt(docY)
-        val page = pages.getOrNull(i)?.page?.takeIf { it.pdf != null } ?: return null
+        val page = pages.getOrNull(i)?.page?.takeIf { it.imported != null } ?: return null
         return RectF(lefts[i], tops[i], lefts[i] + page.style.width, tops[i] + page.style.height).takeIf { it.contains(docX, docY) }
     }
 
@@ -280,7 +282,13 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         if (docY in top..bottom) 0f else minOf(abs(docY - top), abs(docY - bottom))
     }?.let { pages[it].page.id }
 
-    fun currentPageIsPdf(): Boolean = pages.getOrNull(currentPageIndex())?.page?.pdf != null
+    fun currentPageIsPdf(): Boolean = pages.getOrNull(currentPageIndex())?.page?.imported != null
+
+    fun currentPageId(): String? = pages.getOrNull(currentPageIndex())?.page?.id
+
+    /** Where the background of the own template on this page is, if it has one. */
+    fun currentOwnBackground(): Pair<java.io.File, PdfBackground>? =
+        pages.getOrNull(currentPageIndex())?.page?.pdf?.takeIf { it.templateId.isNotEmpty() }?.let { bg -> assetsDir?.let { it to bg } }
 
     fun currentPageStyle(): PageStyle = pages.getOrNull(currentPageIndex())?.page?.style ?: PageStyle()
 
@@ -337,7 +345,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     override fun pdfLinksAt(docX: Float, docY: Float): Triple<List<PdfLink>, Float, Float>? {
         val i = pageIndexAt(docY)
         val page = pages.getOrNull(i)?.page ?: return null
-        val links = PdfLinks.of(page.pdf ?: return null).ifEmpty { return null }
+        val links = PdfLinks.of(page.imported ?: return null).ifEmpty { return null }
         if (docX < lefts[i] || docX > lefts[i] + page.style.width || docY < tops[i] || docY > tops[i] + page.style.height) return null
         return Triple(links, lefts[i], tops[i])
     }
@@ -453,14 +461,18 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     /**
      * Inserts a blank page at [index] (0 = before the first page, pageCount = after the last).
      * It gets the size, colour and pattern of the page it follows (of the first page when it
-     * becomes the first), but never a PDF background.
+     * becomes the first), and the background of an own template, but never a page of an imported PDF.
      */
     fun insertPage(index: Int) {
         if (pages.isEmpty()) return
         val at = index.coerceIn(0, pages.size)
         val model = pages[(at - 1).coerceAtLeast(0)].page
-        addPage(at, PageState(Page(newId(), model.style, source = model.source), mutableListOf()))
+        addPage(at, PageState(pageLike(model, model.source), mutableListOf()))
     }
+
+    /** A new page that looks like [model]. */
+    private fun pageLike(model: Page, source: PageSource?) =
+        Page(newId(), model.style, model.pdf?.takeIf { it.templateId.isNotEmpty() }, source = source)
 
     /**
      * Adds new pages after page [after] holding [text] in a text box (as many pages as the text
@@ -469,9 +481,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
      */
     fun addTextPages(after: Int, text: String): Int {
         val model = pages.getOrNull(after)?.page ?: return 0
-        val style = if (model.pdf != null || model.style.hasCustomSize) {
-            model.style.copy(customWidth = 0f, customHeight = 0f, size = io.github.parthkinkar.openink.model.PaperSize.A4, landscape = false)
-        } else model.style
+        val look = model.style.plain() // not on top of a planner's headings
+        val style = if (model.pdf != null || look.hasPdfSize) {
+            look.copy(own = "", customWidth = 0f, customHeight = 0f, size = io.github.parthkinkar.openink.model.PaperSize.A4, landscape = false)
+        } else look
         val margin = 48f
         val width = style.width - 2 * margin
         val color = textColorOn(style.paperArgb)
@@ -579,9 +592,12 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
 
     /**
      * Applies a page style to the current page, or to every page. Ink keeps its position from the
-     * page's top-left corner (a smaller page can cut off ink near its edges).
+     * page's top-left corner (a smaller page can cut off ink near its edges). [background] is that of
+     * the own template [style] names; without it, one that pages here already have is used.
      */
-    fun applyStyle(style: PageStyle, allPages: Boolean) {
+    fun applyStyle(style: PageStyle, allPages: Boolean, background: PdfBackground? = null) {
+        val template = if (style.own.isEmpty()) null else background ?: pages.firstNotNullOfOrNull { p -> p.page.pdf?.takeIf { it.templateId == style.own } }
+        val look = if (template == null) style.withoutOwn() else style
         val current = currentPageIndex()
         val oldWidth = maxWidth
         val before = pages.associate { it.page.id to it.page }
@@ -591,12 +607,11 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             // PDF pages always keep the PDF's size. A look taken from a PDF-sized page (custom size)
             // changes colour and pattern only; a chosen paper size (A3…A7) resizes the page.
             val own = state.page.style
-            val keepSize = state.page.pdf != null || style.hasCustomSize
-            state.page = state.page.copy(
-                style = if (keepSize) {
-                    style.copy(size = own.size, landscape = own.landscape, customWidth = own.customWidth, customHeight = own.customHeight)
-                } else style,
-            )
+            state.page = when {
+                state.page.imported != null -> state.page.copy(style = look.copy(own = "").onSizeOf(own))
+                template != null -> state.page.copy(style = look, pdf = template)
+                else -> state.page.copy(style = if (look.hasPdfSize) look.onSizeOf(own.withoutOwn()) else look, pdf = null)
+            }
         }
         structureChanged()
         // A new size or orientation changes the widest page: zoom so it fits the screen again.

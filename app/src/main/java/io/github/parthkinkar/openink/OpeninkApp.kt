@@ -31,6 +31,10 @@ class OpeninkApp : Application() {
     lateinit var tasks: io.github.parthkinkar.openink.storage.TaskStore
         private set
 
+    /** The user's own page templates (synced through Drive). */
+    lateinit var templates: io.github.parthkinkar.openink.storage.TemplateStore
+        private set
+
     /** Optional Google Drive sync (off until the user connects it in Settings). */
     lateinit var sync: SyncManager
         private set
@@ -91,12 +95,15 @@ class OpeninkApp : Application() {
         notebookStore = NotebookStore(root)
         library = LibraryRepository(root, notebookStore, appScope)
         settings = SettingsRepository(this, appScope)
+        templates = io.github.parthkinkar.openink.storage.TemplateStore(File(filesDir, "templates"), appScope)
+        library.templates = templates
         tasks = io.github.parthkinkar.openink.storage.TaskStore(File(filesDir, "tasks.json"), appScope)
         io.github.parthkinkar.openink.canvas.TaskMarks.isDone = { id -> tasks.state.value.task(id)?.done == true }
         sync = SyncManager(this, appScope)
         updates = UpdateManager(this, settings, appScope)
         ai = AiManager(this, settings, library, notebookStore, appScope)
         graph = io.github.parthkinkar.openink.graph.GraphManager(this, library, notebookStore, ai, appScope)
+        templates.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         graph.store.onChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         models = ModelManager(this, settings, appScope)
         cloud = io.github.parthkinkar.openink.ai.cloud.CloudAi(this, settings)

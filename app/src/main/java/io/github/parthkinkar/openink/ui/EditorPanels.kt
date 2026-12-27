@@ -159,6 +159,8 @@ fun PageManagerPanel(
     onClose: () -> Unit,
     /** Export these pages (the editor shows the export dialog). */
     onExportPages: (Set<String>) -> Unit = {},
+    /** Make this page a template (the editor asks for its name). */
+    onSaveTemplate: (String) -> Unit = {},
 ) {
     var pages by remember { mutableStateOf(canvas.pageList()) }
     fun currentPageId() = canvas.pageList().getOrNull(canvas.currentPageIndex())?.id
@@ -458,6 +460,7 @@ fun PageManagerPanel(
                                     onInsertBefore = { canvas.insertPage(number - 1); refresh() },
                                     onInsertAfter = { canvas.insertPage(number); refresh() },
                                     onDuplicate = { canvas.duplicatePage(number - 1); refresh() },
+                                    onSaveTemplate = { onSaveTemplate(page.id) },
                                     onDelete = { confirmDelete = page },
                                 )
                             } else {
@@ -764,6 +767,7 @@ private fun PageActionsMenu(
     onInsertBefore: () -> Unit,
     onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit,
+    onSaveTemplate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -774,6 +778,7 @@ private fun PageActionsMenu(
             OiMenuItem("Insert page before", Sym.VerticalAlignTop, { open = false; onInsertBefore() })
             OiMenuItem("Insert page after", Sym.VerticalAlignBottom, { open = false; onInsertAfter() })
             OiMenuItem("Duplicate", Sym.ContentCopy, { open = false; onDuplicate() })
+            OiMenuItem("Save as template", Sym.NoteAdd, { open = false; onSaveTemplate() })
             OiMenuDivider()
             OiMenuItem("Delete", Sym.Delete, { open = false; onDelete() }, danger = true, enabled = canDelete)
         }

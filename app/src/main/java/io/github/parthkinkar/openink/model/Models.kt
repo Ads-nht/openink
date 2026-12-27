@@ -2,12 +2,59 @@ package io.github.parthkinkar.openink.model
 
 import java.util.UUID
 
-/** Paper background drawn under the ink. */
-enum class PageTemplate(val label: String) {
-    BLANK("Blank"),
-    RULED("Ruled"),
-    GRID("Grid"),
-    DOTTED("Dotted"),
+/** Sections of the template library, in their order there. */
+enum class TemplateGroup(val label: String) {
+    BASIC("Basic"),
+    COLUMNS("Columns"),
+    STUDY("Study and work"),
+    PLAN("Planners"),
+    SPECIAL("Special paper"),
+}
+
+/**
+ * Paper background drawn under the ink. Saved by name: never rename one. The basic ones are drawn
+ * by PagePainter itself, the others are laid out in canvas/Templates.kt.
+ */
+enum class PageTemplate(
+    val label: String,
+    val group: TemplateGroup = TemplateGroup.BASIC,
+    /** Repeats endlessly, so the infinite canvas can use it too. */
+    val endless: Boolean = false,
+) {
+    BLANK("Blank", endless = true),
+    RULED("Ruled", endless = true),
+    GRID("Grid", endless = true),
+    DOTTED("Dotted", endless = true),
+    LEGAL("Legal", TemplateGroup.COLUMNS),
+    TWO_COLUMNS("Two columns", TemplateGroup.COLUMNS),
+    CORNELL("Cornell", TemplateGroup.COLUMNS),
+    VOCABULARY("Vocabulary", TemplateGroup.STUDY),
+    READING("Reading notes", TemplateGroup.STUDY),
+    HANDWRITING("Handwriting", TemplateGroup.STUDY),
+    MEETING("Meeting", TemplateGroup.STUDY),
+    TODO("To-do list", TemplateGroup.STUDY),
+    DAILY("Daily", TemplateGroup.PLAN),
+    WEEKLY("Weekly", TemplateGroup.PLAN),
+    MONTHLY("Monthly", TemplateGroup.PLAN),
+    MUSIC("Music", TemplateGroup.SPECIAL),
+    ISOMETRIC("Isometric", TemplateGroup.SPECIAL, endless = true),
+    SMITH("Smith chart", TemplateGroup.SPECIAL);
+
+    /** Lets the user choose what fills its columns (lines, grid, dots, nothing). */
+    val hasFill get() = this == TWO_COLUMNS || this == CORNELL
+    val hasWeek get() = this == WEEKLY || this == MONTHLY || this == DAILY
+    /** Has coloured lines besides the normal ones. */
+    val hasAccent get() = this != BLANK && group != TemplateGroup.BASIC && this != MUSIC && this != ISOMETRIC
+    /** Line spacing changes something (a Smith chart's shape is fixed). */
+    val hasSpacing get() = this != BLANK && this != SMITH
+
+    /** The nearest plain pattern: what older versions of the app show, and what typed text goes on. */
+    val plain: PageTemplate get() = when (this) {
+        BLANK, RULED, GRID, DOTTED -> this
+        MUSIC, SMITH, MONTHLY -> BLANK
+        ISOMETRIC -> GRID
+        else -> RULED
+    }
 }
 
 /** PAGES: a stack of fixed-size pages. CANVAS: one endless canvas that grows as you write. */
@@ -69,6 +116,10 @@ enum class PaperSize(val label: String, val width: Float, val height: Float) {
     A5("A5", 420f, 595f),
     A6("A6", 298f, 420f),
     A7("A7", 210f, 298f),
+    B5("B5", 499f, 709f),
+    LETTER("Letter", 612f, 792f),
+    /** The user's own size, in [PageStyle.customWidth] and [PageStyle.customHeight]. */
+    CUSTOM("Custom", 595f, 842f),
 }
 
 /**
@@ -85,10 +136,37 @@ data class PageStyle(
     val lineWidth: Int = 3,
     /** Landscape = the same sheet turned sideways (width and height swapped). */
     val landscape: Boolean = false,
-    /** Exact size in points for pages that came from a PDF (0 = use [size] and [landscape]). */
+    /** Exact size in points, for [PaperSize.CUSTOM] and pages that came from a PDF (0 = use [size] and [landscape]). */
     val customWidth: Float = 0f,
     val customHeight: Float = 0f,
+    /** Colour of the normal and of the special lines; 0 = one that suits the paper. */
+    val lineArgb: Int = 0,
+    val accentArgb: Int = 0,
+    /** What fills the columns of [PageTemplate.hasFill] templates: one of the four basic patterns. */
+    val fill: PageTemplate = PageTemplate.RULED,
+    /** Cornell: the narrow column on the right. */
+    val mirrored: Boolean = false,
+    /** Planners: the week starts on Monday (else Sunday). */
+    val mondayFirst: Boolean = true,
+    /**
+     * Id of a template of the user's own whose background is under the ink ("" = none); the page's
+     * [Page.pdf] then points at a copy of it, and the size is the background's.
+     */
+    val own: String = "",
 ) {
+    /** The size came with an imported PDF page: not one the user picked, so other pages don't take it over. */
+    val hasPdfSize get() = hasCustomSize && size != PaperSize.CUSTOM
+    val sizeLabel get() = if (hasPdfSize) "Custom" else size.label
+
+    /** This look (template, colours, lines, options) on [page]'s paper size. */
+    fun onSizeOf(page: PageStyle) =
+        copy(size = page.size, landscape = page.landscape, customWidth = page.customWidth, customHeight = page.customHeight)
+
+    /** Without the background of an own template, and so without its size. */
+    fun withoutOwn() = if (own.isEmpty()) this else copy(own = "", size = PaperSize.A4, landscape = width > height, customWidth = 0f, customHeight = 0f)
+
+    /** The same paper with a plain pattern, for typed text. */
+    fun plain() = if (template.plain == template) this else copy(template = template.plain)
     val hasCustomSize get() = customWidth > 0f && customHeight > 0f
     val width get() = if (hasCustomSize) customWidth else if (landscape) size.height else size.width
     val height get() = if (hasCustomSize) customHeight else if (landscape) size.width else size.height
@@ -109,7 +187,15 @@ data class PageStyle(
  * Page [pageIndex] (0-based) of the PDF file [asset] in the notebook's assets folder, shown as a
  * page background. Not an object: it can't be selected, moved or erased, only written on.
  */
-data class PdfBackground(val asset: String, val pageIndex: Int)
+data class PdfBackground(val asset: String, val pageIndex: Int) {
+    /** The own template this is the background of, or "": then the page is of an imported PDF. */
+    val templateId get() = if (asset.startsWith(TEMPLATE)) asset.removePrefix(TEMPLATE).removeSuffix(".pdf") else ""
+
+    companion object {
+        private const val TEMPLATE = "template-"
+        fun ofTemplate(id: String, page: Int) = PdfBackground("$TEMPLATE$id.pdf", page)
+    }
+}
 
 /** What a page of side notes belongs to: page [pageId], number [number] (1-based, as last seen), of [notebookId]. */
 data class PageSource(val notebookId: String, val pageId: String, val number: Int)
@@ -129,6 +215,8 @@ data class Page(
     val source: PageSource? = null,
 ) {
     val template: PageTemplate get() = style.template
+    /** The page of an imported PDF this is; a template's background doesn't count. */
+    val imported: PdfBackground? get() = pdf?.takeIf { it.templateId.isEmpty() }
 }
 
 /**

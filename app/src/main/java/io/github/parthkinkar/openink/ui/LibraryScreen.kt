@@ -1148,6 +1148,7 @@ private fun LibraryDialogs(
             state, d.folderId, d.kind, app.settings::newNotebookStyle,
             onCreate = { title, style, kind, fid ->
                 app.settings.saveNewNotebookStyle(kind, style)
+                app.settings.noteLookUsed(style)
                 val nb = library.createNotebook(title, fid, style, kind)
                 close()
                 onOpenNotebook(nb.id)
