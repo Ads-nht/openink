@@ -97,9 +97,15 @@ is about 47 MB; AI models are separate, optional downloads.
   back. Writing over a link still works, and a hovering pen shows where it leads. **Not a link** stops Openink from
   offering text that only looks like an address
 - **Two notebook kinds**
-  - Pages: A3 to A7, portrait or landscape, ruled / grid / dotted / blank, any paper colour.
-    Pull up at the end of the last page to add a new one
+  - Pages: A3 to A7, B5, Letter, the shape of your screen or your own size, portrait or landscape,
+    any paper colour. Pull up at the end of the last page to add a new one
   - Infinite canvas that grows as you write, with a minimap
+- **Template library**: 18 page templates with real previews: blank, ruled, grid, dotted, legal, two
+  columns, Cornell, vocabulary, reading notes, handwriting practice, meeting, to-do, daily, weekly and
+  monthly planners without dates, music, isometric and Smith chart. Set line spacing, line width and
+  two line colours, and star your favourites
+- **My templates**: make your own from your settings, a picture, a PDF page or a page you wrote. Use it
+  for one page, a whole notebook or new ones, and share it as a file
 - **PDF import**: open any PDF as a notebook and write on it, sharp at any zoom. Use
   "Share → Openink" from other apps; for PowerPoint or Word files, share them as a PDF from
   PowerPoint, Google Slides or WPS

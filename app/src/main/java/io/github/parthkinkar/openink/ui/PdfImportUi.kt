@@ -193,7 +193,7 @@ internal fun reason(e: Exception) = when (e) {
 }
 
 /** The file's name as the other app shows it (e.g. "Lecture 3.pdf"), if it tells us. */
-private fun displayName(context: Context, uri: Uri): String? = runCatching {
+internal fun displayName(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     }

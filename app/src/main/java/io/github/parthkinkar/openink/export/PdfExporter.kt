@@ -228,8 +228,9 @@ object PdfExporter {
         val m = Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }
         val sheet = canvas.save()
         canvas.clipRect(left, 0f, left + style.width * scale, style.height * scale)
-        // An imported PDF page is part of the document, so it's always included (as a picture).
-        val bg = page.pdf?.takeIf { pdfPages != null }
+        // An imported PDF page is part of the document, so it's always included (as a picture);
+        // a template of the user's own is paper, like the built-in ones.
+        val bg = page.pdf?.takeIf { pdfPages != null && (options.includeBackground || it.templateId.isEmpty()) }
         val pdfPage: ((Canvas) -> Unit)? = bg?.let {
             { c -> PdfPageSource.drawBlocking(c, pdfPages!!, it, style.width, style.height, options.pdfPagePxPerPt) }
         }

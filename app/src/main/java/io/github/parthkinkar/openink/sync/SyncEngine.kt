@@ -13,6 +13,7 @@ import io.github.parthkinkar.openink.storage.afterSaves
 import io.github.parthkinkar.openink.graph.GraphStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
+import io.github.parthkinkar.openink.storage.TemplateStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -136,6 +137,7 @@ class SyncEngine(
         pushLibrary(drive)
         syncTasks(drive, dataFiles.firstOrNull { it.props[KIND] == "tasks" })
         syncGraph(drive, dataFiles.firstOrNull { it.props[KIND] == "graph" })
+        syncTemplates(drive, dataFiles)
 
         // About how many bytes this run moves, for the progress shown in Settings. Pictures and
         // PDFs of downloads, and the PDF copies of uploads, are added once they're known.
@@ -318,6 +320,50 @@ class SyncEngine(
             tmp.delete()
             st.graphMd5 = uploaded.md5
             st.pushedGraphRev = current.rev
+            save()
+        }
+    }
+
+    /**
+     * The user's own page templates: the list in `templates.json`, merged like the graph's choices,
+     * and a PDF per background, which never changes. Backgrounds go up before the list that names them.
+     */
+    private suspend fun syncTemplates(drive: DriveApi, dataFiles: List<DriveApi.DFile>) {
+        val store = app.templates
+        val remote = dataFiles.firstOrNull { it.props[KIND] == "templates" }
+        val files = dataFiles.filter { it.props[KIND] == "template" }.mapNotNull { f -> f.props["templateId"]?.let { it to f } }.toMap()
+        if (remote != null && remote.md5 != st.templatesMd5) {
+            val parsed = TemplateStore.parse(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { store.merge(parsed) }
+            st.templatesMd5 = remote.md5
+            if (TemplateStore.toJson(store.state.value).toString() == TemplateStore.toJson(parsed).toString()) st.pushedTemplatesRev = store.state.value.rev
+            save()
+        }
+        val current = store.state.value
+        if (remote == null && current.templates.isEmpty() && current.deleted.isEmpty()) return
+        for (t in current.templates.filter { it.hasBackground }) {
+            val file = store.file(t.id)
+            val there = files[t.id]
+            if (file.exists()) {
+                if (there == null) drive.upload(file, file.name, "application/pdf", st.dataId!!, mapOf(KIND to "template", "templateId" to t.id), null)
+            } else if (there != null) {
+                val part = File(file.path + ".part").apply { parentFile?.mkdirs() }
+                try {
+                    drive.download(there.id, part)
+                    part.renameTo(file)
+                } finally {
+                    part.delete()
+                }
+                store.arrived()
+            }
+        }
+        for ((id, f) in files) if (id in current.deleted) ignoreMissing { drive.trash(f.id) }
+        if (remote == null || current.rev != st.pushedTemplatesRev) {
+            val tmp = temp("templates.json").apply { writeText(TemplateStore.toJson(current).toString()) }
+            val uploaded = drive.upload(tmp, "templates.json", "application/json", st.dataId!!, mapOf(KIND to "templates"), remote?.id)
+            tmp.delete()
+            st.templatesMd5 = uploaded.md5
+            st.pushedTemplatesRev = current.rev
             save()
         }
     }

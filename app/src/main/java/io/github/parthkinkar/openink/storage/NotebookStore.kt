@@ -67,8 +67,8 @@ class NotebookStore(root: File) {
     data class Info(val kind: NotebookKind, val style: PageStyle, val pages: List<Page>)
 
     /** A new, empty notebook with the look [style] (a canvas ignores its size). */
-    fun createNotebook(id: String, kind: NotebookKind, style: PageStyle) {
-        val pages = if (kind == NotebookKind.PAGES) listOf(Page(newId(), style)) else emptyList()
+    fun createNotebook(id: String, kind: NotebookKind, style: PageStyle, background: PdfBackground? = null) {
+        val pages = if (kind == NotebookKind.PAGES) listOf(Page(newId(), style, background)) else emptyList()
         writeInfo(id, Info(kind, style, pages))
     }
 
@@ -80,9 +80,9 @@ class NotebookStore(root: File) {
             kind = NotebookKind.entries.firstOrNull { it.name == json.optString("kind") } ?: NotebookKind.PAGES,
             style = PageStyleJson.read(json.optJSONObject("style") ?: json),
             pages = json.optJSONArray("pages").objects().map {
-                Page(id = it.getString("id"), style = PageStyleJson.read(it), pdf = it.optJSONObject("pdf")?.let { p ->
-                    PdfBackground(p.getString("asset"), p.getInt("page"))
-                }, bookmarked = it.optBoolean("bookmarked", false), bookmarkName = it.optString("bookmarkName"), bookmarkedAt = it.optLong("bookmarkedAt"), source = it.optJSONObject("source")?.let { s ->
+                val pdf = it.optJSONObject("pdf")?.let { p -> PdfBackground(p.getString("asset"), p.getInt("page")) }
+                // The background's name decides: an older version drops "own" when it saves.
+                Page(id = it.getString("id"), style = PageStyleJson.read(it).copy(own = pdf?.templateId.orEmpty()), pdf = pdf, bookmarked = it.optBoolean("bookmarked", false), bookmarkName = it.optString("bookmarkName"), bookmarkedAt = it.optLong("bookmarkedAt"), source = it.optJSONObject("source")?.let { s ->
                     PageSource(s.getString("notebook"), s.getString("page"), s.optInt("number", 1))
                 })
             },
@@ -408,7 +408,8 @@ object PageStyleJson {
 
     /** Reads a style; fields missing in older files fall back to the original look. */
     fun read(o: JSONObject) = PageStyle(
-        template = templateOf(o.optString("template")),
+        // "layout" holds the newer templates; "template" then has a plain one that older versions know.
+        template = templateOf(o.optString("layout").ifEmpty { o.optString("template") }),
         size = PaperSize.entries.firstOrNull { it.name == o.optString("size") } ?: PaperSize.A4,
         paperArgb = if (o.has("paper")) o.optInt("paper") else 0xFFFFFFFF.toInt(),
         density = o.optInt("density", 5).coerceIn(1, 10),
@@ -416,14 +417,30 @@ object PageStyleJson {
         landscape = o.optBoolean("landscape", false),
         customWidth = o.optDouble("customWidth", 0.0).toFloat(),
         customHeight = o.optDouble("customHeight", 0.0).toFloat(),
+        lineArgb = o.optInt("lineColor"),
+        accentArgb = o.optInt("accentColor"),
+        fill = if (o.has("fill")) templateOf(o.optString("fill")) else PageTemplate.RULED,
+        mirrored = o.optBoolean("mirrored"),
+        mondayFirst = o.optBoolean("mondayFirst", true),
+        own = o.optString("own"),
     )
 
     fun write(style: PageStyle, o: JSONObject): JSONObject = o
-        .put("template", style.template.name)
+        .put("template", style.template.plain.name)
         .put("size", style.size.name)
         .put("paper", style.paperArgb)
         .put("density", style.density)
         .put("lineWidth", style.lineWidth)
         .put("landscape", style.landscape)
         .apply { if (style.hasCustomSize) put("customWidth", style.customWidth.toDouble()).put("customHeight", style.customHeight.toDouble()) }
+        // Only what differs from the defaults, so plain pages stay as small as before.
+        .apply {
+            if (style.template != style.template.plain) put("layout", style.template.name)
+            if (style.lineArgb != 0) put("lineColor", style.lineArgb)
+            if (style.accentArgb != 0) put("accentColor", style.accentArgb)
+            if (style.fill != PageTemplate.RULED) put("fill", style.fill.name)
+            if (style.mirrored) put("mirrored", true)
+            if (!style.mondayFirst) put("mondayFirst", false)
+            if (style.own.isNotEmpty()) put("own", style.own)
+        }
 }

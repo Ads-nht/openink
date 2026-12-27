@@ -286,7 +286,7 @@ class AiManager(
                     source(page.id, TextSource.INK, "$language|${stamp(ink)}", on, inkReady) { before ->
                         readInk({ notebooks.readStrokes(id, page.id).map { PlacedStroke(it) } }, before)
                     }
-                    val bg = page.pdf
+                    val bg = page.imported // a template says the same on every page
                     if (bg != null) source(page.id, TextSource.PDF, "${bg.asset}#${bg.pageIndex}", pdfOn, pdfReady) {
                         readers.pdf().read(pdfPages, bg, page.style.width).map { (text, box) -> SearchLine(text, emptyList(), box) }
                     }

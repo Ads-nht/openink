@@ -42,7 +42,6 @@ import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
 import io.github.parthkinkar.openink.model.PageStyle
-import io.github.parthkinkar.openink.model.PageTemplate
 import io.github.parthkinkar.openink.storage.LibraryRepository
 
 /** What a menu or dialog is acting on. */
@@ -200,7 +199,7 @@ internal fun folderTree(state: LibraryRepository.State): List<Pair<Folder, Int>>
     walk(null, 0)
 }
 
-/** New notebook: name, pages or canvas, layout (opens the template editor), patterns, folder. */
+/** New notebook: name, pages or canvas, layout (opens the template library), last templates, folder. */
 @Composable
 internal fun NewNotebookDialog2(
     state: LibraryRepository.State,
@@ -213,7 +212,11 @@ internal fun NewNotebookDialog2(
     val initialName = "Untitled notebook"
     var name by remember { mutableStateOf(TextFieldValue(initialName, TextRange(0, initialName.length))) }
     var kind by remember { mutableStateOf(initialKind) }
-    var styles by remember { mutableStateOf(NotebookKind.entries.associateWith(initialStyle)) }
+    val templates = (androidx.compose.ui.platform.LocalContext.current.applicationContext as io.github.parthkinkar.openink.OpeninkApp).templates
+    var styles by remember {
+        // The own template used last may have been deleted since.
+        mutableStateOf(NotebookKind.entries.associateWith { k -> initialStyle(k).let { s -> if (templates.state.value.get(s.own)?.let(templates::ready) == true) s else s.withoutOwn() } })
+    }
     var folderId by remember { mutableStateOf(initialFolderId) }
     var adjusting by remember { mutableStateOf(false) }
     val style = styles.getValue(kind)
@@ -250,24 +253,16 @@ internal fun NewNotebookDialog2(
                 }
             }
         }
-        // Layout card → template editor
+        // The layout in words → template library
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, c.outline, RoundedCornerShape(16.dp)).clickable { adjusting = true }.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(12.dp)).clickable { adjusting = true },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(Modifier.size(56.dp, 68.dp).clip(RoundedCornerShape(10.dp)).background(c.desk), contentAlignment = Alignment.Center) {
-                StyleThumbnail(style, forCanvas = isCanvas, modifier = Modifier.size(40.dp, 56.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (isCanvas) "Background" else "Page layout", style = OiType.Meta, color = c.textMuted)
-                Text(newLayoutSummary(style, isCanvas), style = OiType.LabelStrong, color = c.text)
-            }
+            Text(if (isCanvas) "Background" else "Page layout", style = OiType.Body, color = c.textMuted)
+            Text(templates.state.value.get(style.own)?.name ?: newLayoutSummary(style, isCanvas), style = OiType.LabelStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             SymIcon(Sym.ChevronRight)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PageTemplate.entries.forEach { t -> OiChip(t.label, t == style.template, { setStyle(style.copy(template = t)) }) }
-        }
+        QuickTemplates(style, isCanvas, onPick = { setStyle(it) }, onAll = { adjusting = true })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Save in", style = OiType.Body, color = c.textMuted)
             FolderPicker(state, folderId) { folderId = it }
@@ -280,7 +275,7 @@ internal fun NewNotebookDialog2(
 }
 
 private fun newLayoutSummary(style: PageStyle, canvas: Boolean): String = buildList {
-    if (!canvas) add("${style.size.label} ${if (style.landscape) "landscape" else "portrait"}")
+    if (!canvas) add("${style.sizeLabel} ${if (style.width > style.height) "landscape" else "portrait"}")
     add(paperColorName(style.paperArgb))
     add(style.template.label)
 }.joinToString(" · ")

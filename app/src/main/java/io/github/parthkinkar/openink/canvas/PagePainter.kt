@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.Element
@@ -42,9 +43,20 @@ object PagePainter {
     }
 
     /** Line colours that stay visible on light and on dark paper. */
-    private fun lineColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x66B9C7E6 else 0xFFC9D6EA.toInt()
-    private fun gridColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x40FFFFFF else 0xFFDDE3EA.toInt()
-    private fun dotColor(style: PageStyle) = if (isDark(style.paperArgb)) 0x80FFFFFF.toInt() else 0xFFAEB8C6.toInt()
+    private fun lineColor(style: PageStyle) = style.lineArgb.orElse { if (isDark(style.paperArgb)) 0x66B9C7E6 else 0xFFC9D6EA.toInt() }
+    private fun gridColor(style: PageStyle) = style.lineArgb.orElse { if (isDark(style.paperArgb)) 0x40FFFFFF else 0xFFDDE3EA.toInt() }
+    private fun dotColor(style: PageStyle) = style.lineArgb.orElse { if (isDark(style.paperArgb)) 0x80FFFFFF.toInt() else 0xFFAEB8C6.toInt() }
+    private fun textColor(style: PageStyle) = style.lineArgb.orElse { if (isDark(style.paperArgb)) 0xB3D5DDEB.toInt() else 0xFF8792A6.toInt() }
+    fun accentColor(style: PageStyle) = style.accentArgb.orElse { if (isDark(style.paperArgb)) 0xB3FF8A92.toInt() else 0xFFEE9AA0.toInt() }
+    /** The normal lines' colour as shown in the template settings. */
+    fun mainColor(style: PageStyle) = when (style.template) {
+        PageTemplate.DOTTED -> dotColor(style)
+        PageTemplate.GRID, PageTemplate.ISOMETRIC -> gridColor(style)
+        else -> lineColor(style)
+    }
+
+    /** A colour the user picked, or an automatic one (0). */
+    private inline fun Int.orElse(automatic: () -> Int) = if (this != 0) this else automatic()
 
     /**
      * The printed horizontal lines of ruled or grid paper ([page] as in [drawLines]; the endless
@@ -54,7 +66,7 @@ object PagePainter {
         val spacing = when (style.template) {
             PageTemplate.RULED -> style.spacing(RULED_SPACING)
             PageTemplate.GRID -> style.spacing(GRID_SPACING)
-            else -> return null
+            else -> return if (page) Templates.sheet(style)?.guide else null
         }
         if (!page) {
             val first = (floor(nearY / spacing) - 50) * spacing
@@ -99,6 +111,11 @@ object PagePainter {
             PageTemplate.RULED -> RULED_SPACING
             PageTemplate.GRID -> GRID_SPACING
             PageTemplate.DOTTED -> DOT_SPACING
+            else -> {
+                if (page) Templates.sheet(style)?.let { drawSheet(canvas, style, it, scale) }
+                else if (style.template == PageTemplate.ISOMETRIC) drawIsometric(canvas, style, area, scale)
+                return
+            }
         }
         var spacing = style.spacing(base)
         // Endless patterns thin out when zoomed far out; pages always show the true spacing.
@@ -153,9 +170,55 @@ object PagePainter {
                 }
                 canvas.drawPoints(points, paint)
             }
-            PageTemplate.BLANK -> Unit
+            else -> Unit
         }
     }
+
+    private fun drawIsometric(canvas: Canvas, style: PageStyle, area: RectF, scale: Float?) {
+        var spacing = Templates.isometricSpacing(style)
+        if (scale != null) while (spacing * scale < MIN_SCREEN_SPACING_PX) spacing *= 2
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = gridColor(style)
+            strokeWidth = maxOf(style.stroke(GRID_WIDTH), if (scale != null) 1f / scale else 0f)
+        }
+        canvas.drawLines(Templates.coordinatesOf(Templates.isometric(area.left, area.top, area.right, area.bottom, spacing)), paint)
+    }
+
+    /** A page laid out by [Templates]: normal lines first, the coloured ones over them, then the words. */
+    private fun drawSheet(canvas: Canvas, style: PageStyle, sheet: Templates.Sheet, scale: Float?) {
+        val minWidth = if (scale != null) 1f / scale else 0f
+        fun paint(tone: Templates.Tone) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.STROKE
+            color = when (tone) {
+                Templates.Tone.LINE -> lineColor(style)
+                Templates.Tone.GRID -> gridColor(style)
+                Templates.Tone.ACCENT -> accentColor(style)
+            }
+            strokeWidth = maxOf(style.stroke(if (tone == Templates.Tone.GRID) GRID_WIDTH else LINE_WIDTH), minWidth)
+        }
+        if (sheet.dots.isNotEmpty()) canvas.drawPoints(sheet.dotPoints, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = dotColor(style)
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = maxOf(style.stroke(DOT_RADIUS) * 2, 2.5f * minWidth)
+        })
+        for (tone in listOf(Templates.Tone.GRID, Templates.Tone.LINE, Templates.Tone.ACCENT)) {
+            val paint = paint(tone)
+            sheet.coordinates[tone]?.let { canvas.drawLines(it, paint) }
+            for (a in sheet.arcs) if (a.tone == tone) canvas.drawArc(a.cx - a.r, a.cy - a.r, a.cx + a.r, a.cy + a.r, a.start, a.sweep, false, paint)
+            for (c in sheet.circles) if (c.tone == tone) canvas.drawCircle(c.cx, c.cy, c.r, paint)
+            for (b in sheet.boxes) if (b.tone == tone) canvas.drawRoundRect(b.left, b.top, b.right, b.bottom, b.radius, b.radius, paint)
+        }
+        // Exact letter widths: rounded to whole pixels at this size, zoomed-in letters would overlap.
+        val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = textColor(style) }
+        for (l in sheet.labels) {
+            text.textSize = l.size
+            text.typeface = if (l.bold) BOLD else Typeface.DEFAULT
+            text.textAlign = when { l.align < 0 -> Paint.Align.LEFT; l.align > 0 -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
+            canvas.drawText(l.text, l.x, l.y, text)
+        }
+    }
+
+    private val BOLD: Typeface by lazy { Typeface.create(Typeface.DEFAULT, 600, false) }
 
     /**
      * Renders part of an infinite canvas ([area], canvas coordinates) into a [widthPx]×[heightPx]
