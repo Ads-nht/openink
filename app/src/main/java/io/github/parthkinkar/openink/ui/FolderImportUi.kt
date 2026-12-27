@@ -199,6 +199,6 @@ private fun ListLine(sym: String, name: String, note: String, depth: Int) {
     }
 }
 
-internal fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+internal fun plural(n: Int, word: String, many: String = "${word}s") = if (n == 1) "1 $word" else "$n $many"
 
 private const val ROOM_LEFT = 300L * 1024 * 1024

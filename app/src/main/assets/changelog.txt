@@ -1,6 +1,10 @@
+# 2.17.2
+- Notes folder on Android 16: Openink saves all notebooks there once more, because after the fault fixed in 2.17.1 the folder could still hold older versions of some. This happens by itself, in the background
+- Settings -> Storage & privacy -> Notes folder: if there are old copies of your notes from that fault, "Remove old copies" deletes them for you. It only offers copies that this tablet made
+
 # 2.17.1
 - Fixed: on some tablets with Android 16, the notes folder filled up with copies named "Openink data (don't edit) (1)", "(2)" and so on, and then saving stopped. Android sometimes claims that a folder is empty when it isn't. Openink no longer falls for that, and goes on in the folder it already uses. Your notes in the app were never affected
-- If you have such copies: the one without a number is the one in use. The numbered ones are no longer needed once Settings shows that your notes were saved
+- If you have such copies: update to 2.17.2, which can remove them for you
 - When Android refuses every folder ("Can't use this folder"), Openink now says why and what to do
 
 # 2.17.0

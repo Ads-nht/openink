@@ -149,6 +149,60 @@ class NotesFolderTest {
         assertTrue(runCatching { Tablet("B").engine(hidden).look() }.exceptionOrNull() is FolderHidden)
     }
 
+    /** Before 2.17.1: a run that found the folder "empty" wrote everything into a new data folder. */
+    private fun DiskTree.leaveCopy(name: String, edit: (File) -> Unit = {}) = File(root, name).also { File(root, data).copyRecursively(it); edit(it) }
+
+    @Test fun refreshesTheFolderAfterTheFault() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        // An edit went into a copy: it counts as saved, but the folder in use has the old version.
+        a.add(one, "Algebra", "f2", at = 5, text = "newest")
+        st.notebooks[one] = st.notebooks.getValue(one).copy(modifiedAt = 5, pdfOf = 5)
+        a.save(tree, st, full = true)
+        assertEquals("pdf of Algebra", File(tree.root, "Uni/Maths/Algebra.pdf").readText())
+        val old = NotesFolderState.parse(st.toJson().apply { remove("refresh"); remove("copies") })
+        assertTrue(old.refresh); assertEquals(-1, old.copies)
+        a.save(tree, old)
+        assertEquals("pdf of newest", File(tree.root, "Uni/Maths/Algebra.pdf").readText())
+        val b = Tablet("B"); val engine = b.engine(tree)
+        runBlocking { engine.restore(engine.look()!!, false) { _, _ -> } }
+        assertEquals("newest", b.ink(one))
+        assertFalse(NotesFolderState.parse(old.toJson()).refresh)
+        val writes = tree.writes
+        a.save(tree, old)
+        assertEquals("only once", writes, tree.writes)
+    }
+
+    @Test fun removesOnlyItsOwnOldCopies() {
+        val tree = newFolder(); val a = filled(); val st = state()
+        a.save(tree, st)
+        assertEquals(0, st.copies)
+        tree.leaveCopy("$data (1)")
+        tree.leaveCopy("$data (2)") { File(it, "library.json").delete() } // cut off
+        tree.leaveCopy("$data (3)") { File(it, "notebooks/99999999-dddd").mkdirs() } // has one deleted since
+        File(tree.root, "Openink").mkdirs(); tree.leaveCopy("Openink/$data")
+        val keep = listOf(
+            tree.leaveCopy("$data (4)") { File(it, "library.json").run { writeText(readText().replace("\"device\":\"A\"", "\"device\":\"Z\"")) } }, // another tablet's
+            tree.leaveCopy("$data (5)") { File(it, "mine.txt").writeText("x") },
+            tree.leaveCopy("$data (6)") { File(it, "library.json").delete(); File(it, "notebooks/99999999-eeee").mkdirs() }, // nobody knows whose
+            tree.leaveCopy("$data (old)"),
+        )
+        val before = File(tree.root, data).walkTopDown().filter { it.isFile }.associate { it.path to it.readText() }
+        a.save(tree, st, full = true)
+        assertEquals(4, st.copies)
+        assertTrue("hidden: nobody knows", runCatching { a.engine(HiddenTree(tree)).oldCopies() }.exceptionOrNull() is FolderHidden)
+        val engine = a.engine(tree)
+        val copies = engine.oldCopies()!!
+        assertEquals(4, copies.count); assertEquals(1, copies.onlyThere); assertTrue(engine.sizeOf(copies) > 0)
+        engine.remove(copies) {}
+        assertTrue(keep.all { it.exists() })
+        for (gone in listOf("$data (1)", "$data (2)", "$data (3)", "Openink")) assertFalse(gone, File(tree.root, gone).exists())
+        assertEquals(before, File(tree.root, data).walkTopDown().filter { it.isFile }.associate { it.path to it.readText() })
+        assertTrue(File(tree.root, "Uni/Maths/Algebra.pdf").exists())
+        a.save(tree, st, full = true)
+        assertEquals(0, st.copies)
+    }
+
     @Test fun startsNothingInAFolderAndroidHides() {
         val tree = newFolder(); File(tree.root, "someone's.txt").writeText("x")
         assertTrue(runCatching { filled().save(HiddenTree(tree), state()) }.exceptionOrNull() is FolderHidden)
