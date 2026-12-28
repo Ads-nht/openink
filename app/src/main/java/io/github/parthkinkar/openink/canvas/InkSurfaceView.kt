@@ -965,6 +965,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return false
     }
 
+    /** Whether a pen touching this point of the screen would scroll instead of write (beside the paper). */
+    private fun penScrollsAt(x: Float, y: Float, stylus: Boolean, erase: Boolean): Boolean = GutterScroll.shouldPan(tool, stylus, erase) {
+        // A line along the ruler may start beside the paper.
+        !atRuler(x, y) &&
+            // A few screen dp of leeway stays the same at any zoom.
+            startsInGutter(toDocX(x), toDocY(y), GutterScroll.tolerance(density, scale))
+    }
+
     private fun beginSinglePointer(event: MotionEvent, index: Int) {
         val toolType = event.getToolType(index)
         val stylus = isStylus(toolType)
@@ -972,12 +980,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
         eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
-        val gutterPan = !viewOnly && GutterScroll.shouldPan(tool, stylus, erase) {
-            // A line along the ruler may start beside the paper.
-            !atRuler(event.getX(index), event.getY(index)) &&
-                // A few screen dp of leeway stays the same at any zoom.
-                startsInGutter(toDocX(event.getX(index)), toDocY(event.getY(index)), GutterScroll.tolerance(density, scale))
-        }
+        val gutterPan = !viewOnly && penScrollsAt(event.getX(index), event.getY(index), stylus, erase)
         // Starting to write or erase puts a text selection away; scrolling keeps it.
         if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
         when {
@@ -4757,6 +4760,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val erases = tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         if (!hoverDot || !::brush.isInitialized || viewOnly || crop != null || event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) { hoverDotLayer.hide(); return }
         if (erases) { hoverDotLayer.showEraser(x, y, eraserSize.radiusDp * density); return }
+        if (penScrollsAt(x, y, stylus = true, erase = false)) { hoverDotLayer.hide(); return }
         val (argb, width) = when (tool) {
             Tool.PEN, Tool.HIGHLIGHTER -> brush.colorIntArgb to brush.size
             Tool.SHAPE -> shapeColorArgb to shapeWidthPt
