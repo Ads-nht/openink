@@ -46,6 +46,7 @@ edit
 error
 expand_less
 expand_more
+flip
 fit_screen
 flare
 folder

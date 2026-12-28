@@ -66,8 +66,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
   background
-- **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), duplicate,
-  recolour, change thickness, pen or line style (dashed, dotted), copy, cut, paste, delete, screenshot
+- **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), flip horizontally or
+  vertically (typed text stays readable), duplicate, recolour, change thickness, pen or line style
+  (dashed, dotted), copy, cut, paste, delete, screenshot
 - **Tidy up handwriting**: lasso your writing and tap Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes

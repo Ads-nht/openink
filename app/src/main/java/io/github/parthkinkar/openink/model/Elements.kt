@@ -29,6 +29,7 @@ sealed class Element {
  * Look: a border [borderWidth] points wide (0 = none) in [borderArgb]; corners rounded by
  * [cornerRadius] (0 = square … 1 = half the shorter side); [opacity] 0–1. The box shows the part
  * [cropLeft]..[cropRight] × [cropTop]..[cropBottom] of the original picture (fractions, 0–1).
+ * [mirrored] shows that part flipped left to right.
  */
 data class ImageElement(
     override val id: String,
@@ -44,9 +45,14 @@ data class ImageElement(
     val cropTop: Float = 0f,
     val cropRight: Float = 1f,
     val cropBottom: Float = 1f,
+    val mirrored: Boolean = false,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
         copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, borderWidth = borderWidth * (if (this.width > 0f) width / this.width else 1f))
+
+    /** The crop's left and right edge as shown on the page (the other way round when [mirrored]). */
+    val shownLeft get() = if (mirrored) 1f - cropRight else cropLeft
+    val shownRight get() = if (mirrored) 1f - cropLeft else cropRight
 
     val isCropped get() = cropLeft > 0f || cropTop > 0f || cropRight < 1f || cropBottom < 1f
 }

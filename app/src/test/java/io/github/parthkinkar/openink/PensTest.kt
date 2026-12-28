@@ -27,6 +27,13 @@ class PensTest {
         for (key in listOf("pen", "pen-even", "fountain", "brush", "highlighter", "")) assertNull(NibAngle.ofKey(key))
     }
 
+    @Test fun nibIsMirroredWithItsWriting() {
+        assertEquals(135, NibAngle.mirrored(45))
+        assertEquals(0, NibAngle.mirrored(0))
+        assertEquals(90, NibAngle.mirrored(90))
+        for (a in 0 until 180) assertEquals(a, NibAngle.mirrored(NibAngle.mirrored(a)))
+    }
+
     @Test fun nibTurnsWithItsWriting() {
         assertEquals(45, NibAngle.turned(45, 0f))
         assertEquals(135, NibAngle.turned(45, 90f)) // a quarter turn clockwise: 45 - 90 = -45, the same nib as 135

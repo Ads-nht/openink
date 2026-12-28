@@ -81,6 +81,7 @@ object Features {
         Feature("Lasso", Topic.SELECT, "Circle something to move, resize, rotate, copy or delete it.", "select, selection, move writing, resize, cut, grab, rectangle select", tool(ToolId.LASSO)),
         Feature("Change the colour or pen of writing", Topic.SELECT, "Circle it with the lasso, then use the bar for colour, thickness or pen.", "recolor, recolour, change ink color later, restyle", tool(ToolId.LASSO)),
         Feature("Rotate", Topic.SELECT, "Pick something with the lasso, then Rotate in the bar.", "turn, tilt, angle, spin", tool(ToolId.LASSO)),
+        Feature("Flip", Topic.SELECT, "Pick something with the lasso, then Flip in the bar: horizontally or vertically. Typed text stays readable.", "mirror, mirror image, reflect, reverse, invert, upside down, symmetric, symmetry", tool(ToolId.LASSO)),
         Feature("Duplicate", Topic.SELECT, "Pick something with the lasso, then Duplicate in the bar.", "copy selection, clone, repeat", tool(ToolId.LASSO)),
         Feature("Copy and paste", Topic.SELECT, "Copy with the lasso. Hold a finger on empty paper to paste there.", "paste image, long press, cut, copy between notebooks", tool(ToolId.LASSO)),
         Feature("Clipboard", Topic.SELECT, "The last 20 things you copied, in every notebook.", "clipboard history, copied, paste again, stickers, reuse, elements", tool(ToolId.CLIPBOARD)),

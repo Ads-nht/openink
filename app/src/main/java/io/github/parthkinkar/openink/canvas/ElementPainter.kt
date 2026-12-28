@@ -149,6 +149,7 @@ object ElementPainter {
                 (e.cropRight * bitmap.width).toInt().coerceAtLeast(1), (e.cropBottom * bitmap.height).toInt().coerceAtLeast(1),
             )
             imagePaint.alpha = (e.opacity.coerceIn(0f, 1f) * 255).toInt()
+            if (e.mirrored) canvas.scale(-1f, 1f, box.centerX(), box.centerY())
             canvas.drawBitmap(bitmap, src, box, imagePaint)
         } else {
             canvas.drawRect(box, placeholderFill)
@@ -295,7 +296,8 @@ object ElementGeometry {
 
     /**
      * Applies a move/uniform-scale/rotate [transform] (document → document) and re-expresses the
-     * result relative to a new region origin.
+     * result relative to a new region origin. A transform that mirrors (left to right or top to
+     * bottom, no scaling) follows the rules in [Flip].
      */
     fun transformed(e: Element, fromX: Float, fromY: Float, transform: Matrix, toX: Float, toY: Float): Element {
         val v = FloatArray(9).also(transform::getValues)
@@ -303,6 +305,7 @@ object ElementGeometry {
         val angle = Math.toDegrees(atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]).toDouble()).toFloat()
         val center = floatArrayOf(e.cx + fromX, e.cy + fromY)
         transform.mapPoints(center)
+        if (SelectionMath.mirrors(transform)) return Flip.element(e, v[Matrix.MSCALE_X] < 0f, center[0] - toX, center[1] - toY)
         return e.placed(center[0] - toX, center[1] - toY, e.width * scale, e.height * scale, e.rotation + angle)
     }
 }

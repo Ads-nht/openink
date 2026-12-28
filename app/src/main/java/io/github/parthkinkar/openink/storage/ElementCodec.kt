@@ -44,6 +44,7 @@ object ElementCodec {
                 .put("borderWidth", e.borderWidth.toDouble()).put("borderColor", e.borderArgb)
                 .put("cornerRadius", e.cornerRadius.toDouble()).put("opacity", e.opacity.toDouble())
                 .put("crop", JSONArray(listOf(e.cropLeft.toDouble(), e.cropTop.toDouble(), e.cropRight.toDouble(), e.cropBottom.toDouble())))
+                .apply { if (e.mirrored) put("mirrored", true) }
             is TextElement -> o.put("type", "text").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.colorArgb)
                 .put("font", e.font).put("bold", e.bold).put("italic", e.italic)
@@ -106,6 +107,7 @@ object ElementCodec {
                     cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
                     opacity = o.optDouble("opacity", 1.0).toFloat(),
                     cropLeft = c(0, 0.0), cropTop = c(1, 0.0), cropRight = c(2, 1.0), cropBottom = c(3, 1.0),
+                    mirrored = o.optBoolean("mirrored"),
                 )
             }
             "text" -> TextElement(

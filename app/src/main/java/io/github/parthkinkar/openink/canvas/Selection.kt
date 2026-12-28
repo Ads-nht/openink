@@ -89,10 +89,16 @@ internal object SelectionMath {
             )
         }
         // A flat nib turns with its writing.
-        val turned = Brushes.turned(brush, turnOf(transform))
+        val turned = if (mirrors(transform)) Brushes.mirrored(brush) else Brushes.turned(brush, turnOf(transform))
         val newBrush = if (sizeScale == 1f) turned else turned.copy(size = (brush.size * sizeScale).coerceIn(0.05f, 400f))
         InkMarks.carry(stroke, Stroke(newBrush, batch))
     }.getOrNull()
+
+    /** Whether [transform] flips things over (a mirror image, which no turning can make). */
+    fun mirrors(transform: Matrix): Boolean {
+        val v = FloatArray(9).also(transform::getValues)
+        return v[Matrix.MSCALE_X] * v[Matrix.MSCALE_Y] - v[Matrix.MSKEW_X] * v[Matrix.MSKEW_Y] < 0f
+    }
 
     /** How far [transform] turns things, in degrees clockwise. */
     private fun turnOf(transform: Matrix): Float {
