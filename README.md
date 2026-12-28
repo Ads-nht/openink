@@ -68,8 +68,8 @@ is about 47 MB; AI models are separate, optional downloads.
   background
 - **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), flip horizontally or
   vertically (typed text stays readable), duplicate, recolour, change thickness, pen or line style
-  (dashed, dotted), copy, cut, paste, delete, screenshot
-- **Tidy up handwriting**: lasso your writing and tap Tidy up. Sloping lines become level, words get
+  (dashed, dotted), copy, cut, paste, delete, screenshot. A short bar beside what you picked, with similar actions grouped in small menus
+- **Tidy up handwriting**: lasso your writing and pick Writing → Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes
 - **Audio recordings linked to your writing**: record a lecture while you take notes, then play it back
@@ -198,7 +198,7 @@ is about 47 MB; AI models are separate, optional downloads.
   your own model file
 - **To-do list**: a Tasks page in the library (Inbox, Today, Upcoming, Completed and your own
   coloured lists), due dates and times with reminders, repeats, subtasks and notes. Circle
-  handwriting with the lasso → **Make task**: a tick appears beside the writing, ticking it fades
+  handwriting with the lasso → Writing → **Make task**: a tick appears beside the writing, ticking it fades
   the ink, and the task links back to its page. A Tasks panel in every notebook, a Today card on
   Home, and checkbox lines in text boxes. Synced through Google Drive with your notes, and
   optionally with **Todoist** (paste your own API token in Settings → To-do; one project, your

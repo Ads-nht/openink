@@ -258,26 +258,30 @@ fun SelectionActionBar(
                 ContextSymButton(Sym.LineWeight, widthKind.title, selected = slider == widthKind) { toggleSlider(widthKind) }
             }
 
-            // Another pen for selected writing
-            if (revision >= 0 && surface.selectionHasHandwriting()) {
-                val pen = surface.selectionPen()
-                ContextMenuButton("Pen", "Pen", width = 230.dp, icon = { tint -> SymIcon(Sym.InkPen, size = 20.dp, tint = tint) }) { close ->
+            // Style: another pen (selected writing), line style (pen strokes and shapes)
+            val pens = revision >= 0 && surface.selectionHasHandwriting()
+            val lines = revision >= 0 && surface.selectionHasPenStrokes()
+            val styleLabel = if (pens && lines) "Style" else if (pens) "Pen" else "Line style"
+            if (pens || lines) ContextMenuButton(styleLabel, null, width = 230.dp, icon = { tint ->
+                if (pens) SymIcon(Sym.InkPen, size = 20.dp, tint = tint) else DashesIcon(tint)
+            }) { close ->
+                if (pens) {
+                    val pen = surface.selectionPen()
+                    OiMenuLabel("Pen")
                     PenType.entries.forEach { type ->
                         OiMenuRow(type.label, selected = type == pen, onClick = { surface.setSelectionPen(penSpec(type)); close() }) { tint ->
                             InkSample(FavouritePen(type, 0, type.kind.defaults[1], nibAngle = penSpec(type).nibAngle), tint, Modifier.size(44.dp, 22.dp), maxInk = 7.dp)
                         }
                     }
                 }
-            }
-
-            // Line style (only when pen strokes or shapes are selected)
-            val current = surface.selectionLineStyle()
-            if (surface.selectionHasPenStrokes()) ContextMenuButton("Line style", "Line style", width = 210.dp, icon = { tint ->
-                DashesIcon(tint)
-            }) { close ->
-                LineStyle.entries.forEach { style ->
-                    OiMenuRow(style.label, selected = style == current, onClick = { surface.setSelectionLineStyle(style); close() }) { tint ->
-                        LineStyleGlyph(style, tint)
+                if (pens && lines) OiMenuDivider()
+                if (lines) {
+                    val current = surface.selectionLineStyle()
+                    OiMenuLabel("Line style")
+                    LineStyle.entries.forEach { style ->
+                        OiMenuRow(style.label, selected = style == current, onClick = { surface.setSelectionLineStyle(style); close() }) { tint ->
+                            LineStyleGlyph(style, tint)
+                        }
                     }
                 }
             }
@@ -290,34 +294,39 @@ fun SelectionActionBar(
                     ContextSymButton(Sym.Crop, "Crop") { closeSlider(); surface.beginCrop() }
                 }
             }
-            if (revision >= 0 && surface.selectionHasHandwriting()) {
-                ContextSymButton(Sym.TextFields, "Convert to text") { closeSlider(); onConvert() }
-            }
-            if (revision >= 0 && surface.selectionHasHandwriting()) {
-                ContextSymButton(Sym.AutoFixHigh, "Tidy up", selected = slider == BarSlider.TIDY) { toggleSlider(BarSlider.TIDY) }
-            }
-            if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
-                ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
-            }
-            if (onLinkedNote != null) ContextSymButton(Sym.StickyNote2, "Add linked note") { closeSlider(); onLinkedNote() }
-            if (onLinkPassage != null) ContextSymButton(Sym.StickyNote2, "Link to a passage") { closeSlider(); onLinkPassage() }
-            if (onUnlink != null) ContextSymButton(Sym.LinkOff, "Remove link to passage") { closeSlider(); onUnlink() }
-            if (onSend != null) ContextSymButton(Sym.MoveItem, "Send to notes") { closeSlider(); onSend() }
-            if (revision >= 0 && onLinkToNote != null) {
-                ContextSymButton(Sym.AddLink, "Link to note") { closeSlider(); onLinkToNote() }
-            }
-            if (revision >= 0 && (surface.selectionHasHandwriting() || surface.selectedTypedText().isNotEmpty())) {
-                ContextSymButton(Sym.AutoAwesome, "Summarize or explain selection") { closeSlider(); onSummarize() }
-            }
+            // What can be done with the words
+            val writing = revision >= 0 && surface.selectionHasHandwriting()
+            ContextGroup("Writing", Sym.TextFields, buildList {
+                if (writing) {
+                    add(GroupAction("Convert to text", Sym.TextFields) { closeSlider(); onConvert() })
+                    add(GroupAction("Tidy up", Sym.AutoFixHigh, active = slider == BarSlider.TIDY) { toggleSlider(BarSlider.TIDY) })
+                    if (onMakeTask != null) add(GroupAction("Make task", Sym.AddTask) { closeSlider(); onMakeTask() })
+                }
+                if (writing || surface.selectedTypedText().isNotEmpty()) {
+                    add(GroupAction("Summarize or explain", Sym.AutoAwesome) { closeSlider(); onSummarize() })
+                }
+            })
+            ContextGroup("Links", Sym.Link, buildList {
+                if (onLinkedNote != null) add(GroupAction("Add linked note", Sym.StickyNote2) { closeSlider(); onLinkedNote() })
+                if (onLinkPassage != null) add(GroupAction("Link to a passage", Sym.StickyNote2) { closeSlider(); onLinkPassage() })
+                if (onUnlink != null) add(GroupAction("Remove link to passage", Sym.LinkOff) { closeSlider(); onUnlink() })
+                if (onLinkToNote != null) add(GroupAction("Link to note", Sym.AddLink) { closeSlider(); onLinkToNote() })
+                if (onSend != null) add(GroupAction("Send to notes", Sym.MoveItem) { closeSlider(); onSend() })
+            })
             // One table: its outer border, and its own selection (rows, columns, cells).
             if (onTable != null) {
                 ContextSymButton(Sym.BorderOuter, "Outer border", selected = slider == BarSlider.OUTER) { toggleSlider(BarSlider.OUTER) }
                 ContextSymButton(Sym.TableChart, "Select rows, columns and cells") { closeSlider(); onTable() }
             }
-            ContextSymButton(Sym.RotateRight, "Rotate", selected = slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
-            ContextMenuButton("Flip", "Flip", width = 210.dp, icon = { tint -> SymIcon(Sym.Flip, size = 20.dp, tint = tint) }) { close ->
-                OiMenuItem("Horizontally", Sym.SwapHoriz, onClick = { close(); closeSlider(); surface.flipSelection(horizontal = true) })
-                OiMenuItem("Vertically", Sym.SwapVert, onClick = { close(); closeSlider(); surface.flipSelection(horizontal = false) })
+            ContextGroup("Turn", Sym.RotateRight, listOf(
+                GroupAction("Rotate", Sym.RotateRight, active = slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) },
+                GroupAction("Flip horizontally", Sym.SwapHoriz) { closeSlider(); surface.flipSelection(horizontal = true) },
+                GroupAction("Flip vertically", Sym.SwapVert) { closeSlider(); surface.flipSelection(horizontal = false) },
+            ))
+            ContextSymButton(Sym.ContentCopy, "Copy") {
+                closeSlider()
+                surface.copySelection()
+                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
             }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
@@ -325,7 +334,6 @@ fun SelectionActionBar(
             ContextDivider()
 
             ContextMenuButton("More", "More", width = 200.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
-                OiMenuItem("Copy", Sym.ContentCopy, onClick = { surface.copySelection(); close() })
                 OiMenuItem("Cut", Sym.ContentCut, onClick = { surface.cutSelection(); close() })
                 OiMenuItem("Screenshot", Sym.Screenshot, onClick = { close(); onScreenshot() })
             }
