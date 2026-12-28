@@ -224,10 +224,12 @@ class MainActivity : ComponentActivity() {
                 val askedSetting = io.github.parthkinkar.openink.ui.FeatureJump.setting
                 LaunchedEffect(askedSetting) {
                     val entry = io.github.parthkinkar.openink.ui.settingsSearchIndex().firstOrNull { it.id == askedSetting } ?: return@LaunchedEffect
+                    // Over a notebook its panel has most settings; the full page only for the others, or if it's open already.
+                    val full = showSettings && fullSettings || entry.category !in io.github.parthkinkar.openink.ui.InNotebookCategories
                     showSettings = false // opened anew, so it takes the row
                     androidx.compose.runtime.withFrameNanos { }
                     settingsPage = SettingsPage.MAIN; settingsAt = entry.category
-                    fullSettings = openNotebookId != null; showSettings = true
+                    fullSettings = openNotebookId != null && full; showSettings = true
                 }
                 val askedPage = io.github.parthkinkar.openink.ui.FeatureJump.libraryPage
                 LaunchedEffect(askedPage) {

@@ -56,8 +56,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal const val FastScrollHint = "A handle at the edge while you scroll, from ${FastScroll.MIN_PAGES} pages on. Drag it to fly through a long notebook or PDF."
-
 private const val HANDLE_VISIBLE_MS = 2000L
 private val HandleHeight = 60.dp
 
