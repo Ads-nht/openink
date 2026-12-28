@@ -588,12 +588,15 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         goToPage(pages.indexOf(state))
     }
 
+    fun isBookmarked(index: Int) = pages.getOrNull(index)?.page?.bookmarked == true
+
     /** Bookmarks or un-bookmarks page [index]. Saved, but not an undo step (it's a marker, not content). */
     fun setBookmarked(index: Int, bookmarked: Boolean) {
         val state = pages.getOrNull(index) ?: return
         if (state.page.bookmarked == bookmarked) return
         state.page = state.page.copy(bookmarked = bookmarked, bookmarkName = "", bookmarkedAt = if (bookmarked) System.currentTimeMillis() else 0)
         keepPage(state.page.id)
+        redraw() // its ribbon
         onStructureChanged()
     }
 
@@ -979,6 +982,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         color = 0x1F000000
         strokeWidth = 1f
     }
+    private val ribbon = PageRibbon(resources.displayMetrics.density)
     private val pageRect = RectF()
     private val pageToScreen = Matrix()
 
@@ -991,6 +995,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             if (pageRect.bottom < 0 || pageRect.top > height) continue // off screen
 
             canvas.drawRect(pageRect, pageBorder)
+            if (state.page.bookmarked) ribbon.draw(canvas, pageRect.right, pageRect.top, Paper.GAP * scale, width.toFloat())
             pageToScreen.set(docToScreen)
             pageToScreen.preTranslate(lefts[i], tops[i])
             val save = canvas.save()
