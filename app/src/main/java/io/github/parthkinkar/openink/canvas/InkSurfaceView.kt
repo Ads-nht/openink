@@ -44,6 +44,8 @@ import io.github.parthkinkar.openink.model.ShapeKind
 import io.github.parthkinkar.openink.model.Page
 import io.github.parthkinkar.openink.model.PageSource
 import io.github.parthkinkar.openink.model.TextElement
+import io.github.parthkinkar.openink.model.LinkBox
+import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.assetFiles
@@ -106,7 +108,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
-        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }, night, nightInvertsPictures) { e ->
+        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }.map(::numbered), night, nightInvertsPictures) { e ->
             if (e is StickyElement) drawSticky(canvas, e)
             else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
@@ -582,6 +584,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             inkCache.begin(scale, offsetX, offsetY)
             drawContent(canvas)
             inkCache.end()
+            drawPassages(canvas)
             drawSearch(canvas)
             drawTextSelection(canvas)
             drawSelection(canvas)
@@ -590,6 +593,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawShapePreview(canvas)
             drawSpace(canvas)
             drawPdfLinks(canvas)
+            drawPassageHover(canvas)
             drawStickyPeek(canvas)
             if (!eraserCursorX.isNaN()) {
                 canvas.drawCircle(eraserCursorX, eraserCursorY, eraserRadiusDp * density, eraserPaint)
@@ -777,6 +781,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     protected fun markModified(key: String) {
         clearTextSelection() // the words may have moved or gone
         playList = null
+        passages = null
         onRegionContentChanged(key)
         onRegionModified(key)
     }
@@ -814,6 +819,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 hoverDotLayer.hide()
                 endStickyPeek()
                 endLinkHover()
+                endPassageHover()
             }
             settleInk.run() // the ink about to be drawn needs the whole surface
             if (printedArea != null) { printedArea = null; redraw(); onSelectionChanged() }
@@ -1983,6 +1989,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 lines?.let { it.first - page.top }, lines?.spacing,
             )
         }
+        // Passages in handwriting move with it, so the notes about them still point there (print stays).
+        val passageKey = if (page == null) passageRegion(spaceX, spaceY) else spaceKey.takeIf { printedPageAt(spaceX, spaceY) == null }
+        val top = page?.top ?: 0f
+        fun follow(e: Element): Element {
+            val link = (e as? StickyElement)?.link?.takeIf { it.region == passageKey } ?: return e
+            val b = link.bounds
+            if ((b.top + b.bottom) / 2 + top <= spaceY || page != null && b.bottom + top + dy > page.bottom) return e
+            return e.copy(link = link.copy(boxes = link.boxes.map { it.copy(top = it.top + dy, bottom = it.bottom + dy) }))
+        }
         val changes = ChangeSet()
         val newStrokes = ArrayList<Stroke>()
         val newElements = ArrayList<Element>()
@@ -2000,7 +2015,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (leaving[i]) newStrokes += moved else { placed += to to moved; changes.add(to.key, moved) }
             }
             item.element?.let { e ->
-                val moved = ElementGeometry.transformed(e, from.originX, from.originY, move, to.originX, to.originY)
+                val moved = ElementGeometry.transformed(follow(e), from.originX, from.originY, move, to.originX, to.originY)
                 out.second += e.id
                 changes.removeElement(from.key, e)
                 if (leaving[i]) newElements += moved else { placed += to to moved; changes.addElement(to.key, moved) }
@@ -2009,6 +2024,19 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for ((key, out) in gone) region(key, create = false)?.let { r ->
             r.strokes.removeAll { it in out.first }
             r.elements.removeAll { it.id in out.second }
+        }
+        // Notes that stay where they are, about something that moved.
+        for ((_, note) in passageKey?.let { passagesNow()[it] }.orEmpty()) {
+            val new = follow(note)
+            if (new === note) continue
+            for (key in allRegionKeys()) {
+                val list = region(key, create = false)?.elements ?: continue
+                val i = list.indexOf(note)
+                if (i < 0) continue
+                list[i] = new
+                changes.removeElement(key, note)
+                changes.addElement(key, new)
+            }
         }
         for ((to, what) in placed) if (what is Stroke) to.strokes += what else to.elements += what as Element
         val structure = if (newStrokes.isEmpty() && newElements.isEmpty()) null else splitToNewPage(spaceKey, newStrokes, newElements)
@@ -3385,6 +3413,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val background = if (includeBackground) backgroundPainter(area) else null
         val dark = includeBackground && paperDarkAt(area.centerX(), area.centerY())
         val pictures = assets?.blocking
+        val shown = elements.map { (e, x, y) -> Triple(numbered(e), x, y) }
         return { renderer ->
             // Sharp but bounded: up to 4 px per point, longest side at most 2400 px.
             val pxPerPt = minOf(maxPxPerPt, 2400f / maxOf(area.width(), area.height())).coerceAtLeast(0.25f)
@@ -3400,7 +3429,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             canvas.setMatrix(docToBitmap)
             background?.invoke(canvas, pxPerPt)
-            for ((e, ox, oy) in elements) {
+            for ((e, ox, oy) in shown) {
                 canvas.setMatrix(Matrix(docToBitmap).apply { preTranslate(ox, oy) })
                 ElementPainter.draw(canvas, e, pictures)
             }
@@ -3567,7 +3596,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 canvas.concat(m)
                 val night = showsNight(region.originX + 1f, region.originY + 1f)
                 if (pass == 0) item.element?.let { e ->
-                    NightMode.drawElements(canvas, listOf(e), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
+                    NightMode.drawElements(canvas, listOf(numbered(e)), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
                 }
                 if (pass > 0) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
                 canvas.restoreToCount(save)
@@ -4000,7 +4029,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val (key, note) = peek?.takeIf { peekShown } ?: return
         val region = region(key, create = false) ?: return
         if (note !in region.elements) return
-        val open = note.opened()
+        val open = numbered(note.opened())
         val shown = if (showsNight(region.originX + note.cx, region.originY + note.cy)) NightMode.nightElement(open) ?: open else open
         val r = ElementGeometry.bounds(open, region.originX, region.originY, RectF())
         docToScreen.mapRect(r)
@@ -4013,6 +4042,247 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         canvas.translate(region.originX, region.originY)
         ElementPainter.draw(canvas, shown, null)
         canvas.restore()
+    }
+
+    // ---- Notes linked to a passage --------------------------------------------------------------
+    // The passage has a thin line under it in the note's colour. A tap on the reference in the note
+    // goes to the passage, a tap on the passage to its note: any tool but the lasso, view-only too.
+    // The rules and the drawing are in [PassageLinks].
+
+    /** The reference in an open note was tapped. */
+    var onReferenceTap: (regionKey: String, note: StickyElement) -> Unit = { _, _ -> }
+    /** A linked passage was tapped: [note] is the note about it. */
+    var onPassageTap: (regionKey: String, note: StickyElement) -> Unit = { _, _ -> }
+
+    /** Every region's objects, with its key. */
+    protected abstract fun allElements(): Sequence<Pair<String, List<Element>>>
+
+    /** The page passages at a document point belong to (or the canvas); null off the page. */
+    protected abstract fun passageRegion(docX: Float, docY: Float): String?
+
+    /** Linked notes by the page their passage is on; null = look through the notebook again. */
+    protected var passages: Map<String, List<Pair<String, StickyElement>>>? = null
+    private fun passagesNow() = passages ?: PassageLinks.byRegion(allElements()).also { passages = it }
+
+    /** The note being typed in, so its passage is marked before the note is saved. */
+    var typedNote: StickyElement? = null
+        set(value) { if (field?.link != value?.link || field?.fillArgb != value?.fillArgb) redraw(); field = value }
+
+    private fun numbered(e: Element): Element = PassageLinks.numbered(e, ::regionNumber)
+
+    /** The reference of a note being typed in, with its page number. */
+    fun numberedNote(e: StickyElement) = numbered(e) as StickyElement
+
+    private fun LinkBox.placed(ox: Float, oy: Float) = RectF(left + ox, top + oy, right + ox, bottom + oy)
+
+    private fun drawPassages(canvas: Canvas) {
+        if (notesHidden) return
+        val m = Matrix()
+        val r = RectF()
+        val all = typedNote?.link?.let { l -> passagesNow() + (l.region to passagesNow()[l.region].orEmpty() + (l.region to typedNote!!)) } ?: passagesNow()
+        if (all.isEmpty()) return
+        val save = canvas.save()
+        for (region in regionsIn(toDocX(0f), toDocY(0f), toDocX(width.toFloat()), toDocY(height.toFloat()))) {
+            if (region.elements.none { it is StickyElement }) continue
+            m.setTranslate(region.originX, region.originY)
+            m.postConcat(docToScreen)
+            PassageLinks.clipOutNotes(canvas, m, region.elements.filter { !isHidden(it) && it.id != editingElementId })
+        }
+        for ((key, notes) in all) {
+            val (ox, oy) = searchOrigin(key) ?: continue
+            m.setTranslate(ox, oy)
+            m.postConcat(docToScreen)
+            for ((_, note) in notes) {
+                val link = note.link ?: continue
+                val b = link.bounds
+                r.set(b.left, b.top, b.right, b.bottom)
+                m.mapRect(r)
+                if (r.bottom < -20 || r.top > height + 20 || r.right < 0 || r.left > width) continue
+                PassageLinks.drawPassage(canvas, m, link, note.fillArgb, looksDark(b.left + ox, b.top + oy), 1.3f * density)
+            }
+        }
+        canvas.restoreToCount(save)
+    }
+
+    /** The open note whose reference is at a screen point; nothing through another note on top. */
+    private fun referenceAt(sx: Float, sy: Float, slopDp: Float): Pair<String, StickyElement>? {
+        if (notesHidden) return null
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val slop = slopDp * density / scale
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) for (e in region.elements.asReversed()) {
+            if (e !is StickyElement || e.folded || isHidden(e) || e.id == editingElementId) continue
+            if (PassageLinks.hitsReference(e, x - region.originX, y - region.originY, slop)) return region.key to e
+            if (ElementGeometry.bounds(e, region.originX, region.originY, RectF()).contains(x, y)) return null
+        }
+        return null
+    }
+
+    /**
+     * The note about the passage at a screen point. While [writing] on one's own handwriting only the
+     * line under it counts, so dots on letters stay ink.
+     */
+    private fun passageAt(sx: Float, sy: Float, slackDp: Float, writing: Boolean): Pair<String, StickyElement>? {
+        if (notesHidden) return null
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        val key = passageRegion(x, y) ?: return null
+        val notes = passagesNow()[key] ?: return null
+        val (ox, oy) = searchOrigin(key) ?: return null
+        val slack = slackDp * density / scale
+        val lineOnly = writing && printedPageAt(x, y) == null
+        fun hit(b: LinkBox, area: Boolean): Boolean {
+            val r = b.placed(ox, oy).apply { inset(-slack, -slack) }
+            if (!r.contains(x, y)) return false
+            if (!lineOnly) return true
+            r.inset(2 * slack, 2 * slack)
+            return if (area) !r.contains(x, y) else y > r.bottom
+        }
+        val found = notes.filter { (_, n) -> n.link!!.let { l -> l.boxes.any { hit(it, l.text.isEmpty()) } } }
+            .minByOrNull { (_, n) -> n.link!!.bounds.let { (it.right - it.left) * (it.bottom - it.top) } } ?: return null
+        // Not through something lying on top of it.
+        val covered = elementAt<Element>(x, y)?.second
+        return found.takeUnless { covered is StickyElement || covered is TableElement || covered is io.github.parthkinkar.openink.model.ImageElement && printedPageAt(x, y) != null }
+    }
+
+    /** The selected text as a passage a note can be linked to. */
+    fun textPassage(): PassageLink? {
+        val s = textSelection ?: return null
+        val boxes = s.block.lineBoxes(s.from, s.to).map { LinkBox(it.left, it.top, it.right, it.bottom) }
+        return if (boxes.isEmpty()) null else PassageLink(s.block.regionKey, boxes, s.block.text(s.from, s.to).trim())
+    }
+
+    /** What the lasso has (or the circled part of a printed page) as an area a note can be linked to. */
+    fun lassoPassage(): PassageLink? {
+        val area = printedArea?.let(::RectF) ?: if (selection.isEmpty()) return null else RectF(selectionBounds).apply { inset(-3f, -3f) }
+        val key = passageRegion(area.centerX(), area.centerY()) ?: return null
+        val (ox, oy) = searchOrigin(key) ?: return null
+        return PassageLink(key, listOf(LinkBox(area.left - ox, area.top - oy, area.right - ox, area.bottom - oy)))
+    }
+
+    /** The one sticky note that's selected, with its region; null if anything else is. */
+    fun selectedSticky(): Pair<String, StickyElement>? = selection.singleOrNull()?.let { s -> (s.element as? StickyElement)?.let { s.key to it } }
+
+    /** The top-left corner (document coordinates) for a new note about [link]. */
+    fun placeForNote(link: PassageLink, w: Float, h: Float): Pair<Float, Float> {
+        val (ox, oy) = searchOrigin(link.region) ?: (0f to 0f)
+        val b = link.bounds.let { LinkBox(it.left + ox, it.top + oy, it.right + ox, it.bottom + oy) }
+        val page = regionWidth(link.region)?.let { LinkBox(ox, oy, ox + it, oy + (regionHeight(link.region) ?: 0f)) }
+        val m = 10 * density
+        val view = LinkBox(toDocX(chrome.left + m), toDocY(chrome.top + m), toDocX(width - chrome.right - m), toDocY(height - chrome.bottom - m))
+        val taken = ArrayList<LinkBox>()
+        for (region in regionsIn(view.left, view.top, view.right, view.bottom)) for (e in region.elements) if (e is StickyElement) {
+            ElementGeometry.bounds(e, region.originX, region.originY, RectF()).let { taken += LinkBox(it.left, it.top, it.right, it.bottom) }
+        }
+        return PassageLinks.place(b, page, view, w, h, taken)
+    }
+
+    /** Scrolls up so linked note [e] can be typed in above the keyboard, without losing sight of its passage. */
+    fun makeRoomFor(e: StickyElement, need: Float, visibleBottom: Float) {
+        val link = e.link ?: return
+        val passageTop = searchOrigin(link.region)?.let { (_, oy) -> screenY(link.bounds.top + oy) } ?: Float.NEGATIVE_INFINITY
+        scrollByScreen(PassageLinks.keyboardScroll(need, screenY(e.cy - e.height / 2), passageTop, chrome.top + 8 * density, visibleBottom, 130 * density))
+    }
+
+    /** Links note [id] to a passage, or takes its link away (null). The note grows if it must. One undo step. */
+    fun linkNote(id: String, link: PassageLink?) {
+        for ((key, list) in allElements()) {
+            val note = list.firstOrNull { it.id == id } as? StickyElement ?: continue
+            replaceObject(key, note, StickyMeasure.fitted(note.copy(link = link)))
+            return
+        }
+    }
+
+    /** Whether the page a passage is on is still in this notebook. */
+    fun hasPassage(link: PassageLink) = searchOrigin(link.region) != null
+
+    /** Whether [box] of region [key] can be seen, clear of the bars. */
+    fun isInView(key: String, box: LinkBox): Boolean {
+        val (ox, oy) = searchOrigin(key) ?: return false
+        val r = box.placed(ox, oy).also { docToScreen.mapRect(it) }
+        return r.left >= chrome.left && r.right <= width - chrome.right && r.top >= chrome.top && r.bottom <= height - chrome.bottom
+    }
+
+    /** Brings a passage into view, if it isn't, and lights it up. */
+    fun showPassage(link: PassageLink) {
+        val b = link.bounds
+        showMark(link.region, RectF(b.left, b.top, b.right, b.bottom), 0f, 0f, link.boxes.map { it.placed(0f, 0f) }, besideEdge = false)
+    }
+
+    /** Where note [note] of region [key] is, in the coordinates [isInView] and [showNote] take. */
+    private fun noteBox(key: String, note: StickyElement): Pair<String, LinkBox>? {
+        val (ox, oy) = regionOrigin(key) ?: return null
+        val r = ElementGeometry.bounds(note, ox, oy, RectF())
+        val home = passageRegion(r.centerX(), r.centerY()) ?: return null
+        val (hx, hy) = searchOrigin(home) ?: return null
+        return home to LinkBox(r.left - hx, r.top - hy, r.right - hx, r.bottom - hy)
+    }
+
+    /** Whether at least half of a note can be seen: then the page stays where it is. */
+    fun isNoteInView(key: String, note: StickyElement): Boolean {
+        val (ox, oy) = regionOrigin(key) ?: return false
+        val r = ElementGeometry.bounds(note, ox, oy, RectF()).also { docToScreen.mapRect(it) }
+        val whole = r.width() * r.height()
+        return r.intersect(chrome.left, chrome.top, width - chrome.right, height - chrome.bottom) && r.width() * r.height() >= whole / 2
+    }
+
+    /** Lights a note up, after bringing it into view if it isn't. */
+    fun showNote(key: String, note: StickyElement) {
+        if (isNoteInView(key, note)) {
+            val (ox, oy) = regionOrigin(key) ?: return
+            return flashPlace(ElementGeometry.bounds(note, ox, oy, RectF()))
+        }
+        val (home, b) = noteBox(key, note) ?: return
+        showMark(home, RectF(b.left, b.top, b.right, b.bottom), 0f, 0f, besideEdge = false)
+    }
+
+    /** The linked note the pen hovers over (or over its passage), and whether its line is shown yet. */
+    private var passageHover: Pair<String, StickyElement>? = null
+    private var passageHoverShown = false
+    private val showPassageHover = Runnable { passageHoverShown = true; redraw() }
+
+    private fun watchPassageHover(event: MotionEvent) {
+        val at = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT || notesHidden || mode != Mode.IDLE || passagesNow().isEmpty()) null else {
+            val on = elementAt<StickyElement>(toDocX(event.x), toDocY(event.y))
+            if (on != null) on.takeIf { it.second.link != null && it.second.id != editingElementId && !isHidden(it.second) }
+            else passageAt(event.x, event.y, LINK_PEN_DP, writing = false)
+        }
+        if (at == passageHover) return
+        endPassageHover()
+        passageHover = at
+        if (at != null) postDelayed(showPassageHover, PEEK_DELAY_MS)
+    }
+
+    private fun endPassageHover() {
+        removeCallbacks(showPassageHover)
+        passageHover = null
+        if (passageHoverShown) { passageHoverShown = false; redraw() }
+    }
+
+    private val passagePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** A line from the hovered note to its passage, which is lit up a little. */
+    private fun drawPassageHover(canvas: Canvas) {
+        val (key, note) = passageHover?.takeIf { passageHoverShown } ?: return
+        val link = note.link ?: return
+        val region = region(key, create = false) ?: return
+        if (note !in region.elements) return
+        val (ox, oy) = searchOrigin(link.region) ?: return
+        val dark = looksDark(region.originX + note.cx, region.originY + note.cy)
+        passagePaint.color = PassageLinks.lineColor(note.fillArgb, dark)
+        passagePaint.style = Paint.Style.FILL
+        passagePaint.alpha = 60
+        val lines = link.boxes.map { b -> b.placed(ox, oy).also { docToScreen.mapRect(it) } }
+        for (r in lines) canvas.drawRoundRect(r, 3 * density, 3 * density, passagePaint)
+        val from = ElementGeometry.bounds(note, region.originX, region.originY, RectF()).also { docToScreen.mapRect(it) }
+        val a = LinkBox(from.left, from.top, from.right, from.bottom)
+        val ends = lines.map { PassageLinks.shortest(a, LinkBox(it.left, it.top, it.right, it.bottom)) }.minBy { hypot(it[2] - it[0], it[3] - it[1]) }
+        if (hypot(ends[2] - ends[0], ends[3] - ends[1]) < 2 * density) return
+        passagePaint.alpha = 255
+        passagePaint.strokeWidth = 2 * density
+        passagePaint.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(ends[0], ends[1], ends[2], ends[3], passagePaint)
+        canvas.drawCircle(ends[2], ends[3], 4 * density, passagePaint)
     }
 
     // ---- Links of imported PDFs ---------------------------------------------------------------
@@ -4048,7 +4318,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun toolOpensLinks() = viewOnly || (penOpensLinks &&
         (tool == Tool.PEN || tool == Tool.HIGHLIGHTER || tool == Tool.SHAPE || tool == Tool.LASER))
 
-    private var linkDown: PlacedPdfLink? = null
+    /** What a quick, still tap here opens: a link, or the note about this passage. */
+    private var linkDown: (() -> Unit)? = null
     private var linkDownX = 0f
     private var linkDownY = 0f
 
@@ -4062,7 +4333,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val scrolls = viewOnly || (!stylus && stylusOnly) // taps come through watchLongPress
                 val erases = event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
                 linkDown = if (scrolls || erases || selection.isNotEmpty() || !toolOpensLinks()) null
-                else pdfLinkAt(event.x, event.y, if (stylus) LINK_PEN_DP else LINK_FINGER_DP)
+                else (if (stylus) LINK_PEN_DP else LINK_FINGER_DP).let { slack ->
+                    pdfLinkAt(event.x, event.y, slack)?.let { hit -> { onPdfLinkTap(hit.link) } }
+                        ?: passageAt(event.x, event.y, slack, writing = !viewOnly)?.let { (key, note) -> { onPassageTap(key, note) } }
+                }
             }
             MotionEvent.ACTION_MOVE -> if (linkDown != null) {
                 val still = if (stylus) LINK_STILL_PEN_DP * density else ViewConfiguration.get(context).scaledTouchSlop.toFloat()
@@ -4077,7 +4351,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 removeCallbacks(longPress)
                 abortCurrent(event)
                 redraw()
-                onPdfLinkTap(hit.link)
+                hit()
                 return true
             }
         }
@@ -4103,12 +4377,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (linkHoverShown) { linkHoverShown = false; redraw() }
     }
 
-    private var placeFlash: RectF? = null
+    private var placeFlash: List<RectF>? = null
     private var placeFlashAlpha = 0f
     private var placeFlashAnim: ValueAnimator? = null
 
     /** Lights up an area (document coordinates) for a moment, to show where a link led. */
-    fun flashPlace(area: RectF) {
+    fun flashPlace(area: RectF) = flashPlaces(listOf(area))
+
+    private fun flashPlaces(area: List<RectF>) {
         placeFlashAnim?.cancel()
         placeFlash = area
         placeFlashAlpha = 1f
@@ -4131,7 +4407,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun drawPdfLinks(canvas: Canvas) {
         val round = 4 * density
-        placeFlash?.takeIf { placeFlashAlpha > 0f }?.let { area ->
+        placeFlash?.takeIf { placeFlashAlpha > 0f }?.forEach { area ->
             docToScreen.mapRect(linkBox, area)
             linkPaint.style = Paint.Style.FILL
             linkPaint.color = LINK_COLOR
@@ -4267,7 +4543,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val erases = !viewOnly && (tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
                     (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0))
                 val sticky = if (erases) null else stickyFoldAt(event.x, event.y, if (stylus) 3f else 8f)
-                if (!viewOnly && tool == Tool.TEXT && sticky == null) return false
+                val reference = if (erases || sticky != null) null else referenceAt(event.x, event.y, 2f)
+                if (!viewOnly && tool == Tool.TEXT && sticky == null && reference == null) return false
                 val mark = taskMarkAt(event.x, event.y)
                 val link = if (mark == null && !erases) linkMarkAt(event.x, event.y) else null
                 val (tapX, tapY) = event.x to event.y
@@ -4275,6 +4552,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     mark != null -> ({ onTaskMarkTap(mark.first, mark.second) })
                     link != null -> ({ onLinkMarkTap(link.first, link.second, tapX, tapY) })
                     sticky != null -> ({ toggleSticky(sticky.first, sticky.second) })
+                    reference != null -> ({ onReferenceTap(reference.first, reference.second) })
                     !viewOnly -> checklistAt(event.x, event.y)?.let { (key, box, start) -> { flipChecklist(key, box, start) } }
                     else -> null
                 } ?: return false
@@ -4384,6 +4662,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 // A still finger tap on a folded note, or on an open note's fold button.
                 if (mode == Mode.PAN && quick && hypot(event.x - fingerDownX, event.y - fingerDownY) <= ViewConfiguration.get(context).scaledTouchSlop) {
                     stickyFoldAt(event.x, event.y, 8f)?.let { (key, note) -> toggleSticky(key, note); return }
+                    if (viewOnly || tool != Tool.LASSO) referenceAt(event.x, event.y, 6f)?.let { (key, note) -> onReferenceTap(key, note); return }
                 }
                 // A finger tap with the table tool (fingers scroll): pick a table, or type in a cell of the picked one.
                 if (mode == Mode.PAN && quick && tool == Tool.TABLE && !viewOnly &&
@@ -4396,7 +4675,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     linkMarkAt(event.x, event.y)?.let { (key, mark) -> onLinkMarkTap(key, mark, event.x, event.y); return }
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
-                    pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link) }
+                    pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link); return }
+                    passageAt(event.x, event.y, LINK_FINGER_DP, writing = false)?.let { (key, note) -> onPassageTap(key, note) }
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
@@ -4436,6 +4716,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             removeCallbacks(longPress)
             watchStickyPeek(event)
             watchLinkHover(event)
+            watchPassageHover(event)
             watchHoverDot(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
@@ -4550,7 +4831,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * Brings [box] of region [key] into the part of the view that [coveredLeft] and [coveredRight]
      * (pixels under a side panel) leave free, and lights it up. False when it's gone.
      */
-    fun showMark(key: String, box: RectF, coveredLeft: Float, coveredRight: Float): Boolean {
+    fun showMark(key: String, box: RectF, coveredLeft: Float, coveredRight: Float, lines: List<RectF> = listOf(box), besideEdge: Boolean = true): Boolean {
         val (ox, oy) = searchOrigin(key) ?: return false
         clearSelection()
         clearTextSelection()
@@ -4573,13 +4854,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val wantedX = offsetX + dx
         offsetX = wantedX
         clampViewport()
-        if (abs(wantedX - offsetX) > 1f) {
+        if (besideEdge && abs(wantedX - offsetX) > 1f) {
             sideShift = wantedX - offsetX
             offsetX = wantedX
             clampViewport()
         }
         notifyUserScroll()
-        flashPlace(place.apply { inset(-3f, -3f) })
+        flashPlaces(lines.map { RectF(it).apply { offset(ox, oy); inset(-3f, -3f) } })
         redraw()
         return true
     }

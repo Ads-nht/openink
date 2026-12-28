@@ -37,6 +37,8 @@ data class MarkEntry(
     val rgb: Int?,
     val text: String?,
     val at: Long,
+    /** The passage a linked note is about; empty without one. */
+    val quote: String = "",
 )
 
 /** Which highlighter strokes belong to one passage, and which words they cover. */
@@ -131,7 +133,7 @@ object MarkList {
         val words = query.lowercase().split(' ').filter { it.isNotBlank() }
         val found = entries.filter { e ->
             (kinds.isEmpty() || e.kind in kinds) && (colors.isEmpty() || e.rgb in colors) &&
-                e.text.orEmpty().lowercase().let { t -> words.all { it in t } }
+                (e.text.orEmpty() + "\n" + e.quote).lowercase().let { t -> words.all { it in t } }
         }
         val place = compareBy<MarkEntry>({ it.page ?: 0 }, { it.kind != MarkKind.BOOKMARK }, { it.box?.top ?: 0f }, { it.box?.left ?: 0f })
         return found.sortedWith(if (newest) compareByDescending<MarkEntry> { it.at }.then(place) else place)
@@ -146,7 +148,7 @@ object MarkList {
         append(title.trim().ifEmpty { "Notes" }).append("\n")
         fun line(e: MarkEntry) = when (e.kind) {
             MarkKind.HIGHLIGHT -> if (e.text.isNullOrBlank()) "Highlight (no text)" else "\"${flat(e.text)}\""
-            MarkKind.NOTE -> if (e.text.isNullOrBlank()) "Note (no text)" else "Note: ${flat(e.text)}"
+            MarkKind.NOTE -> "Note" + (if (e.quote.isBlank()) "" else " on \"${flat(e.quote)}\"") + if (e.text.isNullOrBlank()) " (no text)" else ": ${flat(e.text)}"
             MarkKind.BOOKMARK -> if (e.text.isNullOrBlank()) "Bookmark" else "Bookmark: ${flat(e.text)}"
         }
         if (newest || entries.all { it.page == null }) {

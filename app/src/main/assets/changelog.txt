@@ -1,3 +1,9 @@
+# 2.23.0
+- Sticky notes linked to a passage: select text, or circle part of a page with the lasso, and tap Add linked note. The note shows the page and the first words; tap those to jump to the passage, or tap the passage to go to its note. Works in exported PDFs too. Thanks to ankitchanki on GitHub for the idea!
+- Already have a note? Select it with the lasso and tap Link to a passage
+- Find a feature: search what Openink can do in your own words, like "black paper" or "delete page", and it takes you there. In the library's search, in a notebook's menu (the three dots) and in Settings
+- Miss something, or something doesn't work? Settings -> About -> Suggest a feature or Report a bug. There's a short form that needs no account, or GitHub
+
 # 2.22.0
 - Tabs: every notebook you open gets a tab at the top of the screen. Switch with a tap; the notebook you just left is back at once, and Undo still works in it. Up to 10 tabs, and they're still there after a restart
 - Two notes side by side share one tab with both names

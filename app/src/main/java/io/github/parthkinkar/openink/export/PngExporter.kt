@@ -120,6 +120,7 @@ object PngExporter {
                     canvas, Matrix().apply { setScale(scale, scale) },
                     store.readPageElements(id, pageId), store.readStrokes(id, pageId), renderer, assets,
                     dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb)),
+                    linked = PdfExporter.Passages.of(store, id, info.pages), region = pageId,
                 )
             }
         }

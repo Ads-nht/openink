@@ -45,6 +45,7 @@ import io.github.parthkinkar.openink.canvas.Tables
 import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.TriangleAngles
+import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
@@ -88,6 +89,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.help.Feature
+import io.github.parthkinkar.openink.help.Place
+import io.github.parthkinkar.openink.help.Spot
 import io.github.parthkinkar.openink.StylusButtons
 import io.github.parthkinkar.openink.canvas.AssetCache
 import io.github.parthkinkar.openink.canvas.Brushes
@@ -450,6 +454,7 @@ fun EditorScreen(
     var tasksPanel by remember(notebookId) { mutableStateOf(false) }
     var relatedPanel by remember(notebookId) { mutableStateOf(false) }
     var marksPanel by remember(notebookId) { mutableStateOf(false) }
+    var featurePanel by remember(notebookId) { mutableStateOf(false) }
     /** Bumped with every change of the notebook's content or pages, for the list of highlights. */
     var marksTick by remember { mutableIntStateOf(0) }
     /** The focus timer card under its chip / button. */
@@ -625,12 +630,8 @@ fun EditorScreen(
         stickyEditing = null
         surface.editingElementId = null
         keyboard?.hide()
-        val typed = ed.element.copy(text = stickyValue.text.trimEnd())
-        // Keep the top edge where it is; the note grows (or shrinks back) with its text.
-        val h = StickyMeasure.height(typed)
-        val shift = (h - typed.height) / 2
-        val a = Math.toRadians(typed.rotation.toDouble())
-        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        // Its top edge stays where it is; the note grows (or shrinks back) with its text.
+        val doc = StickyMeasure.fitted(ed.element.copy(text = stickyValue.text.trimEnd()))
         val key = ed.regionKey
         if (ed.original != null && key != null) {
             val (ox, oy) = surface.regionOrigin(key) ?: return
@@ -659,6 +660,42 @@ fun EditorScreen(
         sticky = sticky.from(e)
         stickyEditing = StickyEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
         surface.editingElementId = e.id
+    }
+
+    // A linked note borrows the sticky note tool to be typed in; the tool before it comes back after.
+    var stickyReturn by remember { mutableStateOf<Tool?>(null) }
+    LaunchedEffect(stickyEditing == null, tool) {
+        if (tool != Tool.STICKY) stickyReturn = null
+        else if (stickyEditing == null) stickyReturn?.let { tool = it }
+    }
+    /** An existing note that gets linked to the next passage selected (its id). */
+    var linkingNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewOnly) { if (viewOnly) linkingNote = null }
+
+    /** Puts a new note beside a passage, linked to it, and starts typing in it. */
+    fun startLinkedNote(link: PassageLink, before: Tool) {
+        commitSticky()
+        val side = StickyMeasure.DEFAULT_SIZE
+        val (left, top) = surface.placeForNote(link, side, side)
+        surface.clearTextSelection()
+        surface.clearSelection()
+        surface.clearPrintedArea()
+        val blank = sticky.applyTo(StickyElement(newId(), left + side / 2, top + side / 2, side, side, 0f, "", 0f, 0, 0, baseHeight = side, createdAt = System.currentTimeMillis(), link = link))
+        stickyValue = TextFieldValue("")
+        stickyEditing = StickyEditing(blank, null, null)
+        stickyReturn = before.takeIf { it != Tool.STICKY }
+        tool = Tool.STICKY
+    }
+
+    /** Links the note waiting for it to a passage. */
+    fun linkWaiting(link: PassageLink) {
+        val id = linkingNote ?: return
+        linkingNote = null
+        surface.clearTextSelection()
+        surface.clearSelection()
+        surface.clearPrintedArea()
+        surface.linkNote(id, link)
+        surface.showPassage(link)
     }
 
     SideEffect {
@@ -905,6 +942,31 @@ fun EditorScreen(
         canvas.showPlaceOnPage(page, y)
     }
 
+    /** Between a linked note and its passage: goes there when it's out of view, with a way back. */
+    fun leaveWayBack() {
+        val here = (surface as? PagedCanvasView)?.currentPageIndex()
+        NoteJump.push(NoteJump.Back(notebookId, if (here != null) "Back to p. ${here + 1}" else "Back to where you were", here, surface.currentView(zoomLocked), notebookId))
+    }
+    SideEffect {
+        surface.typedNote = stickyEditing?.element
+        surface.onReferenceTap = { _, note ->
+            commitTyping()
+            val link = note.link
+            if (link == null || !surface.hasPassage(link)) Toast.makeText(context, "The page of this passage isn't in this notebook", Toast.LENGTH_SHORT).show()
+            else {
+                if (!surface.isInView(link.region, link.bounds)) leaveWayBack()
+                surface.showPassage(link)
+            }
+        }
+        surface.onPassageTap = { key, note ->
+            commitTyping()
+            val open = note.opened()
+            if (note.folded) surface.toggleSticky(key, note)
+            if (!surface.isNoteInView(key, open)) { leaveWayBack(); surface.showNote(key, open) }
+            else if (!note.folded) surface.showNote(key, open)
+        }
+    }
+
     /** The page of this notebook a link inside its PDF leads to, or -1. */
     fun pageOfLink(link: io.github.parthkinkar.openink.canvas.PdfLink) = (surface as? PagedCanvasView)?.pageOfPdf(link.asset, link.page) ?: -1
 
@@ -1137,8 +1199,8 @@ fun EditorScreen(
     val hasPdf = viewportTick.let { (surface as? PagedCanvasView)?.hasPdf() == true }
     // To what's beside this notebook; with nothing there yet, PDFs open their side notes for it.
     val canSend = if (pane.second) !split.sideNotes else split.split.open || hasPdf
-    LaunchedEffect(surface, canSend, tool, viewOnly) {
-        surface.offersPrinted = canSend && tool == Tool.LASSO && !viewOnly
+    LaunchedEffect(surface, canSend, hasPdf, tool, viewOnly) {
+        surface.offersPrinted = (canSend || hasPdf) && tool == Tool.LASSO && !viewOnly
         if (!surface.offersPrinted) surface.clearPrintedArea()
     }
     fun sourceAt(regionKey: String?) =
@@ -1434,6 +1496,7 @@ fun EditorScreen(
             notesHidden = if (hasPdf) notesHidden else split.pdfSide?.notesHidden?.invoke() == true,
             onNotesHidden = if (hasPdf) ::hideNotes else split.pdfSide?.hideNotes,
             onFocus = { commitTyping(); focusCard = !focusCard },
+            onFeatures = { commitTyping(); featurePanel = true },
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
         RecordingsCard(recordings, notebookId, viewOnly)
@@ -1465,6 +1528,55 @@ fun EditorScreen(
         )
     }
 
+    /** Shows a found feature: picks the tool, opens the panel, or lights up the button. */
+    fun showFeature(feature: Feature) {
+        commitTyping()
+        fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        when (val place = feature.place) {
+            is Place.InToolbar -> when {
+                viewOnly -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
+                place.tool in settings.hiddenTools -> { say("${place.tool.label} is hidden from the toolbar. Switch it on here"); FeatureJump.setting = "notebooks_tools" }
+                else -> {
+                    place.tool.canvasTool()?.let { tool = it; optionsOpen = true; rulerBar = false }
+                    Spotlight.light(place.tool)
+                }
+            }
+            is Place.InNotebook -> {
+                val spot = place.spot
+                val edits = spot in listOf(Spot.TEMPLATE, Spot.SAVE_TEMPLATE, Spot.EXPORT, Spot.FOLD, Spot.CLEAR, Spot.STYLUS_ONLY)
+                val stickies = if (spot == Spot.FOLD) surface.stickyCounts() else 0 to 0
+                when {
+                    viewOnly && edits -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
+                    (spot == Spot.PAGES || spot == Spot.SAVE_TEMPLATE) && surface !is PagedCanvasView -> say("Only in notebooks with pages")
+                    spot == Spot.HIDE_NOTES && !hasPdf && split.pdfSide?.hideNotes == null -> say("Only in notebooks with a PDF")
+                    spot == Spot.FOLD && stickies.first + stickies.second == 0 -> say("There are no sticky notes here yet")
+                    spot == Spot.PAGES -> showPageManager = true
+                    spot == Spot.TEMPLATE -> showTemplateEditor = true
+                    spot == Spot.EXPORT -> showExport = true
+                    spot == Spot.MARKS -> { marksPanel = true; tasksPanel = false; relatedPanel = false; aiPanel = null }
+                    spot == Spot.TASKS -> { tasksPanel = true; marksPanel = false; relatedPanel = false; aiPanel = null }
+                    spot == Spot.RELATED -> { relatedPanel = true; marksPanel = false; tasksPanel = false; aiPanel = null }
+                    spot == Spot.SUMMARIZE -> { aiPanel = AiPanelSource.Notebook; marksPanel = false; tasksPanel = false; relatedPanel = false }
+                    spot == Spot.SEARCH -> { searchStart = "" to null; searchRun++; searching = true }
+                    spot == Spot.FOCUS -> focusCard = true
+                    // Switches are only shown: whether to turn them on is up to the person.
+                    else -> Spotlight.light(spot)
+                }
+            }
+            else -> FeatureJump.show(feature, null)
+        }
+    }
+    // Asked for in the library or Settings.
+    val askedFeature = FeatureJump.inNotebook
+    LaunchedEffect(askedFeature, loaded, active) {
+        if (askedFeature != null && loaded && active) {
+            delay(350)
+            FeatureJump.inNotebook = null
+            showFeature(askedFeature)
+        }
+    }
+    if (active) LaunchedEffect(Spotlight.names) { if (Spotlight.names.isNotEmpty()) { delay(4000); Spotlight.off() } }
+
     // The notebook in use is on top, so its bars can reach over the other one.
     Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)) {
       // Everything placed by the page: in this pane's part of the screen (the canvas is under it).
@@ -1481,8 +1593,10 @@ fun EditorScreen(
         // Actions for the selection, floating next to it.
         val selectionRect = (selectionTick + viewportTick).let { surface.selectionScreenRect() }
         if (!viewOnly && tool == Tool.LASSO && selectionRect != null) {
+            val lone = surface.selectedSticky()
             SelectionBarPlacement(selectionRect, chrome) {
-                SelectionActionBar(
+                if (linkingNote != null) LinkHereBar { if (lone?.second?.id != linkingNote) surface.lassoPassage()?.let(::linkWaiting) }
+                else SelectionActionBar(
                     surface = surface,
                     revision = selectionTick,
                     colors = palette,
@@ -1493,6 +1607,9 @@ fun EditorScreen(
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
                     onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
                     onSend = if (canSend) ::sendSelection else null,
+                    onLinkedNote = if (lone != null) null else ({ surface.lassoPassage()?.let { startLinkedNote(it, lassoReturn ?: Tool.LASSO) } }),
+                    onLinkPassage = lone?.takeIf { it.second.link == null }?.let { (_, note) -> { surface.clearSelection(); linkingNote = note.id } },
+                    onUnlink = lone?.takeIf { it.second.link != null }?.let { (_, note) -> { surface.linkNote(note.id, null) } },
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1506,7 +1623,10 @@ fun EditorScreen(
             }
         }
         val printed = (selectionTick + viewportTick).let { if (surface.offersPrinted) surface.printedAreaScreenRect() else null }
-        if (printed != null) SelectionBarPlacement(printed, chrome) { SendPrintedBar(::sendSelection) }
+        if (printed != null) SelectionBarPlacement(printed, chrome) {
+            if (linkingNote != null) LinkHereBar { surface.lassoPassage()?.let(::linkWaiting) }
+            else SendPrintedBar(if (canSend) ::sendSelection else null) { surface.lassoPassage()?.let { startLinkedNote(it, Tool.LASSO) } }
+        }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
         }
@@ -1594,6 +1714,14 @@ fun EditorScreen(
                     ),
             )
         }
+        if (featurePanel) FeaturePanel(
+            onShow = { featurePanel = false; showFeature(it) },
+            onClose = { featurePanel = false },
+            // Over the other side panels: they're still there when this one closes.
+            modifier = Modifier.zIndex(1f)
+                .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
+                .padding(top = panelTop, bottom = chrome.bottom + 6.dp, start = 6.dp, end = 6.dp),
+        )
         aiPanel?.takeIf { !tasksPanel && !relatedPanel && !marksPanel }?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
             key(source) {
@@ -1637,7 +1765,8 @@ fun EditorScreen(
         if (textRect != null) {
             BackHandler { surface.clearTextSelection() }
             SelectionBarPlacement(textRect, chrome) {
-                TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onSearch = { words ->
+                if (linkingNote != null && !viewOnly) LinkHereBar { surface.textPassage()?.let(::linkWaiting) }
+                else TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onLinkedNote = if (viewOnly) null else ({ surface.textPassage()?.let { startLinkedNote(it, tool) } }), onSearch = { words ->
                     searchStart = words to null
                     searchRun++
                     searching = true
@@ -1774,6 +1903,10 @@ fun EditorScreen(
                 modifier = Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp + chrome.right, bottom = 8.dp + chrome.bottom),
             )
         }
+        if (linkingNote != null && loaded) {
+            BackHandler { linkingNote = null }
+            LinkingPill({ linkingNote = null }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + chrome.bottom))
+        }
         if (notesHidden && loaded) NotesHiddenPill({ notesHidden = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
@@ -1820,7 +1953,10 @@ fun EditorScreen(
                 if (imeBottom <= 0) return@LaunchedEffect
                 val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
                 val visibleBottom = surface.height - (imeBottom - area.below).coerceAtLeast(0)
-                if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
+                if (boxBottom > visibleBottom) {
+                    if (ed.element.link != null && ed.element.valign == "TOP") surface.makeRoomFor(ed.element, boxBottom - visibleBottom, visibleBottom.toFloat())
+                    else surface.scrollByScreen(boxBottom - visibleBottom)
+                }
             }
         }
 

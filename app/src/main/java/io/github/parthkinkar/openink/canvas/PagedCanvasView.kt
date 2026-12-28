@@ -40,6 +40,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     private var totalHeight = Paper.HEIGHT
 
     private fun relayout() {
+        passages = null
         maxWidth = pages.maxOfOrNull { it.page.style.width } ?: Paper.WIDTH
         tops = FloatArray(pages.size)
         lefts = FloatArray(pages.size)
@@ -327,6 +328,12 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         }
     }
 
+    override fun allElements(): Sequence<Pair<String, List<Element>>> = pages.asSequence().map { it.page.id to it.elements }
+
+    override fun passageRegion(docX: Float, docY: Float): String? = pageIndexAt(docY).let { i ->
+        pages.getOrNull(i)?.page?.takeIf { docX >= lefts[i] - 8f && docX <= lefts[i] + it.style.width + 8f }?.id
+    }
+
     override fun markSources(): List<MarkSource> = pages.mapIndexedNotNull { i, state ->
         val snapshot = RegionSnapshot(state.page.id, state.strokes.map { PlacedStroke(it) }, state.elements.toList(), state.page.pdf, state.page.style.width)
         markSource(snapshot, state.page, i + 1)
@@ -534,8 +541,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val copy = PageState(
             source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0),
             source.strokes.map { InkMarks.carry(it, Stroke(it.brush, it.inputs)) }.toMutableList(),
-            source.elements.map { it.withNewId() }.toMutableList(),
+            mutableListOf(),
         )
+        source.elements.mapTo(copy.elements) { PassageLinks.moved(it.withNewId(), source.page.id, copy.page.id) }
         addPage(index + 1, copy)
     }
 

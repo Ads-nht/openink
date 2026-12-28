@@ -179,7 +179,7 @@ internal fun FloatingBar(dock: Boolean = false, modifier: Modifier = Modifier, c
 @Composable
 internal fun ClusterButton(sym: String, label: String, on: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Oi.colors
-    BarButton(onClick = onClick, enabled = enabled, name = label.substringBefore(": tap"), modifier = if (on) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier) {
+    BarButton(onClick = onClick, enabled = enabled, name = label.substringBefore(": tap"), modifier = Modifier.spotlight(label, CircleShape).then(if (on) Modifier.background(c.primarySoft, CircleShape).border(1.dp, c.primary, CircleShape) else Modifier)) {
         SymIcon(sym, size = 20.dp, tint = when { on -> c.onPrimarySoft; enabled -> c.textMuted; else -> c.textFaint }, filled = on, contentDescription = label)
     }
 }
@@ -209,6 +209,7 @@ internal fun SideCluster(
 ) {
     var picking by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
+    LaunchedEffect(Spotlight.names) { if (compact && Spotlight.cluster == Spotlight.Cluster.LEFT) panel = true }
     val updateWaiting = rememberUpdateWaiting()
     Box {
         FloatingBar(dock = true) {
@@ -296,12 +297,17 @@ internal fun RightCluster(
     /** Hide my notes (PDFs only; null = no button). */
     notesHidden: Boolean = false,
     onNotesHidden: ((Boolean) -> Unit)? = null,
+    /** "Find a feature": the list of what Openink can do. */
+    onFeatures: () -> Unit = {},
 ) {
     var panel by remember { mutableStateOf(false) }
     // Switching view-only from the panel closes it (the buttons move inline).
     LaunchedEffect(viewOnly) { panel = false }
     // Leaving view-only is one tap, also in portrait: there the buttons show too.
     val buttons = !compact || viewOnly
+    LaunchedEffect(Spotlight.names) {
+        if (Spotlight.cluster == Spotlight.Cluster.MORE || Spotlight.cluster == Spotlight.Cluster.RIGHT && !buttons) panel = true
+    }
     val dot = splitOpen || notesHidden || tasksOpen || relatedOpen || marksOpen || (!buttons && night)
     Box {
         FloatingBar(dock = true) {
@@ -359,6 +365,8 @@ internal fun RightCluster(
                     CardDivider()
                     pageActions { panel = false }
                 }
+                CardDivider()
+                PanelRow(Sym.TravelExplore, "Find a feature", "What Openink can do", chevron = true) { panel = false; onFeatures() }
             }
         }
     }
@@ -428,7 +436,7 @@ private fun LeftClusterPanel(
     if (!viewOnly) {
         val shape = RoundedCornerShape(16.dp)
         Row(
-            Modifier.fillMaxWidth().height(58.dp).clip(shape)
+            Modifier.spotlight("Stylus only", shape).fillMaxWidth().height(58.dp).clip(shape)
                 .background(if (stylusOnly) c.primarySoft else c.field)
                 .then(if (stylusOnly) Modifier.border(1.dp, c.primary, shape) else Modifier)
                 .clickable { onStylusOnly(!stylusOnly) }
@@ -482,7 +490,7 @@ private fun LeftClusterPanel(
 private fun PanelTile(modifier: Modifier, sym: String, title: String, sub: String, onClick: () -> Unit) {
     val c = Oi.colors
     Column(
-        modifier.height(82.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(onClick = onClick)
+        modifier.spotlight(title, RoundedCornerShape(14.dp)).height(82.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -499,7 +507,7 @@ private fun PanelTile(modifier: Modifier, sym: String, title: String, sub: Strin
 private fun PanelRow(sym: String, title: String, sub: String, chevron: Boolean, dot: Boolean = false, onClick: () -> Unit) {
     val c = Oi.colors
     Row(
-        Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(onClick = onClick)
+        Modifier.spotlight(title, RoundedCornerShape(14.dp)).fillMaxWidth().height(54.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -519,7 +527,7 @@ private fun PanelRow(sym: String, title: String, sub: String, chevron: Boolean, 
 private fun PanelSwitchRow(sym: String, title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val c = Oi.colors
     Row(
-        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable { onChange(!on) }
+        Modifier.spotlight(title, RoundedCornerShape(14.dp)).fillMaxWidth().height(56.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable { onChange(!on) }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -741,6 +749,7 @@ private fun ToolButton(
         onClick = onClick,
         name = label.takeIf { showName },
         modifier = modifier
+            .spotlight(label, CircleShape)
             .then(if (peeked && !selected) Modifier.background(c.field, CircleShape) else Modifier)
             .then(if (glow > 0f) Modifier.background(c.primarySoft.copy(alpha = glow), CircleShape).border(1.dp, c.primary.copy(alpha = glow), CircleShape) else Modifier)
             .semantics { contentDescription = label },
@@ -1169,7 +1178,7 @@ private fun RowScope.SmallAction(sym: String, label: String, color: Color, enabl
     val c = Oi.colors
     val tint = if (enabled) color else c.textFaint
     Row(
-        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(enabled = enabled, onClick = onClick),
+        Modifier.weight(1f).spotlight(label, RoundedCornerShape(14.dp)).height(44.dp).clip(RoundedCornerShape(14.dp)).background(c.field).clickable(enabled = enabled, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {

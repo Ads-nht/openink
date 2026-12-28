@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -71,6 +72,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.canvas.ElementPainter
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.canvas.NightMode
+import io.github.parthkinkar.openink.canvas.PassageLinks
 import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.model.StickyElement
 import kotlin.math.roundToInt
@@ -168,7 +171,18 @@ fun StickyEditOverlay(
             .graphicsLayer { rotationZ = e.rotation; transformOrigin = TransformOrigin(0.5f, 0f) }
             .background(Color(e.fillArgb).fillAt(night))
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-            .padding(with(density) { (StickyMeasure.pad(e) * scale).toDp() }),
+            .drawBehind {
+                if (e.link != null) drawIntoCanvas { c ->
+                    val canvas = c.nativeCanvas
+                    val save = canvas.save()
+                    canvas.scale(scale, scale)
+                    val shown = surface.numberedNote(e)
+                    PassageLinks.drawReference(canvas, if (night) NightMode.nightElement(shown) as? StickyElement ?: shown else shown)
+                    canvas.restoreToCount(save)
+                }
+            }
+            .padding(with(density) { (StickyMeasure.pad(e) * scale).toDp() })
+            .padding(top = with(density) { (StickyMeasure.reference(e) * scale).toDp() }),
         contentAlignment = when (e.valign) {
             "CENTER" -> Alignment.CenterStart
             "BOTTOM" -> Alignment.BottomStart

@@ -5,6 +5,8 @@ import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.PdfPageElement
 import io.github.parthkinkar.openink.model.ShapeElement
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.LinkBox
+import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableCell
 import io.github.parthkinkar.openink.model.TableElement
@@ -55,7 +57,12 @@ object ElementCodec {
                 .put("baseHeight", e.baseHeight.toDouble())
                 .put("bold", e.bold).put("italic", e.italic).put("underline", e.underline).put("strike", e.strike)
                 .put("align", e.align).put("valign", e.valign)
-                .apply { if (e.createdAt != 0L) put("created", e.createdAt) }
+                .apply {
+                    if (e.createdAt != 0L) put("created", e.createdAt)
+                    e.link?.let { l ->
+                        put("link", JSONObject().put("region", l.region).put("text", l.text).put("boxes", JSONArray(l.boxes.flatMap { b -> listOf(b.left, b.top, b.right, b.bottom).map { it.toDouble() } })))
+                    }
+                }
             is TableElement -> o.put("type", "table")
                 .put("cols", JSONArray(e.colWidths.map { it.toDouble() })).put("rows", JSONArray(e.rowHeights.map { it.toDouble() }))
                 .put("cells", JSONArray(e.cells.map { c ->
@@ -73,6 +80,12 @@ object ElementCodec {
             is io.github.parthkinkar.openink.model.LinkMarkElement -> o.put("type", LINK_MARK).put("target", e.targetNotebookId).put("targetPage", e.targetPageId).put("mark", e.markSize.toDouble()).apply { e.targetY?.let { put("targetY", it.toDouble()) } }
         }
         return o
+    }
+
+    private fun passage(o: JSONObject): PassageLink? {
+        val n = o.optJSONArray("boxes") ?: return null
+        val boxes = (0 until n.length()).map { n.optDouble(it, 0.0).toFloat() }.chunked(4).filter { it.size == 4 }.map { (l, t, r, b) -> LinkBox(l, t, r, b) }
+        return if (boxes.isEmpty() || o.optString("region").isEmpty()) null else PassageLink(o.getString("region"), boxes, o.optString("text"))
     }
 
     private fun fromJson(o: JSONObject): Element? {
@@ -117,6 +130,7 @@ object ElementCodec {
                 underline = o.optBoolean("underline"), strike = o.optBoolean("strike"),
                 align = o.optString("align", "LEFT"), valign = o.optString("valign", "TOP"),
                 createdAt = o.optLong("created"),
+                link = o.optJSONObject("link")?.let(::passage),
             ).let { if (o.optBoolean("folded")) it.fold() else it }
             "table" -> {
                 fun floats(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } }.orEmpty()
