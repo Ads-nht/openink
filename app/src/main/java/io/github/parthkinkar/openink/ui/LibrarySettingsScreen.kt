@@ -1060,6 +1060,7 @@ private fun notebookToolSym(id: ToolId): String = when (id) {
     ToolId.HIGHLIGHTER -> Sym.BorderColor
     ToolId.ERASER -> Sym.InkEraser
     ToolId.LASSO -> Sym.LassoSelect
+    ToolId.TAPE -> Sym.VisibilityOff
     ToolId.SHAPE -> Sym.Category
     ToolId.TEXT -> Sym.TextFields
     ToolId.IMAGE -> Sym.AddPhotoAlternate
@@ -1125,7 +1126,8 @@ private fun SettingsToolList(settings: AppSettings, repo: SettingsRepository) {
                             },
                         )
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(c.field), contentAlignment = Alignment.Center) {
-                            SymIcon(notebookToolSym(tool), size = 18.dp, tint = if (hidden) c.textMuted else c.text)
+                            if (tool == ToolId.TAPE) TapeGlyph(if (hidden) c.textMuted else c.text, androidx.compose.ui.graphics.Color(0xFFF2C94C), glyphSize = 18.dp)
+                            else SymIcon(notebookToolSym(tool), size = 18.dp, tint = if (hidden) c.textMuted else c.text)
                         }
                         Text(
                             tool.label,

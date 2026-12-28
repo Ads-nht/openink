@@ -1014,6 +1014,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
                 val shown = if (!night && dim == null) strokes else strokes.map { s -> (if (night) NightMode.ink(s) else s).let { dim?.invoke(it) ?: it } }
                 drawFinished(canvas, listOf(RegionInk(state.page.id, strokes, shown)), line, night, paperDark(state.page) != night, pageToScreen)
             }
+            drawTapes(canvas, state.elements, night)
             canvas.restoreToCount(save)
         }
         // Once the view stops moving, render the visible parts of PDF pages sharply.

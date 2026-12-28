@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.model.TapeElement
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -154,6 +155,7 @@ object NightMode {
 
     /** Objects drawn in their own night colours; null for objects that go through the filter. */
     fun nightElement(e: Element): Element? = when (e) {
+        is TapeElement -> e.copy(color = fill(e.opaqueColor))
         is ShapeElement -> e.copy(strokeArgb = ink(e.strokeArgb), fillArgb = e.fillArgb?.let(::fill))
         is TextElement -> e.copy(
             colorArgb = e.backgroundArgb?.let { onFill(e.colorArgb, it) } ?: ink(e.colorArgb),

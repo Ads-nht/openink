@@ -50,7 +50,7 @@ class FeatureSearchTest {
     }
 
     @Test fun anotherWordIsNoTypo() {
-        assertTrue(top("tape").isEmpty())
+        finds("tape", "Tape", 1)
         assertTrue(top("test").isEmpty())
         assertFalse("Shapes" in top("share", 9))
         finds("gird", "Tables")

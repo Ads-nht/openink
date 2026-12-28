@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
+import io.github.parthkinkar.openink.model.TapePattern
+import io.github.parthkinkar.openink.model.TapeStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -100,6 +102,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.HIGHLIGHTER -> Tool.HIGHLIGHTER
     ToolId.ERASER -> Tool.ERASER
     ToolId.LASSO -> Tool.LASSO
+    ToolId.TAPE -> Tool.TAPE
     ToolId.SHAPE -> Tool.SHAPE
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
@@ -601,6 +604,7 @@ internal class ToolbarState(
     val rulerAngle: Float,
     val rulerBar: Boolean, val onRulerBar: (Boolean) -> Unit,
     /** How new tables look; Insert puts one in the middle of the screen. */
+    val tape: TapeStyle, val onTape: (TapeStyle) -> Unit,
     val tableStyle: TableStyle, val onTableStyle: (TableStyle) -> Unit, val onInsertTable: () -> Unit,
     /** The clipboard card: what was copied in Openink, newest first. */
     val clipEntries: List<ClipEntry>,
@@ -715,6 +719,33 @@ internal fun Toolbar(
     }
 }
 
+/** A small patterned tape strip, not an eye/visibility icon. */
+@Composable
+internal fun TapeGlyph(outline: Color, fill: Color, glyphSize: Dp = 23.dp) {
+    Canvas(Modifier.size(glyphSize)) {
+        val w = size.width
+        val h = size.height
+        val tape = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * .08f, h * .25f); lineTo(w * .22f, h * .33f)
+            lineTo(w * .36f, h * .25f); lineTo(w * .50f, h * .33f)
+            lineTo(w * .64f, h * .25f); lineTo(w * .78f, h * .33f)
+            lineTo(w * .92f, h * .25f); lineTo(w * .92f, h * .75f)
+            lineTo(w * .78f, h * .67f); lineTo(w * .64f, h * .75f)
+            lineTo(w * .50f, h * .67f); lineTo(w * .36f, h * .75f)
+            lineTo(w * .22f, h * .67f); lineTo(w * .08f, h * .75f); close()
+        }
+        drawPath(tape, fill)
+        drawPath(tape, outline, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.3.dp.toPx()))
+        for (x in listOf(.26f, .50f, .74f)) {
+            val cx = w * x
+            val cy = h * .50f
+            val d = w * .065f
+            drawLine(outline, androidx.compose.ui.geometry.Offset(cx - d, cy), androidx.compose.ui.geometry.Offset(cx + d, cy), 1.dp.toPx())
+            drawLine(outline, androidx.compose.ui.geometry.Offset(cx, cy - d), androidx.compose.ui.geometry.Offset(cx, cy + d), 1.dp.toPx())
+        }
+    }
+}
+
 /** A tool's toolbar icon; [outline] is its line colour. */
 @Composable
 private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
@@ -723,6 +754,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
         ToolId.LASSO -> LassoIcon(outline)
+        ToolId.TAPE -> TapeGlyph(outline, Color(tape.color or 0xFF000000.toInt()).fillAt(night))
         ToolId.SHAPE -> SymIcon(Sym.Category, size = 21.dp, tint = outline)
         ToolId.TEXT -> SymIcon(Sym.TextFields, size = 21.dp, tint = outline)
         ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
@@ -970,6 +1002,23 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     BarDivider(vertical)
                     tune("Table", Sym.TableChart) { TableSettingsContent(tableStyle, onTableStyle) }
                 }
+                Tool.TAPE -> {
+                    val colors = listOf(0xFFF2C94C, 0xFFF08CA0, 0xFF92C9F4, 0xFF8ED1A6, 0xFF303046).map { it.toInt() }
+                    colors.forEach { argb ->
+                        ColorDot(Color(argb).fillAt(night), tape.color == argb) { onTape(tape.copy(color = argb)) }
+                    }
+                    ColorWheelButton(Color(tape.color).fillAt(night), custom = tape.color !in colors) { pickingColor = true }
+                    BarDivider(vertical)
+                    BarSegmented(TapePattern.entries.map { it.label }, tape.pattern.ordinal, vertical) {
+                        onTape(tape.copy(pattern = TapePattern.entries[it]))
+                    }
+                    BarDivider(vertical)
+                    tune("Tape", Sym.VisibilityOff) {
+                        Text("Thickness  ${tape.thickness.toInt()} pt", color = Oi.colors.text, style = BarTextStrong)
+                        OiSlider((tape.thickness - 4f) / 68f, { onTape(tape.copy(thickness = 4f + 68f * it)) }, Modifier.fillMaxWidth())
+                        Text("Drag to cover. Tap or hover to fade and reveal the answer. Exports keep the cover but still contain the answer.", color = Oi.colors.textMuted, style = BarText)
+                    }
+                }
                 Tool.SPACE -> {
                     // Nothing to set: only how it works.
                     if (vertical) SymIcon(Sym.SwapVert, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Drag down to add space, up to close a gap")
@@ -984,7 +1033,11 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
         }
     }
     if (pickingColor) {
-        ColorPickerDialog(initial = current.inkAt(night), onPick = { pick(it.pickedAt(night)) }, onDismiss = { pickingColor = false })
+        if (tool == Tool.TAPE) ColorPickerDialog(
+            initial = Color(tape.color),
+            onPick = { onTape(tape.copy(color = it.toArgb() or 0xFF000000.toInt())) },
+            onDismiss = { pickingColor = false },
+        ) else ColorPickerDialog(initial = current.inkAt(night), onPick = { pick(it.pickedAt(night)) }, onDismiss = { pickingColor = false })
     }
 }
 

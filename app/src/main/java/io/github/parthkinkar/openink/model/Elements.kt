@@ -9,7 +9,7 @@ package io.github.parthkinkar.openink.model
  * a new kind only has to say how it's drawn (canvas/ElementPainter.kt) and saved (ElementCodec).
  *
  * Elements are immutable: an edit replaces the element with a changed copy (same [id]), which keeps
- * undo simple. They are drawn underneath the ink, so you can write on pictures and PDF pages.
+ * undo simple. Only tape sits above the ink. Other objects can be written on.
  */
 sealed class Element {
     abstract val id: String
@@ -99,6 +99,29 @@ data class ShapeElement(
         copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, strokeWidth = strokeWidth * scaleOf(width))
 
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
+}
+
+enum class TapePattern(val label: String) { SOLID("Solid"), DOTS("Dots"), STRIPES("Stripes") }
+
+data class TapeStyle(
+    val color: Int = 0xFFF2C94C.toInt(),
+    val thickness: Float = 18f,
+    val pattern: TapePattern = TapePattern.SOLID,
+)
+
+/** A study cover. Only the editing view knows which strips are currently open. */
+data class TapeElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val color: Int,
+    val pattern: TapePattern,
+) : Element() {
+    val opaqueColor get() = color or 0xFF000000.toInt()
+
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
 }
 
 /** A box in the coordinates of a page (or of the canvas). */
