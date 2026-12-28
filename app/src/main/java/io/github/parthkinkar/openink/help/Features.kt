@@ -111,7 +111,7 @@ object Features {
         Feature("My templates", Topic.PAGES, "Make one from a page you wrote, a picture or a PDF page.", "own template, custom template, import template, save page as template, reuse page", at(Spot.SAVE_TEMPLATE)),
         Feature("Add a page", Topic.PAGES, "Pull up at the end of the last page, or use New page in the page manager.", "new page, insert page, more pages, next page, blank page", at(Spot.PAGES)),
         Feature("Move, copy or delete pages", Topic.PAGES, "In the page manager: hold a page to drag it, or use its ⋮ menu.", "reorder pages, rearrange, duplicate page, delete page, sort pages, page organizer, thumbnails", at(Spot.PAGES)),
-        Feature("Bookmarks", Topic.PAGES, "Tap the ribbon on a page in the page manager.", "mark page, favourite page, ribbon, save page, remember page", at(Spot.PAGES)),
+        Feature("Bookmarks", Topic.PAGES, "Tap the ribbon beside the page number at the bottom; it shows when you scroll. Or use the page manager.", "mark page, favourite page, ribbon, save page, remember page", at(Spot.PAGES)),
         Feature("Infinite canvas", Topic.PAGES, "A notebook without pages that grows as you write: New, then Infinite canvas.", "whiteboard, endless page, unlimited, mind map, board, no pages", lib("HOME")),
 
         // ---- PDFs and export

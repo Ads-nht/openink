@@ -1807,12 +1807,15 @@ fun EditorScreen(
                 modifier = Modifier.align(corner).then(chipPadding),
             ) {
                 val paged = surface as? PagedCanvasView
-                viewportTick.let {
+                (viewportTick + marksTick).let {
+                    val page = paged?.currentPageIndex()
                     ViewportChip(
-                        pageIndex = paged?.currentPageIndex(),
+                        pageIndex = page,
                         pageCount = paged?.pageCount() ?: 0,
                         zoomPercent = surface.zoomPercent(),
                         zoomLocked = zoomLocked,
+                        bookmarked = page != null && paged.isBookmarked(page),
+                        onBookmark = { if (page != null) paged.setBookmarked(page, !paged.isBookmarked(page)); scrollTick++ },
                         onGoToPage = { paged?.goToPage(it) },
                         onZoom = surface::setZoomPercent,
                         onZoomToFitPage = surface::zoomToFitPage,

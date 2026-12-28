@@ -41,7 +41,7 @@ private val PageNumber = TextStyle(fontFamily = InterFamily, fontWeight = FontWe
 
 /**
  * The 38-dp "3 / 12 | 248%" chip (FigCraft "ViewportChip"). Tap the page part for the Go to page
- * grid, the zoom part for zoom presets, "Zoom to fit page" (pages only), "Zoom to fit content" and
+ * grid, the ribbon to bookmark the page or take the bookmark away, the zoom part for zoom presets, "Zoom to fit page" (pages only), "Zoom to fit content" and
  * "Lock zoom". While the zoom is locked a lock pill shows; tap it to unlock. [onMenuOpenChange]
  * tells the editor to keep the chip visible while a menu is open.
  */
@@ -51,6 +51,8 @@ fun ViewportChip(
     pageCount: Int,
     zoomPercent: Int,
     zoomLocked: Boolean,
+    bookmarked: Boolean,
+    onBookmark: () -> Unit,
     onGoToPage: (Int) -> Unit,
     onZoom: (Int) -> Unit,
     onZoomToFitPage: () -> Unit,
@@ -68,7 +70,7 @@ fun ViewportChip(
     FloatingSurface(19.dp, modifier.height(38.dp)) {
         if (pageIndex != null) {
             Box {
-                ChipPart("${pageIndex + 1} / $pageCount", ChipStrong, c.text, start = 14.dp, end = 10.dp) { setPages(true) }
+                ChipPart("${pageIndex + 1} / $pageCount", ChipStrong, c.text, start = 14.dp, end = 6.dp) { setPages(true) }
                 OiMenu(expanded = pagesOpen, onDismiss = { setPages(false) }, width = 298.dp) {
                     OiMenuLabel("Go to page")
                     // Six numbers per row; the menu scrolls for long notebooks. Plain rows: lazy
@@ -82,7 +84,12 @@ fun ViewportChip(
                     }
                 }
             }
-            Box(Modifier.size(width = 1.dp, height = 18.dp).background(c.outline))
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onBookmark)
+                    .semantics { contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark this page" },
+                contentAlignment = Alignment.Center,
+            ) { SymIcon(Sym.Bookmark, size = 20.dp, tint = if (bookmarked) BookmarkRed else c.textMuted, filled = bookmarked) }
+            Box(Modifier.padding(start = 2.dp).size(width = 1.dp, height = 18.dp).background(c.outline))
         }
         Box {
             ChipPart(

@@ -155,6 +155,8 @@ is about 47 MB; AI models are separate, optional downloads.
   border, rounded corners or transparency
 - **Page organizer**: thumbnails of every page; drag to reorder, insert, duplicate, delete,
   bookmark, and select several at once
+- **Bookmarks with one tap**: tap the ribbon beside the page number. Bookmarked pages show a small red
+  ribbon outside the paper, so it never covers your notes
 - **Library**, redesigned for tablets in landscape and portrait: a sidebar (or a narrow rail) with
   Home, All folders, All notebooks, Recent, Favourites and your tags; Home picks up where you left off
   ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,
