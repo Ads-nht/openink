@@ -212,6 +212,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // A found feature: open the screen it's on (which lights it up).
+                val askedSetting = io.github.parthkinkar.openink.ui.FeatureJump.setting
+                LaunchedEffect(askedSetting) {
+                    val entry = io.github.parthkinkar.openink.ui.settingsSearchIndex().firstOrNull { it.id == askedSetting } ?: return@LaunchedEffect
+                    showSettings = false // opened anew, so it takes the row
+                    androidx.compose.runtime.withFrameNanos { }
+                    settingsPage = SettingsPage.MAIN; settingsAt = entry.category
+                    fullSettings = openNotebookId != null; showSettings = true
+                }
+                val askedPage = io.github.parthkinkar.openink.ui.FeatureJump.libraryPage
+                LaunchedEffect(askedPage) {
+                    if (askedPage != null) { showSettings = false; fullSettings = false; openNotebookId = null }
+                }
+                val askedNotebook = io.github.parthkinkar.openink.ui.FeatureJump.notebook
+                LaunchedEffect(askedNotebook) {
+                    if (askedNotebook != null) {
+                        showSettings = false; fullSettings = false; openNotebookId = askedNotebook
+                        io.github.parthkinkar.openink.ui.FeatureJump.notebook = null
+                    }
+                }
+
                 val notebookId = openNotebookId
                 // Keeps the library's own saved state (page, search, tag filter, scroll spots) while
                 // a notebook is open, so closing it returns to the view the user left.

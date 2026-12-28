@@ -89,6 +89,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.help.Feature
+import io.github.parthkinkar.openink.help.Place
+import io.github.parthkinkar.openink.help.Spot
 import io.github.parthkinkar.openink.StylusButtons
 import io.github.parthkinkar.openink.canvas.AssetCache
 import io.github.parthkinkar.openink.canvas.Brushes
@@ -451,6 +454,7 @@ fun EditorScreen(
     var tasksPanel by remember(notebookId) { mutableStateOf(false) }
     var relatedPanel by remember(notebookId) { mutableStateOf(false) }
     var marksPanel by remember(notebookId) { mutableStateOf(false) }
+    var featurePanel by remember(notebookId) { mutableStateOf(false) }
     /** Bumped with every change of the notebook's content or pages, for the list of highlights. */
     var marksTick by remember { mutableIntStateOf(0) }
     /** The focus timer card under its chip / button. */
@@ -1492,6 +1496,7 @@ fun EditorScreen(
             notesHidden = if (hasPdf) notesHidden else split.pdfSide?.notesHidden?.invoke() == true,
             onNotesHidden = if (hasPdf) ::hideNotes else split.pdfSide?.hideNotes,
             onFocus = { commitTyping(); focusCard = !focusCard },
+            onFeatures = { commitTyping(); featurePanel = true },
         )
         FocusCardPopup(focusCard, { focusCard = false }, focus)
         RecordingsCard(recordings, notebookId, viewOnly)
@@ -1522,6 +1527,55 @@ fun EditorScreen(
             pagesLabel = (surface as? PagedCanvasView)?.let { p -> viewportTick.let { "${p.currentPageIndex() + 1} / ${p.pageCount()} pages" } },
         )
     }
+
+    /** Shows a found feature: picks the tool, opens the panel, or lights up the button. */
+    fun showFeature(feature: Feature) {
+        commitTyping()
+        fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+        when (val place = feature.place) {
+            is Place.InToolbar -> when {
+                viewOnly -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
+                place.tool in settings.hiddenTools -> { say("${place.tool.label} is hidden from the toolbar. Switch it on here"); FeatureJump.setting = "notebooks_tools" }
+                else -> {
+                    place.tool.canvasTool()?.let { tool = it; optionsOpen = true; rulerBar = false }
+                    Spotlight.light(place.tool)
+                }
+            }
+            is Place.InNotebook -> {
+                val spot = place.spot
+                val edits = spot in listOf(Spot.TEMPLATE, Spot.SAVE_TEMPLATE, Spot.EXPORT, Spot.FOLD, Spot.CLEAR, Spot.STYLUS_ONLY)
+                val stickies = if (spot == Spot.FOLD) surface.stickyCounts() else 0 to 0
+                when {
+                    viewOnly && edits -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
+                    (spot == Spot.PAGES || spot == Spot.SAVE_TEMPLATE) && surface !is PagedCanvasView -> say("Only in notebooks with pages")
+                    spot == Spot.HIDE_NOTES && !hasPdf && split.pdfSide?.hideNotes == null -> say("Only in notebooks with a PDF")
+                    spot == Spot.FOLD && stickies.first + stickies.second == 0 -> say("There are no sticky notes here yet")
+                    spot == Spot.PAGES -> showPageManager = true
+                    spot == Spot.TEMPLATE -> showTemplateEditor = true
+                    spot == Spot.EXPORT -> showExport = true
+                    spot == Spot.MARKS -> { marksPanel = true; tasksPanel = false; relatedPanel = false; aiPanel = null }
+                    spot == Spot.TASKS -> { tasksPanel = true; marksPanel = false; relatedPanel = false; aiPanel = null }
+                    spot == Spot.RELATED -> { relatedPanel = true; marksPanel = false; tasksPanel = false; aiPanel = null }
+                    spot == Spot.SUMMARIZE -> { aiPanel = AiPanelSource.Notebook; marksPanel = false; tasksPanel = false; relatedPanel = false }
+                    spot == Spot.SEARCH -> { searchStart = "" to null; searchRun++; searching = true }
+                    spot == Spot.FOCUS -> focusCard = true
+                    // Switches are only shown: whether to turn them on is up to the person.
+                    else -> Spotlight.light(spot)
+                }
+            }
+            else -> FeatureJump.show(feature, null)
+        }
+    }
+    // Asked for in the library or Settings.
+    val askedFeature = FeatureJump.inNotebook
+    LaunchedEffect(askedFeature, loaded, active) {
+        if (askedFeature != null && loaded && active) {
+            delay(350)
+            FeatureJump.inNotebook = null
+            showFeature(askedFeature)
+        }
+    }
+    if (active) LaunchedEffect(Spotlight.names) { if (Spotlight.names.isNotEmpty()) { delay(4000); Spotlight.off() } }
 
     // The notebook in use is on top, so its bars can reach over the other one.
     Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)) {
@@ -1660,6 +1714,14 @@ fun EditorScreen(
                     ),
             )
         }
+        if (featurePanel) FeaturePanel(
+            onShow = { featurePanel = false; showFeature(it) },
+            onClose = { featurePanel = false },
+            // Over the other side panels: they're still there when this one closes.
+            modifier = Modifier.zIndex(1f)
+                .align(if (position == ToolbarPosition.RIGHT && !viewOnly) Alignment.TopStart else Alignment.TopEnd)
+                .padding(top = panelTop, bottom = chrome.bottom + 6.dp, start = 6.dp, end = 6.dp),
+        )
         aiPanel?.takeIf { !tasksPanel && !relatedPanel && !marksPanel }?.let { source ->
             // A side panel under the top clusters, on the side away from a toolbar on the right.
             key(source) {

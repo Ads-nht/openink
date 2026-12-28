@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.help.Feedback
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.SettingsRepository
 import io.github.parthkinkar.openink.update.Release
@@ -201,8 +202,9 @@ fun AboutCard(settings: AppSettings, repo: SettingsRepository) {
 /** Settings → About: what each version changed (offline, from the app itself) and where to report things. */
 @Composable
 internal fun NewsCard(highlightedId: String?) {
-    val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<Feedback.Kind?>(null) }
     SettingsGroup {
         SettingsValueChevronRow(
             title = "What's new",
@@ -212,16 +214,29 @@ internal fun NewsCard(highlightedId: String?) {
         )
         SettingsInsetRule()
         SettingsValueChevronRow(
-            title = "Send feedback",
-            hint = "Report a problem or suggest something on GitHub (opens your browser)",
+            title = "Find a feature",
+            hint = "Everything Openink can do, and where it is",
+            highlighted = highlightedId == "about_news_features",
+            onClick = { finding = true },
+        )
+        SettingsInsetRule()
+        SettingsValueChevronRow(
+            title = "Report a bug",
+            hint = "Something doesn't work (a short form or GitHub, in your browser)",
             highlighted = highlightedId == "about_news_feedback",
-            onClick = {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(FEEDBACK_URL))) }
-                    .onFailure { Toast.makeText(context, "No browser found", Toast.LENGTH_SHORT).show() }
-            },
+            onClick = { feedback = Feedback.Kind.BUG },
+        )
+        SettingsInsetRule()
+        SettingsValueChevronRow(
+            title = "Suggest a feature",
+            hint = "Something you miss (a short form or GitHub, in your browser)",
+            highlighted = highlightedId == "about_news_suggest",
+            onClick = { feedback = Feedback.Kind.FEATURE },
         )
     }
     if (open) WhatsNewDialog { open = false }
+    if (finding) FeaturesDialog { finding = false }
+    feedback?.let { FeedbackDialog(it) { feedback = null } }
 }
 
 @Composable
@@ -254,4 +269,3 @@ private fun WhatsNewDialog(onDismiss: () -> Unit) {
     }
 }
 
-private const val FEEDBACK_URL = "https://github.com/Parth-Kinkar/openink/issues"

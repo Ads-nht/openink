@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.help.Feature
+import io.github.parthkinkar.openink.help.FeatureSearch
+import io.github.parthkinkar.openink.help.Place
 import io.github.parthkinkar.openink.ai.cloud.CloudProvider
 import io.github.parthkinkar.openink.ai.models.ModelTask
 import io.github.parthkinkar.openink.focus.FocusManager
@@ -103,7 +106,9 @@ fun LibrarySettingsScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(startCategory) }
     var portraitShowingDetail by rememberSaveable { mutableStateOf(initialCategory != null || page == SettingsPage.AI_MODELS) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var highlightedId by remember { mutableStateOf<String?>(null) }
+    // Opened from a found feature: its row lights up, a little longer as the page is new to the eye.
+    val jumpedTo = remember { FeatureJump.takeSetting() }
+    var highlightedId by remember { mutableStateOf(jumpedTo) }
     var showCreditsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(page) {
@@ -120,7 +125,7 @@ fun LibrarySettingsScreen(
     }
     LaunchedEffect(highlightedId) {
         if (highlightedId != null) {
-            delay(1100L)
+            delay(if (highlightedId == jumpedTo) 2400L else 1100L)
             highlightedId = null
         }
     }
@@ -136,14 +141,25 @@ fun LibrarySettingsScreen(
     val metas = rememberCategoryMetas(settings)
     val searchEntries = remember { settingsSearchIndex() }
     val trimmedQuery = searchQuery.trim()
+    val foundFeatures = remember(trimmedQuery) { FeatureSearch.find(trimmedQuery).found }
     val filteredEntries = remember(trimmedQuery, searchEntries) {
         if (trimmedQuery.isEmpty()) emptyList()
-        else searchEntries.filter { e ->
-            e.title.contains(trimmedQuery, ignoreCase = true) ||
-                e.path.contains(trimmedQuery, ignoreCase = true) ||
-                e.keywords.contains(trimmedQuery, ignoreCase = true)
+        else {
+            val plain = searchEntries.filter { e ->
+                e.title.contains(trimmedQuery, ignoreCase = true) ||
+                    e.path.contains(trimmedQuery, ignoreCase = true) ||
+                    e.keywords.contains(trimmedQuery, ignoreCase = true)
+            }
+            // Settings people call something else ("black background", or with a typo).
+            val called = foundFeatures.mapNotNull { f -> (f.place as? Place.InSettings)?.let { p -> searchEntries.firstOrNull { it.id == p.entry } } }
+            (plain + called).distinctBy { it.id }
         }
     }
+    // What isn't a setting but was maybe meant.
+    val otherFeatures = foundFeatures.filter { it.place !is Place.InSettings }.take(4)
+    var shownFeature by remember { mutableStateOf<Feature?>(null) }
+    shownFeature?.let { f -> FeatureDialog(f, onDismiss = { shownFeature = null }) }
+    val onFeature: (Feature) -> Unit = { if (!goStraight(it)) shownFeature = it }
 
     val context = LocalContext.current
     val app = context.applicationContext as OpeninkApp
@@ -173,6 +189,8 @@ fun LibrarySettingsScreen(
                     query = searchQuery,
                     onQuery = { searchQuery = it },
                     searchResults = filteredEntries,
+                    features = otherFeatures,
+                    onFeature = onFeature,
                     highlightedId = highlightedId,
                     onSelectCategory = { cat -> selectCategory(cat, openDetailInPortrait = false) },
                     onPickSearchResult = { entry ->
@@ -207,6 +225,8 @@ fun LibrarySettingsScreen(
                 query = searchQuery,
                 onQuery = { searchQuery = it },
                 searchResults = filteredEntries,
+                features = otherFeatures,
+                onFeature = onFeature,
                 onSelectCategory = { cat -> selectCategory(cat, openDetailInPortrait = true) },
                 onPickSearchResult = { entry ->
                     focusManager.clearFocus()
@@ -248,6 +268,8 @@ private fun SettingsSidebar(
     query: String,
     onQuery: (String) -> Unit,
     searchResults: List<SettingsSearchEntry>,
+    features: List<Feature>,
+    onFeature: (Feature) -> Unit,
     highlightedId: String?,
     onSelectCategory: (SettingsCategory) -> Unit,
     onPickSearchResult: (SettingsSearchEntry) -> Unit,
@@ -295,7 +317,7 @@ private fun SettingsSidebar(
         ) {
             if (query.isNotBlank()) {
                 if (searchResults.isEmpty()) {
-                    SettingsNoSearchResults(query)
+                    if (features.isEmpty()) SettingsNoSearchResults(query)
                 } else {
                     Text(
                         "${searchResults.size} ${if (searchResults.size == 1) "MATCH" else "MATCHES"}",
@@ -315,6 +337,7 @@ private fun SettingsSidebar(
                         }
                     }
                 }
+                SettingsFoundFeatures(features, onFeature)
             } else {
                 SettingsCategoryGroup.entries.forEach { group ->
                     val groupMetas = metas.filter { it.category.group == group }
@@ -349,6 +372,8 @@ private fun SettingsPortraitListPage(
     query: String,
     onQuery: (String) -> Unit,
     searchResults: List<SettingsSearchEntry>,
+    features: List<Feature>,
+    onFeature: (Feature) -> Unit,
     onSelectCategory: (SettingsCategory) -> Unit,
     onPickSearchResult: (SettingsSearchEntry) -> Unit,
     onBack: () -> Unit,
@@ -386,7 +411,7 @@ private fun SettingsPortraitListPage(
 
         if (query.isNotBlank()) {
             if (searchResults.isEmpty()) {
-                SettingsNoSearchResults(query)
+                if (features.isEmpty()) SettingsNoSearchResults(query)
             } else {
                 Text(
                     "${searchResults.size} ${if (searchResults.size == 1) "MATCH" else "MATCHES"}",
@@ -406,6 +431,7 @@ private fun SettingsPortraitListPage(
                     }
                 }
             }
+            SettingsFoundFeatures(features, onFeature)
         } else {
             SettingsCategoryGroup.entries.forEach { group ->
                 val groupMetas = metas.filter { it.category.group == group }
@@ -791,6 +817,16 @@ private fun CategoryBody(
                 }
             }
         }
+    }
+}
+
+/** Under the settings that match: features that aren't settings. */
+@Composable
+private fun SettingsFoundFeatures(features: List<Feature>, onFeature: (Feature) -> Unit) {
+    if (features.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("FEATURES", style = OiType.Caps.copy(fontSize = 11.5.sp), color = Oi.colors.textMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        features.forEach { f -> FeatureRow(f) { onFeature(f) } }
     }
 }
 
@@ -1297,7 +1333,7 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
 /** 500 → "0.5 s". */
 internal fun hoverDelayLabel(ms: Int) = "%.1f s".format(java.util.Locale.ROOT, ms / 1000f)
 
-private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
+internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
     SettingsSearchEntry("appearance_pure_black", "Pure black", "Appearance", SettingsCategory.APPEARANCE, "amoled oled theme dark true black"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
@@ -1336,7 +1372,9 @@ private fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("privacy_policy", "Privacy policy", "Storage & privacy", SettingsCategory.STORAGE_PRIVACY, "data legal browser"),
     SettingsSearchEntry("about_update", "Check for updates", "About › Version & updates", SettingsCategory.ABOUT, "version gpl github install"),
     SettingsSearchEntry("about_news", "What's new", "About › What's new & feedback", SettingsCategory.ABOUT, "changelog changes version history release notes"),
-    SettingsSearchEntry("about_news_feedback", "Send feedback", "About › What's new & feedback", SettingsCategory.ABOUT, "bug report issue idea github contact"),
+    SettingsSearchEntry("about_news_features", "Find a feature", "About › What's new & feedback", SettingsCategory.ABOUT, "help how to guide manual tutorial list where"),
+    SettingsSearchEntry("about_news_feedback", "Report a bug", "About › What's new & feedback", SettingsCategory.ABOUT, "feedback problem issue github contact"),
+    SettingsSearchEntry("about_news_suggest", "Suggest a feature", "About › What's new & feedback", SettingsCategory.ABOUT, "feedback request idea wish github contact"),
     SettingsSearchEntry("about_support", "Support Openink on Ko-fi", "About › Support", SettingsCategory.ABOUT, "donate donation coffee tip kofi money"),
     SettingsSearchEntry("about_credits", "Credits", "About › Credits & licences", SettingsCategory.ABOUT, "freesound cc0 open source"),
 )

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.ai.SearchHit
+import io.github.parthkinkar.openink.help.Feature
 import io.github.parthkinkar.openink.model.Folder
 import io.github.parthkinkar.openink.model.NotebookKind
 import io.github.parthkinkar.openink.model.NotebookMeta
@@ -221,6 +222,20 @@ fun LibraryScreen(
         if (nb.folderId == null) pageName = LibraryPage.NOTEBOOKS.name
         if (folderId != nb.folderId) onOpenFolder(nb.folderId)
     }
+    // A found feature that is a page of the library.
+    val askedPage = FeatureJump.libraryPage
+    LaunchedEffect(askedPage) {
+        if (askedPage != null) {
+            tagFilter = emptyList(); query = ""
+            pageName = askedPage
+            if (folderId != null) onOpenFolder(null)
+            FeatureJump.libraryPage = null
+        }
+    }
+    var shownFeature by remember { mutableStateOf<Feature?>(null) }
+    var allFeatures by rememberSaveable { mutableStateOf<String?>(null) }
+    shownFeature?.let { f -> FeatureDialog(f, onDismiss = { shownFeature = null }) }
+    allFeatures?.let { words -> FeaturesDialog(words) { allFeatures = null } }
     val scrollSpots = rememberSaveable(saver = ScrollSpotsSaver) { mutableMapOf<String, IntArray>() }
     val selectedTags = tagFilter.filter { state.tag(it) != null }.toSet()
     val q = query.trim()
@@ -799,6 +814,7 @@ fun LibraryScreen(
                                 val inside = entries.filterIsInstance<Entry.NotebookEntry>().filter { !it.notebook.title.contains(q, true) && it.notebook.id in contentHits }
                                 val total = titleFolders.size + titleNbs.size + inside.size
                                 full("count") { Text(if (total == 0) "" else "$total ${if (total == 1) "match" else "matches"} for “$q”", style = OiType.Body, color = c.textMuted) }
+                                full("features") { FeatureStrip(q, onPick = { focus.clearFocus(); if (!goStraight(it)) shownFeature = it }, onAll = { focus.clearFocus(); allFeatures = q }) }
                                 if (total == 0) full("none") { NoResults(q, recognitionOff = !settings.handwritingOn) }
                                 if (titleFolders.isNotEmpty() || titleNbs.isNotEmpty()) {
                                     full("h:titles") { OiSectionHeader("In titles", titleFolders.size + titleNbs.size, leading = { SymIcon(Sym.Title) }, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)) }

@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 27 December 2026
+Last updated: 28 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -150,8 +150,15 @@ by default; at most once a day), Openink asks GitHub for the latest release. If 
 GitHub sees what any web request shows, such as your IP address, under
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
-Settings → About → Send feedback opens the project's GitHub page in your browser. Openink adds nothing
-to it; what you write there is public.
+Settings → About → **Report a bug** and **Suggest a feature**, and **Request a feature** under Find a
+feature, open a page in your browser, only when you tap them: a short form at Tally (tally.so) or a new
+issue on GitHub, whichever you choose. The link fills in a few details, so Tally or GitHub receives
+them when the page opens: for a bug, the Openink version, your tablet's model and its Android version;
+for a feature, the Openink version and the words you searched for, if any. Openink shows them to you
+first, and you can change them on the page. What you write there is sent only when you submit it. The
+developer reads answers to the form, handled under
+[Tally's privacy policy](https://tally.so/help/privacy-policy); an issue on GitHub is public.
+Searching for a feature stays on your tablet.
 
 Settings → About → Support Openink on Ko-fi, and the pop-up shown once after an update, open the developer's page on
 ko-fi.com in your browser, only when you tap them. Openink sends nothing itself; what you do there is under Ko-fi's own privacy policy.

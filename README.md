@@ -241,7 +241,12 @@ is about 47 MB; AI models are separate, optional downloads.
   and sounds take, Clear cache, which services can receive data and whether they're on, and the notes folder.
   A notebook keeps a short panel with the writing settings and a link to all of them
 - **Updates from inside the app**: Settings → About → Check for updates. **What's new** there lists what
-  changed in each version, and **Send feedback** opens this project's issues page in your browser
+  changed in each version
+- **Find a feature**: search what Openink can do in everyday words ("black paper", "remove a page"),
+  typos included, and it takes you there: it opens the panel or setting, or lights up the button. In
+  the library's search, in a notebook's ⋯ menu, and in Settings. It works offline
+- **Report a bug / Suggest a feature** (Settings → About): a short form without an account, or a
+  GitHub issue, in your browser. You see what is filled in for you
 
 ## Planned
 
