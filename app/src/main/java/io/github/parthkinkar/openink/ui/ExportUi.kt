@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.OpeninkApp
+import io.github.parthkinkar.openink.export.NotesLayout
 import io.github.parthkinkar.openink.export.PageRanges
 import io.github.parthkinkar.openink.export.PdfExporter
 import io.github.parthkinkar.openink.export.PngExporter
@@ -69,7 +70,8 @@ fun ExportDialog(
     // Side notes of this notebook can go next to its pages.
     val library by app.library.state.collectAsState()
     val notes = if (kind == NotebookKind.PAGES) library.notesOf(notebookId) else null
-    var withNotes by remember { mutableStateOf(false) }
+    var notesLayout by remember { mutableStateOf<NotesLayout?>(null) } // null = the pages alone
+    val withNotes = notesLayout != null
     val allPictures by produceState<List<PngExporter.Picture>?>(null) {
         value = afterSaves {
             runCatching { PngExporter.pictures(app.notebookStore, notebookId, safeFileName(title)) }.getOrDefault(emptyList())
@@ -86,7 +88,7 @@ fun ExportDialog(
         PageScope.CHOOSE -> typedPages.orEmpty().mapNotNull { allPictures?.getOrNull(it - 1)?.pageId }.toSet()
         PageScope.ALL -> null
     }
-    val options = PdfExporter.Options(includeBackground, layout, wanted, notesId = notes?.id?.takeIf { withNotes })
+    val options = PdfExporter.Options(includeBackground, layout, wanted, notesId = notes?.id?.takeIf { withNotes }, notesLayout = notesLayout ?: NotesLayout.BESIDE)
     val ready = wanted == null || wanted.isNotEmpty()
     val pictures = allPictures?.filter { wanted == null || it.pageId in wanted }
     val fileName = safeFileName(title) + when {
@@ -150,9 +152,18 @@ fun ExportDialog(
                 DlgHint(pictureCountHint(kind, pictures))
             }
             BackgroundSwitch(includeBackground, png, enabled = !busy && pngProgress == null) { includeBackground = it }
-            if (!png && notes != null) DlgSwitchRow(
-                "Side by side with notes", if (withNotes) "Each page with its notes next to it." else "The pages alone.", withNotes, { withNotes = it }, !busy,
-            )
+            if (!png && notes != null) {
+                val beside = notesLayout == NotesLayout.BESIDE
+                val follows = withNotes && !beside
+                DlgSwitchRow("Side by side with notes", "Each page with its notes next to it.", beside, { notesLayout = if (it) NotesLayout.BESIDE else null }, !busy)
+                DlgSwitchRow(
+                    "Followed by its notes", "Each page at its own size, the notes on pages of their own. Links lead from one to the other.",
+                    follows, { notesLayout = if (it) NotesLayout.AT_END else null }, !busy,
+                )
+                if (follows) SettingsSegmented(listOf(NotesLayout.AT_END.label, NotesLayout.AFTER_EACH.label), if (notesLayout == NotesLayout.AT_END) 0 else 1, fontSize = 13.5f, enabled = !busy) {
+                    notesLayout = if (it == 0) NotesLayout.AT_END else NotesLayout.AFTER_EACH
+                }
+            }
             if (png) QualityChoice(quality, enabled = pngProgress == null) { quality = it }
             if (!png && kind == NotebookKind.CANVAS) CanvasLayoutChoice(layout, enabled = !busy) { layout = it }
             if (busy) DlgProgress("Creating PDF…")

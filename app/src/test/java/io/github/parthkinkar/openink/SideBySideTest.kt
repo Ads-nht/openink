@@ -28,6 +28,27 @@ class SideBySideTest {
         assertEquals(listOf(Sheet(pages[0], a)), NotesSheets.pair(pages.take(1), listOf(a, b, lost), all = false))
     }
 
+    @Test fun notesFollowThePages() {
+        val pages = listOf(page("1"), page("2"), page("3"))
+        val a = page("a", "1"); val b = page("b", "3"); val b2 = page("b2", "3"); val lost = page("x", "gone"); val free = page("y")
+        val notes = listOf(b, b2, a, lost, free) // in the pages' order, not their own
+        val atEnd = NotesSheets.follow(pages, notes, all = true, afterEach = false)
+        assertEquals(pages.map { Sheet(it) } + listOf(a, b, b2, lost, free).map { Sheet(null, it) }, atEnd)
+        assertEquals(
+            listOf(Sheet(pages[0]), Sheet(null, a), Sheet(pages[1]), Sheet(pages[2]), Sheet(null, b), Sheet(null, b2), Sheet(null, lost), Sheet(null, free)),
+            NotesSheets.follow(pages, notes, all = true, afterEach = true),
+        )
+        assertEquals(listOf(Sheet(pages[0]), Sheet(null, a)), NotesSheets.follow(pages.take(1), notes, all = false, afterEach = false))
+
+        // Pages 1 and 3 lead to their first notes page (sheets 3 and 4), each notes page back to its page.
+        assertEquals(listOf(0 to 3, 2 to 4, 3 to 0, 4 to 2, 5 to 2), NotesSheets.links(atEnd).map { it.from to it.to })
+        val chapter = NotesSheets.outline(atEnd)!!
+        assertEquals("Notes" to 3, chapter.title to chapter.page)
+        assertEquals(listOf(3, 4, 6, 7), chapter.children.map { it.page })
+        assertEquals("More notes", chapter.children.last().title)
+        assertEquals(null, NotesSheets.outline(pages.map { Sheet(it) }))
+    }
+
     @Test fun sentThingsShrinkButNeverGrow() {
         assertEquals(1f, SentNote.fit(100f, 50f, 400f, 400f), 0f)
         assertEquals(0.5f, SentNote.fit(800f, 50f, 400f, 400f), 0f)

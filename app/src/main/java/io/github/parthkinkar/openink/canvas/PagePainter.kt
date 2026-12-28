@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.TapeElement
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -90,8 +91,21 @@ object PagePainter {
     }
 
     /** "Page 7" at the top left of a page of side notes: the page they belong to. */
-    fun drawSource(canvas: Canvas, number: Int, dark: Boolean) {
-        canvas.drawText("Page $number", 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (dark) 0xFF8A8D99.toInt() else 0xFF9598A5.toInt(); textSize = 10f })
+    fun drawSource(canvas: Canvas, number: Int, dark: Boolean, link: Boolean = false) {
+        val argb = when {
+            link -> if (dark) 0xFF8FA3FF else 0xFF3B5BDB
+            else -> if (dark) 0xFF8A8D99 else 0xFF9598A5
+        }
+        canvas.drawText("Page $number", 24f, 24f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb.toInt(); textSize = 10f })
+    }
+
+    /** The mark "Notes" in an exported PDF, in [box]: readable on any page. */
+    fun drawNotesMark(canvas: Canvas, box: LinkBox) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFE4E9FB.toInt() }
+        val round = (box.bottom - box.top) / 2
+        canvas.drawRoundRect(box.left, box.top, box.right, box.bottom, round, round, paint)
+        paint.apply { color = 0xFF3B5BDB.toInt(); textSize = 8f; textAlign = Paint.Align.CENTER }
+        canvas.drawText("Notes", (box.left + box.right) / 2, (box.top + box.bottom) / 2 + 2.8f, paint)
     }
 
     /**
