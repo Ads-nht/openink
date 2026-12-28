@@ -154,6 +154,9 @@ object Features {
         // ---- Recording, tasks and focus
         Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it. Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
         Feature("Audio recording", Topic.STUDY, "Record while you write, then tap a word to hear that moment.", "record lecture, microphone, voice, sound, audio notes, mic, playback", at(Spot.RECORD)),
+        Feature("Pause a recording", Topic.STUDY, "Pause in the recording card or the notification, and go on in the same recording.", "pause recording, resume, break, stop for a moment", at(Spot.RECORD)),
+        Feature("Bookmarks in a recording", Topic.STUDY, "While recording, tap the bookmark beside the red time; while playing, the one in the player. Its list jumps to them.", "mark a moment, timestamp, important moment, exam hint, flag, chapter", at(Spot.RECORD)),
+        Feature("Skip silence", Topic.STUDY, "The double arrow in the player jumps over quiet parts of a recording. The sound itself isn't changed.", "silent parts, quiet, faster playback, remove pauses, trim silence", at(Spot.RECORD)),
         Feature("To-do list", Topic.STUDY, "Tasks with due dates, reminders, repeats and lists.", "tasks, todo, reminder, checklist, due date, planner, homework", lib("TASKS")),
         Feature("Tasks of this notebook", Topic.STUDY, "A panel with this notebook's to-dos.", "todo panel, notebook tasks", at(Spot.TASKS)),
         Feature("Make a task from handwriting", Topic.STUDY, "Circle writing with the lasso, then Writing → Make task.", "handwritten todo, tick handwriting, reminder from note", tool(ToolId.LASSO)),

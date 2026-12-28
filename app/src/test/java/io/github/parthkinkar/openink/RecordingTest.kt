@@ -1,10 +1,14 @@
 package io.github.parthkinkar.openink
 
+import io.github.parthkinkar.openink.audio.Bookmark
+import io.github.parthkinkar.openink.audio.Bookmarks
 import io.github.parthkinkar.openink.audio.InkMark
 import io.github.parthkinkar.openink.audio.InkMarkBlock
 import io.github.parthkinkar.openink.audio.InkPlayback
 import io.github.parthkinkar.openink.audio.Recording
+import io.github.parthkinkar.openink.audio.Quiet
 import io.github.parthkinkar.openink.audio.RecordingIndex
+import io.github.parthkinkar.openink.audio.Silence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,5 +92,84 @@ class RecordingTest {
 
     @Test fun clocks() {
         assertEquals(listOf("0:00", "4:05", "1:02:09"), listOf(-5L, 245_900L, 3_729_000L).map(InkPlayback::clock))
+    }
+
+    // ---- Bookmarks
+
+    @Test fun bookmarksSurviveSavingAndOldListsHaveNone() {
+        val list = listOf(Recording("x", "A", 1, 9000, listOf(Bookmark(10, "Exam \"1\""), Bookmark(5000, "Bookmark 2"))), Recording("y", "B", 1, 2))
+        assertEquals(list, RecordingIndex.parse(RecordingIndex.write(list)))
+        assertFalse(RecordingIndex.write(listOf(list[1])).contains("bookmarks"))
+        assertEquals(emptyList<Bookmark>(), RecordingIndex.parse("""{"recordings":[{"id":"a","name":"n","createdAt":1,"durationMs":2}]}""")[0].bookmarks)
+    }
+
+    @Test fun bookmarksCountOnAndStaySorted() {
+        var l = Bookmarks.add(emptyList(), 8000)
+        l = Bookmarks.add(l, 2000)
+        assertEquals(listOf(Bookmark(2000, "Bookmark 2"), Bookmark(8000, "Bookmark 1")), l)
+        assertTrue(Bookmarks.add(l, 8900) === l) // a double tap
+        l = Bookmarks.rename(l, 2000, "Exam")
+        assertEquals("Exam", l[0].name)
+        assertEquals(listOf(Bookmark(8000, "Bookmark 1")), Bookmarks.delete(l, 2000))
+    }
+
+    @Test fun writingOfTheLastPauseShowsAtTheEnd() {
+        // Written while paused at 10.05 s; the file turned out 10 s long.
+        assertEquals(1f, InkPlayback.alpha(10_050, InkPlayback.shown(9_900, 10_000)))
+        assertEquals(5000L, InkPlayback.shown(5000, 10_000))
+    }
+
+    // ---- Quiet parts
+
+    /** Loudness from (seconds, dB) pieces, with a little unevenness. */
+    private fun sound(vararg pieces: Pair<Double, Float>): FloatArray {
+        val r = java.util.Random(7)
+        return pieces.flatMap { (s, db) -> List((s * 1000 / Silence.STEP_MS).toInt()) { db + r.nextFloat() * 3 - 1.5f } }.toFloatArray()
+    }
+
+    @Test fun longQuietPartsAreFound() {
+        val q = Silence.find(sound(5.0 to -25f, 4.0 to -60f, 5.0 to -25f, 1.0 to -60f, 5.0 to -25f))
+        assertEquals(listOf(Quiet(5000 + Silence.KEEP_MS, 9000 - Silence.KEEP_MS)), q)
+    }
+
+    @Test fun quietStartAndEndGoWhole() {
+        assertEquals(listOf(Quiet(0, 3000 - Silence.KEEP_MS), Quiet(8000 + Silence.KEEP_MS, 12_000)), Silence.find(sound(3.0 to -55f, 5.0 to -20f, 4.0 to -55f)))
+    }
+
+    @Test fun clicksDontEndTheQuiet() {
+        assertEquals(1, Silence.find(sound(5.0 to -25f, 2.0 to -60f, 0.1 to -20f, 2.0 to -60f, 5.0 to -25f)).size)
+        assertEquals(2, Silence.find(sound(5.0 to -25f, 3.0 to -60f, 0.5 to -25f, 3.0 to -60f, 5.0 to -25f)).size)
+    }
+
+    @Test fun evenSoundIsNeverSkipped() {
+        assertTrue(Silence.find(sound(60.0 to -30f)).isEmpty())
+        assertTrue(Silence.find(sound(60.0 to -88f)).isEmpty())
+        assertTrue(Silence.find(FloatArray(0)).isEmpty())
+        // A softer voice after a loud one is still a voice.
+        assertTrue(Silence.find(sound(20.0 to -20f, 20.0 to -34f, 6.0 to -65f)).none { it.start in 20_000..39_000 })
+    }
+
+    @Test fun playingJumpsOverTheQuiet() {
+        val q = listOf(Quiet(1000, 5000), Quiet(8000, 20_000))
+        assertEquals(null, Silence.jump(q, 999))
+        assertEquals(5000L, Silence.jump(q, 1000))
+        assertEquals(null, Silence.jump(q, 5000))
+        assertEquals(20_000L, Silence.jump(q, 12_000))
+        assertEquals(null, Silence.jump(emptyList(), 5))
+    }
+
+    @Test fun tenSecondsCountOnlyWhatIsHeard() {
+        val q = listOf(Quiet(5000, 25_000))
+        // Back from 2 s after the quiet: 2 s there and 3 s before it.
+        assertEquals(2000L, Silence.move(q, 27_000, -5000))
+        assertEquals(0L, Silence.move(q, 27_000, -60_000))
+        assertEquals(28_000L, Silence.move(q, 4000, 4000))
+        assertEquals(4500L, Silence.move(q, 4000, 500))
+        assertEquals(26_000L, Silence.move(q, 30_000, -4000))
+    }
+
+    @Test fun quietPartsSurviveSaving() {
+        val q = listOf(Quiet(0, 2700), Quiet(9_000_000_000, 9_000_003_000))
+        assertEquals(q, Silence.parse(Silence.write(q)))
     }
 }

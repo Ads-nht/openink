@@ -28,8 +28,9 @@ Google Drive sync.
 Audio recordings are made only when you tap Record in a notebook, and Android shows its microphone
 sign while one runs, also when you leave the app or the screen is off. The sound is stored with the
 notebook on your device. It leaves the device only if you share it, or if you connect Google Drive
-and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text or
-analyse it. Ask the people you record; the law may require it.
+and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text. To
+skip silence, it measures on your device how loud a recording is when you play it; the result stays on
+the device. Bookmarks are saved with the notebook. Ask the people you record; the law may require it.
 
 ## Notes folder (optional, off by default)
 
@@ -53,7 +54,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
   created itself, not the rest of your Drive.
 - It stores your notebooks, your to-do list, your own page templates, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
-  Recordings: their names, dates and lengths are part of the notebook; the sound itself is stored
+  Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not

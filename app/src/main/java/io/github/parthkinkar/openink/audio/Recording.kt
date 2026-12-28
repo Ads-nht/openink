@@ -8,8 +8,39 @@ import java.io.EOFException
 import java.util.Locale
 
 /** One audio recording of a notebook. Its sound is `recordings/<id>.m4a` in the notebook's folder. */
-data class Recording(val id: String, val name: String, val createdAt: Long, val durationMs: Long) {
+data class Recording(
+    val id: String, val name: String, val createdAt: Long, val durationMs: Long,
+    /** By time. Older app versions drop them when they save the list. */
+    val bookmarks: List<Bookmark> = emptyList(),
+) {
     val fileName get() = "$id.m4a"
+}
+
+/** A moment of a recording worth finding again. No two of one recording have the same [ms]. */
+data class Bookmark(val ms: Long, val name: String)
+
+/** The rules of a recording's bookmarks (pure, unit-tested). */
+object Bookmarks {
+    /** A second tap this soon after a bookmark (or just before it) adds none. */
+    const val APART_MS = 1000L
+
+    /** [list] with a bookmark at [ms], named "Bookmark 3" when 1 and 2 are in use; [list] itself if there is one. */
+    fun add(list: List<Bookmark>, ms: Long): List<Bookmark> {
+        if (list.any { kotlin.math.abs(it.ms - ms) < APART_MS }) return list
+        val highest = list.mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0
+        return (list + Bookmark(ms, "Bookmark ${highest + 1}")).sortedBy { it.ms }
+    }
+
+    fun rename(list: List<Bookmark>, ms: Long, name: String) = list.map { if (it.ms == ms) it.copy(name = name.take(120)) else it }
+    fun delete(list: List<Bookmark>, ms: Long) = list.filter { it.ms != ms }
+
+    fun write(list: List<Bookmark>) = JSONArray(list.map { JSONObject().put("ms", it.ms).put("name", it.name) })
+
+    fun parse(a: JSONArray?): List<Bookmark> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) }
+        .map { Bookmark(it.optLong("ms").coerceAtLeast(0), it.optString("name").ifBlank { "Bookmark" }) }
+        .distinctBy { it.ms }.sortedBy { it.ms }
+
+    private val NAME = Regex("Bookmark (\\d{1,6})")
 }
 
 /** A notebook's list of recordings, `recordings.json` in its folder (part of the notebook when it syncs). */
@@ -20,12 +51,13 @@ object RecordingIndex {
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             // The id becomes a file name: only what we write ourselves is accepted.
             val id = o.optString("id").takeIf { ID.matches(it) } ?: return@mapNotNull null
-            Recording(id, o.optString("name").ifBlank { "Recording" }, o.optLong("createdAt"), o.optLong("durationMs"))
+            Recording(id, o.optString("name").ifBlank { "Recording" }, o.optLong("createdAt"), o.optLong("durationMs"), Bookmarks.parse(o.optJSONArray("bookmarks")))
         }
     }
 
     fun write(list: List<Recording>): String = JSONObject().put("recordings", JSONArray(list.map {
         JSONObject().put("id", it.id).put("name", it.name).put("createdAt", it.createdAt).put("durationMs", it.durationMs)
+            .apply { if (it.bookmarks.isNotEmpty()) put("bookmarks", Bookmarks.write(it.bookmarks)) }
     })).toString()
 
     /** "Recording 3" when 1 and 2 exist (or existed: the highest number in use counts). */
@@ -140,6 +172,13 @@ object InkPlayback {
     val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
     fun startFor(ms: Long) = (ms - LEAD_MS).coerceAtLeast(0)
+
+    /**
+     * The moment whose writing is shown at [position]. At the end that's everything: writing done in
+     * a pause before Stop belongs to the last moment, which the player never quite reaches.
+     */
+    fun shown(position: Long, duration: Long) = if (position >= duration - END_MS) Long.MAX_VALUE / 2 else position
+    private const val END_MS = 250L
 
     /** How strongly a stroke written at [ms] is drawn while the sound is at [position]. */
     fun alpha(ms: Long, position: Long): Float {
