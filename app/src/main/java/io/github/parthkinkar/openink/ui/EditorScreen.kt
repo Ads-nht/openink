@@ -775,6 +775,7 @@ fun EditorScreen(
     var toolBeforeEraser by remember { mutableStateOf(Tool.PEN) }
     LaunchedEffect(tool) { if (tool == Tool.PEN || tool == Tool.HIGHLIGHTER) toolBeforeEraser = tool }
     SideEffect {
+        surface.onTapBesidePaper = { commitTyping() }
         surface.onEraserLifted = {
             val back = toolBeforeEraser.takeIf { it.toolId() in settings.visibleTools }
                 ?: Tool.PEN.takeIf { it.toolId() in settings.visibleTools }

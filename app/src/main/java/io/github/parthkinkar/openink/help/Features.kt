@@ -67,6 +67,7 @@ object Features {
         Feature("Scribble to erase", Topic.WRITING, "Scribble over writing with the pen to remove it.", "scratch out, gesture erase, cross out, zigzag", set("notebooks_scribble_erase")),
         Feature("Pen button", Topic.WRITING, "Hold the button on your pen while you draw to erase. On the Moto Pen, double-click it to switch to the eraser and back.", "s pen button, stylus button, side button, barrel button, eraser button"),
         Feature("Stylus only", Topic.WRITING, "Only the pen writes and fingers scroll. Fingers can draw again when it's off.", "palm rejection, finger drawing, draw with finger, hand touches, touch off, stop finger writing", at(Spot.STYLUS_ONLY)),
+        Feature("Scroll with the pen", Topic.WRITING, "Drag the pen beside the page. Works with the pen, highlighter and sticky notes; on the page it writes as usual.", "pen scrolling, scroll page, gutter, margin, pan, move page with stylus"),
         Feature("Undo and redo", Topic.WRITING, "The two arrows at the start of the toolbar, or tap the page with two or three fingers.", "go back, mistake, revert, restore"),
         Feature("Finger taps", Topic.WRITING, "Tap the page with two fingers to undo and three to redo, or give the taps another job.", "gesture, two finger tap, three finger tap, shortcut", set("notebooks_finger_taps")),
         Feature("Hovering pen", Topic.WRITING, "Hold the pen just above the screen to see a dot, tool settings, notebooks and previews.", "hover, dot under the pen, cursor, pointer, air", set("appearance_hover_dot")),

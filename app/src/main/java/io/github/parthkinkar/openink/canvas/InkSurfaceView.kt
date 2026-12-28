@@ -309,6 +309,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      */
     private var pullArmed = false
     private var gutterPagePull = false
+    /** The pen went down beside the paper and hasn't moved: lifting it is a tap, not a scroll. */
+    private var gutterTap = false
+    private var gutterDownX = 0f
+    private var gutterDownY = 0f
+
+    /** The pen tapped beside the paper (whatever is being typed is done). */
+    var onTapBesidePaper: () -> Unit = {}
 
     private fun atBottomEnd(): Boolean {
         scrollBounds(bounds)
@@ -966,8 +973,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
         eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
         val gutterPan = !viewOnly && GutterScroll.shouldPan(tool, stylus, erase) {
-            // A few screen dp of leeway stays the same at any zoom.
-            startsInGutter(toDocX(event.getX(index)), toDocY(event.getY(index)), GutterScroll.tolerance(density, scale))
+            // A line along the ruler may start beside the paper.
+            !atRuler(event.getX(index), event.getY(index)) &&
+                // A few screen dp of leeway stays the same at any zoom.
+                startsInGutter(toDocX(event.getX(index)), toDocY(event.getY(index)), GutterScroll.tolerance(density, scale))
         }
         // Starting to write or erase puts a text selection away; scrolling keeps it.
         if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
@@ -1649,6 +1658,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // Drawing
 
+    /** The ruler's edge a pen or highlighter stroke starting at ([x], [y]) follows, if one is near. */
+    private fun rulerSnapAt(shape: RulerShape, x: Float, y: Float): RulerSnap? =
+        shape.snapAt(x, y, reach = RULER_REACH_DP * density, inside = RULER_INSIDE_DP * density, offset = brush.size * scale / 2)
+
+    /** Whether the pen or highlighter at ([x], [y]) is on the ruler or close enough to draw along it. */
+    private fun atRuler(x: Float, y: Float): Boolean {
+        val shape = rulerLayer.shape ?: return false
+        if (tool != Tool.PEN && tool != Tool.HIGHLIGHTER) return false
+        return shape.contains(x, y) || rulerSnapAt(shape, x, y) != null
+    }
+
     private fun startDraw(event: MotionEvent, index: Int, stylus: Boolean) {
         // With the ruler out, the pen and highlighter follow an edge they start near, and draw
         // nothing on the ruler itself.
@@ -1657,7 +1677,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (shape != null && (tool == Tool.PEN || tool == Tool.HIGHLIGHTER)) {
             val x = event.getX(index)
             val y = event.getY(index)
-            snap = shape.snapAt(x, y, reach = RULER_REACH_DP * density, inside = RULER_INSIDE_DP * density, offset = brush.size * scale / 2)
+            snap = rulerSnapAt(shape, x, y)
             if (snap == null && shape.contains(x, y)) {
                 activePointerId = event.getPointerId(index)
                 activeIsStylus = stylus
@@ -2306,6 +2326,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         lastY = event.getY(index)
         mode = if (gutter) Mode.GUTTER_PAN else Mode.PAN
         gutterPagePull = gutter && canGutterPull()
+        gutterTap = gutter
+        gutterDownX = lastX
+        gutterDownY = lastY
         if (gutter) pullArmed = atBottomEnd()
         velocityTracker?.recycle()
         velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
@@ -2317,6 +2340,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         velocityTracker?.addMovement(event)
         offsetX += event.getX(index) - lastX
         val dy = event.getY(index) - lastY
+        if (gutterTap && hypot(event.getX(index) - gutterDownX, event.getY(index) - gutterDownY) > ViewConfiguration.get(context).scaledTouchSlop) gutterTap = false
         val allowPull = GutterScroll.allowsPagePull(mode == Mode.GUTTER_PAN, gutterPagePull)
         offsetY += if (allowPull) consumePull(dy) else dy
         val wantedY = offsetY
@@ -2432,17 +2456,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             Mode.LASSO -> endLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
-            Mode.PAN, Mode.GUTTER_PAN -> velocityTracker?.let {
-                it.addMovement(event)
-                it.computeCurrentVelocity(1000)
-                val vy = it.getYVelocity(activePointerId)
-                if (pull > 0f) {
-                    // A quick flick at the end is just scrolling; only a pull that is let go counts.
-                    endPull(release = vy > -FLICK_VELOCITY_DP * density)
-                } else if (event.findPointerIndex(activePointerId) >= 0) {
-                    fling(it.getXVelocity(activePointerId), vy)
+            Mode.PAN, Mode.GUTTER_PAN -> {
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (mode == Mode.GUTTER_PAN && gutterTap && !canceled) {
+                    clearTextSelection()
+                    onTapBesidePaper()
                 }
-            } ?: endPull(release = true)
+                velocityTracker?.let {
+                    it.addMovement(event)
+                    it.computeCurrentVelocity(1000)
+                    val vy = it.getYVelocity(activePointerId)
+                    if (pull > 0f) {
+                        // A quick flick at the end is just scrolling; only a pull that is let go counts.
+                        endPull(release = vy > -FLICK_VELOCITY_DP * density)
+                    } else if (event.findPointerIndex(activePointerId) >= 0) {
+                        fling(it.getXVelocity(activePointerId), vy)
+                    }
+                } ?: endPull(release = true)
+            }
             Mode.ZOOM -> endPull(release = true)
             Mode.SHAPE -> endShape(commit = true)
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
