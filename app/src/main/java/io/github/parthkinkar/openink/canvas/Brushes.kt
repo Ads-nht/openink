@@ -217,9 +217,14 @@ object Brushes {
     }
 
     /** The brush for ink turned [clockwise] degrees: a flat nib turns along, so letters keep their look. */
-    fun turned(brush: Brush, clockwise: Float): Brush {
+    fun turned(brush: Brush, clockwise: Float) = withNib(brush) { NibAngle.turned(it, clockwise) }
+
+    /** The brush for ink that was flipped: a flat nib is mirrored too. */
+    fun mirrored(brush: Brush) = withNib(brush, NibAngle::mirrored)
+
+    private fun withNib(brush: Brush, change: (Int) -> Int): Brush {
         val spec = specOf(brush.family)?.takeIf { it.type == PenType.CALLIGRAPHY } ?: return brush
-        val new = NibAngle.turned(spec.nibAngle, clockwise)
+        val new = change(spec.nibAngle)
         return if (new == spec.nibAngle) brush else brush.copy(family = family(spec.copy(nibAngle = new)))
     }
 

@@ -315,6 +315,10 @@ fun SelectionActionBar(
                 ContextSymButton(Sym.TableChart, "Select rows, columns and cells") { closeSlider(); onTable() }
             }
             ContextSymButton(Sym.RotateRight, "Rotate", selected = slider == BarSlider.ROTATE) { toggleSlider(BarSlider.ROTATE) }
+            ContextMenuButton("Flip", "Flip", width = 210.dp, icon = { tint -> SymIcon(Sym.Flip, size = 20.dp, tint = tint) }) { close ->
+                OiMenuItem("Horizontally", Sym.SwapHoriz, onClick = { close(); closeSlider(); surface.flipSelection(horizontal = true) })
+                OiMenuItem("Vertically", Sym.SwapVert, onClick = { close(); closeSlider(); surface.flipSelection(horizontal = false) })
+            }
             ContextSymButton(Sym.ControlPointDuplicate, "Duplicate") { closeSlider(); surface.duplicateSelection() }
             ContextSymButton(Sym.Delete, "Delete selection", danger = true) { surface.deleteSelection() }
 

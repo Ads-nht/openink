@@ -2954,6 +2954,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         applyTransform(Matrix().apply { setRotate(degrees, selectionBounds.centerX(), selectionBounds.centerY()) }, 1f)
     }
 
+    /** Flips the selection in place, left to right ([horizontal]) or top to bottom (see [Flip]). One undo step. */
+    fun flipSelection(horizontal: Boolean) {
+        val area = RectF()
+        val r = RectF()
+        // Ticks and link badges stick out beside their ink: they'd push it aside.
+        for (item in selection) if (!Flip.isMark(item.element) && itemBounds(item, r)) { if (area.isEmpty) area.set(r) else area.union(r) }
+        if (area.isEmpty) area.set(selectionBounds)
+        applyTransform(
+            Matrix().apply { setScale(if (horizontal) -1f else 1f, if (horizontal) 1f else -1f, area.centerX(), area.centerY()) }, 1f,
+        )
+    }
+
     /**
      * Moves/resizes/rotates the selection for real. Strokes are rebuilt from their pen samples,
      * objects get a new box; each item moves to whichever region (page or tile) it now sits in.
@@ -3133,6 +3145,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val key: String, val original: ImageElement,
         /** The whole, uncropped picture: size and centre (region coordinates). */
         val fullW: Float, val fullH: Float, val fullCx: Float, val fullCy: Float,
+        /** The frame, as fractions of the picture the way it's shown (mirrored or not). */
         var l: Float, var t: Float, var r: Float, var b: Float,
     )
     private var crop: CropSession? = null
@@ -3153,12 +3166,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val fullW = e.width / (e.cropRight - e.cropLeft)
         val fullH = e.height / (e.cropBottom - e.cropTop)
         // Where the whole picture's centre is: the crop's centre, shifted back (in the picture's rotated frame).
-        val dx = ((e.cropLeft + e.cropRight) / 2 - 0.5f) * fullW
+        val dx = ((e.shownLeft + e.shownRight) / 2 - 0.5f) * fullW
         val dy = ((e.cropTop + e.cropBottom) / 2 - 0.5f) * fullH
         val a = Math.toRadians(e.rotation.toDouble())
         val fullCx = e.cx - (dx * cos(a) - dy * sin(a)).toFloat()
         val fullCy = e.cy - (dx * sin(a) + dy * cos(a)).toFloat()
-        crop = CropSession(item.key, e, fullW, fullH, fullCx, fullCy, e.cropLeft, e.cropTop, e.cropRight, e.cropBottom)
+        crop = CropSession(item.key, e, fullW, fullH, fullCx, fullCy, e.shownLeft, e.cropTop, e.shownRight, e.cropBottom)
         hiddenElements += e.id
         redraw()
         onSelectionChanged()
@@ -3178,7 +3191,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         crop = null
         hiddenElements -= c.original.id
         val e = c.original
-        if (commit && (c.l != e.cropLeft || c.t != e.cropTop || c.r != e.cropRight || c.b != e.cropBottom)) {
+        if (commit && (c.l != e.shownLeft || c.t != e.cropTop || c.r != e.shownRight || c.b != e.cropBottom)) {
             val dx = ((c.l + c.r) / 2 - 0.5f) * c.fullW
             val dy = ((c.t + c.b) / 2 - 0.5f) * c.fullH
             val a = Math.toRadians(e.rotation.toDouble())
@@ -3186,7 +3199,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 cx = c.fullCx + (dx * cos(a) - dy * sin(a)).toFloat(),
                 cy = c.fullCy + (dx * sin(a) + dy * cos(a)).toFloat(),
                 width = (c.r - c.l) * c.fullW, height = (c.b - c.t) * c.fullH,
-                cropLeft = c.l, cropTop = c.t, cropRight = c.r, cropBottom = c.b,
+                cropLeft = if (e.mirrored) 1f - c.r else c.l, cropTop = c.t,
+                cropRight = if (e.mirrored) 1f - c.l else c.r, cropBottom = c.b,
             )
             val region = region(c.key, create = false)
             val i = region?.elements?.indexOfFirst { it.id == e.id } ?: -1
@@ -3801,7 +3815,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val lines = InkLines.group(ink.filter { !Brushes.isHighlighter(it.stroke.brush.family) }).map { it.box.height() }.sorted()
         val lineH = lines.getOrElse(lines.size / 2) { minOf(area.height(), 24f) }
         val markSize = (lineH * 0.62f).coerceIn(9f, 20f)
-        val left = area.left - markSize * 1.6f
+        val left = area.left - markSize * Flip.TASK_ROOM
         val height = maxOf(area.height(), markSize)
         val docCx = (left + area.right) / 2
         val docCy = area.centerY()
@@ -3853,7 +3867,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val to = regionForNewStroke(area.centerX(), area.centerY()) ?: return
         val size = anchor.markSize
         val limit = regionWidth(to.key)?.let { to.originX + it - 2f } ?: Float.MAX_VALUE
-        val right = minOf(area.right + size * 1.35f, limit)
+        val right = minOf(area.right + size * Flip.LINK_ROOM, limit)
         val left = minOf(area.left, right - size)
         val height = maxOf(area.height(), size)
         val mark = io.github.parthkinkar.openink.model.LinkMarkElement(

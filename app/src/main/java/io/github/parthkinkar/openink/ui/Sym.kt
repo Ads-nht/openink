@@ -71,6 +71,7 @@ object Sym {
     const val Fireplace = "\uEA43"
     const val FitScreen = "\uEA10"
     const val Flare = "\uE3E4"
+    const val Flip = "\uE3E8"
     const val Folder = "\uE2C7"
     const val FolderOpen = "\uE2C8"
     const val Forest = "\uEA99"

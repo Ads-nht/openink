@@ -125,6 +125,9 @@ object NibAngle {
     /** The nib after its writing was turned by [clockwise] degrees, so turned letters keep their look. */
     fun turned(angle: Int, clockwise: Float): Int = normal((angle - clockwise).roundToInt())
 
+    /** The nib after its writing was flipped, left to right or top to bottom (the same nib either way). */
+    fun mirrored(angle: Int): Int = normal(-angle)
+
     fun key(angle: Int) = "${PenType.CALLIGRAPHY.key}-${normal(angle)}"
 
     /** The angle in a saved key ("calligraphy-45"), or null if it's another pen's. */
