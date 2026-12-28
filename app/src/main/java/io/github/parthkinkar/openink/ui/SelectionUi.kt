@@ -142,6 +142,12 @@ fun SelectionActionBar(
     onMakeTask: (() -> Unit)? = null,
     /** Lasso → Send to notes: to the notebook beside this one (null hides the button). */
     onSend: (() -> Unit)? = null,
+    /** Lasso → Add linked note: a sticky note about what's circled (null hides the button). */
+    onLinkedNote: (() -> Unit)? = null,
+    /** Set when the selection is one sticky note without a passage: pick the passage it's about. */
+    onLinkPassage: (() -> Unit)? = null,
+    /** Set when the selection is one linked sticky note. */
+    onUnlink: (() -> Unit)? = null,
     /** Lasso → Link to note (null hides the button). */
     onLinkToNote: (() -> Unit)? = null,
     /** Set when the selection is one table: switch to the table's own selection. */
@@ -293,6 +299,9 @@ fun SelectionActionBar(
             if (revision >= 0 && onMakeTask != null && surface.selectionHasHandwriting()) {
                 ContextSymButton(Sym.AddTask, "Make task") { closeSlider(); onMakeTask() }
             }
+            if (onLinkedNote != null) ContextSymButton(Sym.StickyNote2, "Add linked note") { closeSlider(); onLinkedNote() }
+            if (onLinkPassage != null) ContextSymButton(Sym.StickyNote2, "Link to a passage") { closeSlider(); onLinkPassage() }
+            if (onUnlink != null) ContextSymButton(Sym.LinkOff, "Remove link to passage") { closeSlider(); onUnlink() }
             if (onSend != null) ContextSymButton(Sym.MoveItem, "Send to notes") { closeSlider(); onSend() }
             if (revision >= 0 && onLinkToNote != null) {
                 ContextSymButton(Sym.AddLink, "Link to note") { closeSlider(); onLinkToNote() }

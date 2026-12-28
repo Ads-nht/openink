@@ -201,7 +201,8 @@ object ElementPainter {
 
         val layout = StickyMeasure.layout(e)
         val pad = StickyMeasure.pad(e)
-        val free = box.height() - 2 * pad - layout.height
+        val ref = StickyMeasure.reference(e)
+        val free = box.height() - 2 * pad - ref - layout.height
         val shift = when (e.valign) {
             "CENTER" -> free / 2
             "BOTTOM" -> free
@@ -209,7 +210,9 @@ object ElementPainter {
         }.coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(box)
-        canvas.translate(box.left + pad, box.top + pad + shift)
+        canvas.translate(box.left, box.top)
+        PassageLinks.drawReference(canvas, e)
+        canvas.translate(pad, pad + ref + shift)
         layout.draw(canvas)
         canvas.restore()
     }
@@ -406,6 +409,21 @@ object StickyMeasure {
     fun layout(e: StickyElement): StaticLayout =
         TextMeasure.layout(asText(e), e.width - 2 * pad(e) + 2 * TextMeasure.PAD)
 
+    /** Letters of a linked note's reference, as a part of the note's width. */
+    const val REFERENCE_FONT = 0.056f
+
+    /** Room the reference to a passage takes above the text; 0 without one. */
+    fun reference(e: StickyElement): Float = if (e.link == null) 0f else e.width * REFERENCE_FONT * 1.9f
+
     /** Height the note needs: its own size, or taller when the text needs it. */
-    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + 2 * pad(e))
+    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + reference(e) + 2 * pad(e))
+
+    /** The note as tall as it needs to be, its top edge staying where it is. */
+    fun fitted(e: StickyElement): StickyElement {
+        if (e.folded) return fitted(e.opened()).fold()
+        val h = height(e)
+        val shift = (h - e.height) / 2
+        val a = Math.toRadians(e.rotation.toDouble())
+        return e.copy(height = h, cx = e.cx - shift * kotlin.math.sin(a).toFloat(), cy = e.cy + shift * kotlin.math.cos(a).toFloat())
+    }
 }

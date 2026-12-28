@@ -63,6 +63,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         tiles.clear()
         for ((key, c) in content) tiles[key] = Tile(key, c.strokes.toMutableList(), c.elements.toMutableList())
         contentBoundsValid = false
+        passages = null
         clearHistory()
         resetViewport()
         rebuildMinimapSoon()
@@ -101,6 +102,10 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
 
     /** Search results on the canvas are in canvas coordinates. */
     override fun searchOrigin(key: String): Pair<Float, Float> = 0f to 0f
+
+    override fun allElements(): Sequence<Pair<String, List<Element>>> = tiles.values.asSequence().map { it.key to it.elements }
+
+    override fun passageRegion(docX: Float, docY: Float): String = CANVAS_REGION
 
     override fun markSources() = listOfNotNull(markSource(textSnapshot(0f, 0f), page = null, number = null))
 

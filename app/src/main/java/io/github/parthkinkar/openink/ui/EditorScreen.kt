@@ -45,6 +45,7 @@ import io.github.parthkinkar.openink.canvas.Tables
 import io.github.parthkinkar.openink.canvas.CellRange
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.TriangleAngles
+import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.canvas.TextMeasure
 import io.github.parthkinkar.openink.model.ShapeKind
@@ -625,12 +626,8 @@ fun EditorScreen(
         stickyEditing = null
         surface.editingElementId = null
         keyboard?.hide()
-        val typed = ed.element.copy(text = stickyValue.text.trimEnd())
-        // Keep the top edge where it is; the note grows (or shrinks back) with its text.
-        val h = StickyMeasure.height(typed)
-        val shift = (h - typed.height) / 2
-        val a = Math.toRadians(typed.rotation.toDouble())
-        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        // Its top edge stays where it is; the note grows (or shrinks back) with its text.
+        val doc = StickyMeasure.fitted(ed.element.copy(text = stickyValue.text.trimEnd()))
         val key = ed.regionKey
         if (ed.original != null && key != null) {
             val (ox, oy) = surface.regionOrigin(key) ?: return
@@ -659,6 +656,42 @@ fun EditorScreen(
         sticky = sticky.from(e)
         stickyEditing = StickyEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
         surface.editingElementId = e.id
+    }
+
+    // A linked note borrows the sticky note tool to be typed in; the tool before it comes back after.
+    var stickyReturn by remember { mutableStateOf<Tool?>(null) }
+    LaunchedEffect(stickyEditing == null, tool) {
+        if (tool != Tool.STICKY) stickyReturn = null
+        else if (stickyEditing == null) stickyReturn?.let { tool = it }
+    }
+    /** An existing note that gets linked to the next passage selected (its id). */
+    var linkingNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewOnly) { if (viewOnly) linkingNote = null }
+
+    /** Puts a new note beside a passage, linked to it, and starts typing in it. */
+    fun startLinkedNote(link: PassageLink, before: Tool) {
+        commitSticky()
+        val side = StickyMeasure.DEFAULT_SIZE
+        val (left, top) = surface.placeForNote(link, side, side)
+        surface.clearTextSelection()
+        surface.clearSelection()
+        surface.clearPrintedArea()
+        val blank = sticky.applyTo(StickyElement(newId(), left + side / 2, top + side / 2, side, side, 0f, "", 0f, 0, 0, baseHeight = side, createdAt = System.currentTimeMillis(), link = link))
+        stickyValue = TextFieldValue("")
+        stickyEditing = StickyEditing(blank, null, null)
+        stickyReturn = before.takeIf { it != Tool.STICKY }
+        tool = Tool.STICKY
+    }
+
+    /** Links the note waiting for it to a passage. */
+    fun linkWaiting(link: PassageLink) {
+        val id = linkingNote ?: return
+        linkingNote = null
+        surface.clearTextSelection()
+        surface.clearSelection()
+        surface.clearPrintedArea()
+        surface.linkNote(id, link)
+        surface.showPassage(link)
     }
 
     SideEffect {
@@ -905,6 +938,31 @@ fun EditorScreen(
         canvas.showPlaceOnPage(page, y)
     }
 
+    /** Between a linked note and its passage: goes there when it's out of view, with a way back. */
+    fun leaveWayBack() {
+        val here = (surface as? PagedCanvasView)?.currentPageIndex()
+        NoteJump.push(NoteJump.Back(notebookId, if (here != null) "Back to p. ${here + 1}" else "Back to where you were", here, surface.currentView(zoomLocked), notebookId))
+    }
+    SideEffect {
+        surface.typedNote = stickyEditing?.element
+        surface.onReferenceTap = { _, note ->
+            commitTyping()
+            val link = note.link
+            if (link == null || !surface.hasPassage(link)) Toast.makeText(context, "The page of this passage isn't in this notebook", Toast.LENGTH_SHORT).show()
+            else {
+                if (!surface.isInView(link.region, link.bounds)) leaveWayBack()
+                surface.showPassage(link)
+            }
+        }
+        surface.onPassageTap = { key, note ->
+            commitTyping()
+            val open = note.opened()
+            if (note.folded) surface.toggleSticky(key, note)
+            if (!surface.isNoteInView(key, open)) { leaveWayBack(); surface.showNote(key, open) }
+            else if (!note.folded) surface.showNote(key, open)
+        }
+    }
+
     /** The page of this notebook a link inside its PDF leads to, or -1. */
     fun pageOfLink(link: io.github.parthkinkar.openink.canvas.PdfLink) = (surface as? PagedCanvasView)?.pageOfPdf(link.asset, link.page) ?: -1
 
@@ -1137,8 +1195,8 @@ fun EditorScreen(
     val hasPdf = viewportTick.let { (surface as? PagedCanvasView)?.hasPdf() == true }
     // To what's beside this notebook; with nothing there yet, PDFs open their side notes for it.
     val canSend = if (pane.second) !split.sideNotes else split.split.open || hasPdf
-    LaunchedEffect(surface, canSend, tool, viewOnly) {
-        surface.offersPrinted = canSend && tool == Tool.LASSO && !viewOnly
+    LaunchedEffect(surface, canSend, hasPdf, tool, viewOnly) {
+        surface.offersPrinted = (canSend || hasPdf) && tool == Tool.LASSO && !viewOnly
         if (!surface.offersPrinted) surface.clearPrintedArea()
     }
     fun sourceAt(regionKey: String?) =
@@ -1481,8 +1539,10 @@ fun EditorScreen(
         // Actions for the selection, floating next to it.
         val selectionRect = (selectionTick + viewportTick).let { surface.selectionScreenRect() }
         if (!viewOnly && tool == Tool.LASSO && selectionRect != null) {
+            val lone = surface.selectedSticky()
             SelectionBarPlacement(selectionRect, chrome) {
-                SelectionActionBar(
+                if (linkingNote != null) LinkHereBar { if (lone?.second?.id != linkingNote) surface.lassoPassage()?.let(::linkWaiting) }
+                else SelectionActionBar(
                     surface = surface,
                     revision = selectionTick,
                     colors = palette,
@@ -1493,6 +1553,9 @@ fun EditorScreen(
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
                     onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
                     onSend = if (canSend) ::sendSelection else null,
+                    onLinkedNote = if (lone != null) null else ({ surface.lassoPassage()?.let { startLinkedNote(it, lassoReturn ?: Tool.LASSO) } }),
+                    onLinkPassage = lone?.takeIf { it.second.link == null }?.let { (_, note) -> { surface.clearSelection(); linkingNote = note.id } },
+                    onUnlink = lone?.takeIf { it.second.link != null }?.let { (_, note) -> { surface.linkNote(note.id, null) } },
                     onTable = surface.selectionTable()?.let { (key, t) ->
                         {
                             // From the lasso to the table's own selection (rows, columns, cells).
@@ -1506,7 +1569,10 @@ fun EditorScreen(
             }
         }
         val printed = (selectionTick + viewportTick).let { if (surface.offersPrinted) surface.printedAreaScreenRect() else null }
-        if (printed != null) SelectionBarPlacement(printed, chrome) { SendPrintedBar(::sendSelection) }
+        if (printed != null) SelectionBarPlacement(printed, chrome) {
+            if (linkingNote != null) LinkHereBar { surface.lassoPassage()?.let(::linkWaiting) }
+            else SendPrintedBar(if (canSend) ::sendSelection else null) { surface.lassoPassage()?.let { startLinkedNote(it, Tool.LASSO) } }
+        }
         if (showScreenshot) {
             ScreenshotDialog(surface, onDismiss = { showScreenshot = false })
         }
@@ -1637,7 +1703,8 @@ fun EditorScreen(
         if (textRect != null) {
             BackHandler { surface.clearTextSelection() }
             SelectionBarPlacement(textRect, chrome) {
-                TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onSearch = { words ->
+                if (linkingNote != null && !viewOnly) LinkHereBar { surface.textPassage()?.let(::linkWaiting) }
+                else TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onLinkedNote = if (viewOnly) null else ({ surface.textPassage()?.let { startLinkedNote(it, tool) } }), onSearch = { words ->
                     searchStart = words to null
                     searchRun++
                     searching = true
@@ -1774,6 +1841,10 @@ fun EditorScreen(
                 modifier = Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd).padding(start = 8.dp, end = 8.dp + chrome.right, bottom = 8.dp + chrome.bottom),
             )
         }
+        if (linkingNote != null && loaded) {
+            BackHandler { linkingNote = null }
+            LinkingPill({ linkingNote = null }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + chrome.bottom))
+        }
         if (notesHidden && loaded) NotesHiddenPill({ notesHidden = false }, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
@@ -1820,7 +1891,10 @@ fun EditorScreen(
                 if (imeBottom <= 0) return@LaunchedEffect
                 val boxBottom = surface.screenY(ed.element.cy + ed.element.height / 2) + 48 * density.density
                 val visibleBottom = surface.height - (imeBottom - area.below).coerceAtLeast(0)
-                if (boxBottom > visibleBottom) surface.scrollByScreen(boxBottom - visibleBottom)
+                if (boxBottom > visibleBottom) {
+                    if (ed.element.link != null && ed.element.valign == "TOP") surface.makeRoomFor(ed.element, boxBottom - visibleBottom, visibleBottom.toFloat())
+                    else surface.scrollByScreen(boxBottom - visibleBottom)
+                }
             }
         }
 

@@ -113,7 +113,7 @@ class MarksState(private val notebookId: String, private val finder: TextFinder)
         }
         for (n in s.notes) {
             val box = MarkBox(n.cx - n.width / 2, n.cy - n.height / 2, n.cx + n.width / 2, n.cy + n.height / 2)
-            add(MarkRow(MarkEntry("n${n.id}", MarkKind.NOTE, s.number, box, n.fillArgb and 0xFFFFFF, n.text.trim(), n.createdAt), s, emptyList(), n))
+            add(MarkRow(MarkEntry("n${n.id}", MarkKind.NOTE, s.number, box, n.fillArgb and 0xFFFFFF, n.text.trim(), n.createdAt, n.link?.text.orEmpty().trim()), s, emptyList(), n))
         }
     }
 

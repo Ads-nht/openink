@@ -424,17 +424,44 @@ internal fun SplitPill(state: SplitState, title: String, surface: InkSurfaceView
     }
 }
 
-/** "Send to notes" for a circled part of a printed page (nothing of the user's is selected there). */
+/** For a circled part of a printed page (nothing of the user's is selected there): a note about it, or send it to the notes. */
 @Composable
-internal fun SendPrintedBar(onSend: () -> Unit) {
-    val c = Oi.colors
+internal fun SendPrintedBar(onSend: (() -> Unit)?, onLinkedNote: () -> Unit) {
     ContextBar {
-        Row(
-            Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).clickable(onClick = onSend).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SymIcon(Sym.MoveItem, size = 20.dp, tint = c.primary)
-            Text("Send to notes", style = aiText(13.5f, FontWeight.SemiBold), color = c.text)
+        BarTextButton(Sym.StickyNote2, "Add linked note", onLinkedNote)
+        if (onSend != null) BarTextButton(Sym.MoveItem, "Send to notes", onSend)
+    }
+}
+
+/** While a note waits for its passage: links it to what's selected now. */
+@Composable
+internal fun LinkHereBar(onLink: () -> Unit) {
+    ContextBar { BarTextButton(Sym.Link, "Link note here", onLink) }
+}
+
+@Composable
+private fun BarTextButton(icon: String, label: String, onClick: () -> Unit) {
+    val c = Oi.colors
+    Row(
+        Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SymIcon(icon, size = 20.dp, tint = c.primary)
+        Text(label, style = aiText(13.5f, FontWeight.SemiBold), color = c.text)
+    }
+}
+
+/** What to do to link a note that's already there; ✕ stops it. */
+@Composable
+internal fun LinkingPill(onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Oi.colors
+    Box(modifier) {
+        FloatingBar(dock = true) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SymIcon(Sym.Link, size = 18.dp, tint = c.primary)
+                Text("Hold on the text this note is about, or circle a place with the lasso", style = OiType.LabelStrong, color = c.text, modifier = Modifier.weight(1f, fill = false))
+                OiIconButton(Sym.Close, "Cancel", onCancel, size = 40.dp, background = androidx.compose.ui.graphics.Color.Transparent)
+            }
         }
     }
 }

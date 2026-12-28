@@ -262,6 +262,7 @@ private fun MarkCard(
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(e.rgb?.opaque()?.inkAt(night) ?: BookmarkRed))
         Column(Modifier.weight(1f).padding(vertical = 11.dp).align(Alignment.CenterVertically), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (e.quote.isNotEmpty()) Text("“${e.quote.replace(Regex("\\s+"), " ")}”", style = OiType.Meta, color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             when {
                 e.kind == MarkKind.BOOKMARK -> Text(e.text.orEmpty().ifEmpty { "Bookmarked page" }, style = OiType.LabelStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 e.text == null -> Text("Reading…", style = OiType.Body, color = c.textFaint)

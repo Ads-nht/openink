@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.export
 
+import io.github.parthkinkar.openink.canvas.OutlineEntry
+import io.github.parthkinkar.openink.model.LinkBox
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -64,5 +66,27 @@ class PdfJoinerTest {
         val pages = branches.flatMap { refs(obj(it).substringAfter("/Kids")) }
         val streams = pages.map { obj(Regex("/Contents (\\d+) 0 R").find(obj(it))!!.groupValues[1].toInt()).substringAfter("stream\n").substringBefore("\nendstream") }
         assertEquals(listOf("one", "two", "three", "four", "five"), streams)
+    }
+
+    @Test fun linksLeadToPagesOfOtherParts() {
+        val out = ByteArrayOutputStream()
+        val links = listOf(
+            PdfJoiner.Link(0, LinkBox(10f, 20f, 110f, 40f), 2, 100f),
+            PdfJoiner.Link(2, LinkBox(5f, 5f, 50f, 15f), 1, -30f),
+            PdfJoiner.Link(0, LinkBox(10f, 60f, 110f, 80f), 0, 0f),
+        )
+        PdfJoiner.join(listOf(part(listOf("one", "two")), part(listOf("three"))), out, listOf(OutlineEntry("Chapter", 2, null)), links)
+        val text = s(out.toByteArray())
+        val start = Regex("startxref\n(\\d+)").find(text)!!.groupValues[1].toInt()
+        val table = Regex("(\\d{10}) \\d{5} ([nf])").findAll(text.substring(start)).toList()
+        table.forEachIndexed { id, m -> if (m.groupValues[2] == "n") assertTrue(text.startsWith("$id 0 obj", m.groupValues[1].toInt())) }
+        fun obj(id: Int) = text.substring(table[id].groupValues[1].toInt()).substringBefore("endobj")
+        fun refs(s: String) = Regex("(\\d+) 0 R").findAll(s).map { it.groupValues[1].toInt() }.toList()
+        val pages = refs(obj(2)).flatMap { refs(obj(it).substringAfter("/Kids")) }
+        fun annots(page: Int) = Regex("/Annots \\[([^]]*)]").find(obj(pages[page]))?.let { refs(it.groupValues[1]) }.orEmpty().map(::obj)
+        assertEquals(listOf(2, 0, 1), pages.indices.map { annots(it).size })
+        assertTrue(annots(0)[0].contains("/Rect [10.00 802.00 110.00 822.00]/Dest [${pages[2]} 0 R /XYZ null 742.00 null]"))
+        assertTrue(annots(2)[0].contains("/Dest [${pages[1]} 0 R /XYZ null 842.00 null]"))
+        assertTrue(text.contains("/Dest [${pages[2]} 0 R /Fit]"))
     }
 }

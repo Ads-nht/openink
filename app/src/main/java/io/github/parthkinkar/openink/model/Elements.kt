@@ -101,6 +101,21 @@ data class ShapeElement(
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
 
+/** A box in the coordinates of a page (or of the canvas). */
+data class LinkBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    fun union(o: LinkBox) = LinkBox(minOf(left, o.left), minOf(top, o.top), maxOf(right, o.right), maxOf(bottom, o.bottom))
+    fun meets(o: LinkBox) = left < o.right && o.left < right && top < o.bottom && o.top < bottom
+}
+
+/**
+ * The passage a sticky note is about: its place on page [region] (or on the canvas), one box per
+ * line, and its [text], which is empty for an area of the page (a scan, a drawing). It stays where
+ * it is when the note moves. [page] is only filled in for drawing (see `PassageLinks.numbered`).
+ */
+data class PassageLink(val region: String, val boxes: List<LinkBox>, val text: String = "", val page: Int? = null) {
+    val bounds: LinkBox get() = boxes.reduce(LinkBox::union)
+}
+
 /**
  * A sticky note: a coloured square ([fillArgb]) with a folded corner and wrapped text. The text
  * scales with the note when it's resized. [baseHeight] is the size the note was made or resized to;
@@ -131,6 +146,8 @@ data class StickyElement(
     val openHeight: Float = 0f,
     /** When the note was made (clock time in milliseconds); 0 = unknown. */
     val createdAt: Long = 0,
+    /** The passage the note is about, or null. */
+    val link: PassageLink? = null,
 ) : Element() {
     /** The top-left corner of the box (turned with the note). */
     fun topLeft(): Pair<Float, Float> = turned(-width / 2, -height / 2).let { (x, y) -> cx + x to cy + y }

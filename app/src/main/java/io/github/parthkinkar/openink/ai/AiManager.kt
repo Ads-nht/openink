@@ -270,7 +270,7 @@ class AiManager(
                 // Typed text: text boxes and sticky notes.
                 val text = when (e) {
                     is TextElement -> e.text
-                    is io.github.parthkinkar.openink.model.StickyElement -> e.text
+                    is io.github.parthkinkar.openink.model.StickyElement -> listOfNotNull(e.text, e.link?.text).filter { it.isNotBlank() }.joinToString("\n")
                     is io.github.parthkinkar.openink.model.TableElement -> io.github.parthkinkar.openink.canvas.tableText(e)
                     else -> return@mapNotNull null
                 }

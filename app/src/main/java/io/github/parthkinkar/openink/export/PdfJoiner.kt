@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink.export
 
 import io.github.parthkinkar.openink.canvas.OutlineEntry
+import io.github.parthkinkar.openink.model.LinkBox
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -17,21 +18,38 @@ import java.io.RandomAccessFile
  */
 object PdfJoiner {
 
-    /** [outline]: chapters to write into the PDF; they lead to its pages (0-based) and heights from the top. */
-    fun join(parts: List<File>, out: OutputStream, outline: List<OutlineEntry> = emptyList()) {
+    /** A tappable place: [box] on page [from] (0-based, points from its top-left corner) leads to height [y] of page [to]. */
+    class Link(val from: Int, val box: LinkBox, val to: Int, val y: Float)
+
+    /**
+     * [outline]: chapters to write into the PDF; they lead to its pages (0-based) and heights from
+     * the top. [links]: places in it that lead to others.
+     */
+    fun join(parts: List<File>, out: OutputStream, outline: List<OutlineEntry> = emptyList(), links: List<Link> = emptyList()) {
         val w = Counting(out)
         w.text("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n")
         val offsets = ArrayList<Long>().apply { add(0); add(0); add(0) } // 0 = unused, 1 = catalog, 2 = page tree
         val kids = ArrayList<Int>()
         var pages = 0
         val sheets = ArrayList<Leaf>()
+        // The pages' numbers in the new file are needed before the first page is written.
+        var last = offsets.size - 1
+        if (outline.isNotEmpty() || links.isNotEmpty()) for (part in parts) RandomAccessFile(part, "r").use { file ->
+            val table = readTable(file)
+            val catalog = String(file.bytes(table.span(table.root)), Charsets.ISO_8859_1)
+            val tree = Regex("/Pages\\s+(\\d+)\\s+0\\s+R").find(catalog)?.groupValues?.get(1)?.toInt() ?: error("No page tree")
+            val shift = last
+            collectPages(file, table, tree, null, 0) { id, height -> sheets += Leaf(id + shift, height) }
+            last += table.size - 1
+        }
+        /** Page object → the numbers its links get, after everything copied from the parts. */
+        val linksOn = links.withIndex().groupBy({ (_, l) -> sheets[l.from].id }, { (i, _) -> last + 1 + i })
         for (part in parts) RandomAccessFile(part, "r").use { file ->
             val table = readTable(file)
             val shift = offsets.size - 1
             repeat(table.size - 1) { offsets.add(0) }
             val catalog = String(file.bytes(table.span(table.root)), Charsets.ISO_8859_1)
             val treeId = Regex("/Pages\\s+(\\d+)\\s+0\\s+R").find(catalog)?.groupValues?.get(1)?.toInt() ?: error("No page tree")
-            if (outline.isNotEmpty()) collectPages(file, table, treeId, null, 0) { id, height -> sheets += Leaf(id + shift, height) }
             for (id in 1 until table.size) {
                 if (id == table.root || table.offsets[id] <= 0) continue
                 var body = file.bytes(table.span(id))
@@ -42,10 +60,22 @@ object PdfJoiner {
                 }
                 body = renumber(body, shift)
                 if (id == treeId) body = addParent(body)
+                linksOn[id + shift]?.let { ids -> body = withEntry(body, "/Annots [${ids.joinToString(" ") { "$it 0 R" }}]") }
                 offsets[id + shift] = w.count
                 w.write(body)
                 if (body.last() != '\n'.code.toByte()) w.text("\n")
             }
+        }
+        for (l in links) {
+            val on = sheets[l.from]
+            val to = sheets[l.to]
+            fun n(v: Float) = "%.2f".format(java.util.Locale.ROOT, v)
+            offsets += w.count
+            w.text(
+                "${offsets.size - 1} 0 obj\n<</Type /Annot/Subtype /Link/Border [0 0 0]" +
+                    "/Rect [${n(l.box.left)} ${n(on.height - l.box.bottom)} ${n(l.box.right)} ${n(on.height - l.box.top)}]" +
+                    "/Dest [${to.id} 0 R /XYZ null ${n((to.height - l.y).coerceIn(0f, to.height))} null]>>\nendobj\n",
+            )
         }
         offsets[1] = w.count
         val outlineId = offsets.size
@@ -169,10 +199,13 @@ object PdfJoiner {
     }
 
     /** A part's page tree becomes a branch of the new one (object 2). */
-    private fun addParent(tree: ByteArray): ByteArray {
-        val text = String(tree, Charsets.ISO_8859_1)
+    private fun addParent(tree: ByteArray): ByteArray = withEntry(tree, "/Parent 2 0 R")
+
+    /** An object's dictionary with one more entry at its start. */
+    private fun withEntry(obj: ByteArray, entry: String): ByteArray {
+        val text = String(obj, Charsets.ISO_8859_1)
         val at = text.indexOf("<<") + 2
-        return (text.substring(0, at) + "/Parent 2 0 R\n" + text.substring(at)).toByteArray(Charsets.ISO_8859_1)
+        return (text.substring(0, at) + entry + "\n" + text.substring(at)).toByteArray(Charsets.ISO_8859_1)
     }
 
     private fun RandomAccessFile.bytes(span: Pair<Long, Long>): ByteArray {
