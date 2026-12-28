@@ -268,4 +268,3 @@ private fun WhatsNewDialog(onDismiss: () -> Unit) {
         DlgActions { DlgButton("Close", onDismiss, DlgKind.Primary) }
     }
 }
-
