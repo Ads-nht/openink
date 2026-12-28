@@ -25,10 +25,12 @@ import io.github.parthkinkar.openink.storage.writeAtomically
 import io.github.parthkinkar.openink.sync.OpenNotebooks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -48,9 +50,16 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
 
     // ---- Recording -------------------------------------------------------------------------------
 
-    /** The recording being made. [startedAt]: `SystemClock.elapsedRealtime()`. */
-    class Live(val notebookId: String, val id: String, val startedAt: Long, val wallTime: Long) {
-        fun elapsed() = SystemClock.elapsedRealtime() - startedAt
+    /**
+     * The recording being made. [startedAt]: `SystemClock.elapsedRealtime()`, moved on by every pause.
+     * [pausedAt]: how long the recording is, while paused; writing done meanwhile belongs to that moment.
+     */
+    data class Live(
+        val notebookId: String, val id: String, val startedAt: Long, val createdAt: Long,
+        val pausedAt: Long? = null, val bookmarks: List<Bookmark> = emptyList(),
+    ) {
+        val paused get() = pausedAt != null
+        fun elapsed() = pausedAt ?: (SystemClock.elapsedRealtime() - startedAt)
         fun mark() = InkMark(id, elapsed())
     }
 
@@ -72,10 +81,11 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         workDir.mkdirs()
         if (workDir.usableSpace < MIN_SPACE) return "There isn't enough free space on this tablet to record."
         val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(app) else @Suppress("DEPRECATION") MediaRecorder()
         try {
             // Written first, so a recording cut short is found again and put in its notebook.
-            noteFile(id).writeText(JSONObject().put("notebookId", notebookId).put("createdAt", System.currentTimeMillis()).toString())
+            noteFile(id).writeText(note(notebookId, now, emptyList()))
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             r.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -94,10 +104,43 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         }
         recorder = r
         OpenNotebooks.recording += notebookId
-        _live.value = Live(notebookId, id, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        _live.value = Live(notebookId, id, SystemClock.elapsedRealtime(), now)
         runCatching { ContextCompat.startForegroundService(app, Intent(app, RecordingService::class.java)) }
             .onFailure { Log.w(TAG, "No recording service", it) }
         return null
+    }
+
+    private fun note(notebookId: String, createdAt: Long, bookmarks: List<Bookmark>) =
+        JSONObject().put("notebookId", notebookId).put("createdAt", createdAt).put("bookmarks", Bookmarks.write(bookmarks)).toString()
+
+    /** Stops listening until [resume]; the recording stays one file, without the pause. */
+    fun pauseRecording() {
+        val l = _live.value?.takeIf { !it.paused } ?: return
+        runCatching { recorder?.pause() }.onFailure { Log.w(TAG, "Couldn't pause", it); return }
+        _live.value = l.copy(pausedAt = l.elapsed())
+        RecordingService.instance?.refresh()
+    }
+
+    fun resumeRecording() {
+        val l = _live.value ?: return
+        val at = l.pausedAt ?: return
+        runCatching { recorder?.resume() }.onFailure { Log.w(TAG, "Couldn't resume", it); return }
+        _live.value = l.copy(startedAt = SystemClock.elapsedRealtime() - at, pausedAt = null)
+        RecordingService.instance?.refresh()
+    }
+
+    /** Bookmarks the moment being recorded. */
+    fun bookmarkLive() {
+        val l = _live.value ?: return
+        val marked = Bookmarks.add(l.bookmarks, l.elapsed())
+        if (marked === l.bookmarks) return
+        _live.value = l.copy(bookmarks = marked)
+        RecordingService.instance?.refresh()
+        // Kept on disk at once, for a recording that is cut short.
+        scope.launch(DiskDispatcher) {
+            runCatching { writeAtomically(noteFile(l.id)) { it.write(note(l.notebookId, l.createdAt, marked).toByteArray()) } }
+                .onFailure { Log.w(TAG, "Couldn't keep a bookmark", it) }
+        }
     }
 
     /** Ends the recording and puts it in its notebook. */
@@ -106,7 +149,7 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         endRecorder()
         _saving.update { it + l.notebookId }
         scope.launch {
-            putAway(l.id)
+            putAway(l.id, l.bookmarks)
             _saving.update { it - l.notebookId }
             if (_live.value?.notebookId != l.notebookId) OpenNotebooks.recording -= l.notebookId
         }
@@ -142,7 +185,7 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
     }
 
     /** Turns `files/recording/<id>` into a recording of its notebook. */
-    private suspend fun putAway(id: String) {
+    private suspend fun putAway(id: String, bookmarks: List<Bookmark>? = null) {
         val saved = withContext(Dispatchers.IO) {
             runCatching {
                 val note = JSONObject(noteFile(id).readText())
@@ -157,7 +200,8 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
                     val store = app.notebookStore
                     if (store.notebookDir(notebookId).exists()) {
                         val list = store.readRecordings(notebookId)
-                        val rec = Recording(id, RecordingIndex.nextName(list), note.optLong("createdAt"), length)
+                        val rec = Recording(id, RecordingIndex.nextName(list), note.optLong("createdAt"), length,
+                            (bookmarks ?: Bookmarks.parse(note.optJSONArray("bookmarks"))).map { it.copy(ms = it.ms.coerceAtMost(length)) }.distinctBy { it.ms })
                         val to = File(store.recordingsDir(notebookId).apply { mkdirs() }, rec.fileName)
                         check(packed.renameTo(to)) { "Couldn't move the recording" }
                         store.writeRecordings(notebookId, list.filter { it.id != id } + rec)
@@ -245,13 +289,29 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
 
     fun delete(notebookId: String, rec: Recording) {
         if (_player.value?.recording?.id == rec.id) closePlayer()
-        edit(notebookId) { l -> l.filter { it.id != rec.id }.also { file(notebookId, rec).delete() } }
+        measuring?.let { (which, job) -> if (which == rec.id) job.cancel() }
+        edit(notebookId) { l -> l.filter { it.id != rec.id }.also { file(notebookId, rec).delete(); quietFile(rec.id).delete() } }
+    }
+
+    // ---- Bookmarks of the recording in the player ------------------------------------------------
+
+    /** Bookmarks the moment being played. */
+    fun bookmarkPlayed() { val at = position(); editBookmarks { Bookmarks.add(it, at) } }
+    fun renameBookmark(ms: Long, name: String) = editBookmarks { Bookmarks.rename(it, ms, name) }
+    fun deleteBookmark(ms: Long) = editBookmarks { Bookmarks.delete(it, ms) }
+
+    private fun editBookmarks(change: (List<Bookmark>) -> List<Bookmark>) {
+        val p = _player.value ?: return
+        val now = change(p.recording.bookmarks)
+        if (now == p.recording.bookmarks) return
+        _player.value = p.copy(recording = p.recording.copy(bookmarks = now))
+        edit(p.notebookId) { l -> l.map { if (it.id == p.recording.id) it.copy(bookmarks = now) else it } }
     }
 
     // ---- Playing ---------------------------------------------------------------------------------
 
-    /** The recording open in the player bar. */
-    data class Player(val notebookId: String, val recording: Recording, val playing: Boolean, val speed: Float)
+    /** The recording open in the player bar. [quiet]: its quiet parts, null until they're known. */
+    data class Player(val notebookId: String, val recording: Recording, val playing: Boolean, val speed: Float, val quiet: List<Quiet>? = null)
 
     private val _player = MutableStateFlow<Player?>(null)
     val player: StateFlow<Player?> = _player.asStateFlow()
@@ -279,8 +339,40 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         m.setOnErrorListener { _, what, extra -> Log.w(TAG, "Player error $what/$extra"); closePlayer(); true }
         media = m
         _player.value = Player(notebookId, rec.copy(durationMs = m.duration.toLong().takeIf { it > 0 } ?: rec.durationMs), false, speed)
+        findQuiet(file(notebookId, rec), rec.id)
         play()
         return true
+    }
+
+    // Quiet parts: measured once per recording, when it's first opened in the player, and kept in the
+    // cache. The sound itself is never changed.
+    private fun quietFile(id: String) = File(app.cacheDir, "quiet/$id.json")
+    /** What is being measured. It goes on when the player closes, so a long lecture is ready the next time. */
+    private var measuring: Pair<String, Job>? = null
+
+    private fun findQuiet(sound: File, id: String) {
+        measuring?.let { (which, job) -> if (which == id && job.isActive) return else job.cancel() }
+        measuring = id to scope.launch {
+            val quiet = withContext(Dispatchers.IO) {
+                runCatching { Silence.parse(quietFile(id).readText()) }.getOrNull() ?: runCatching {
+                    LoudnessReader.read(sound) { isActive }?.let(Silence::find)?.also { q ->
+                        runCatching { writeAtomically(quietFile(id)) { it.write(Silence.write(q).toByteArray()) } }
+                    }
+                }.onFailure { Log.w(TAG, "Couldn't measure $id", it) }.getOrDefault(emptyList())
+            } ?: return@launch
+            _player.update { if (it?.recording?.id == id) it.copy(quiet = quiet) else it }
+        }
+    }
+
+    private val skipping get() = app.settings.state.value.skipSilence
+    private val main = Handler(Looper.getMainLooper())
+    /** While playing: jumps to the end of a quiet part when one is reached. */
+    private val skipQuiet = object : Runnable {
+        override fun run() {
+            val p = _player.value?.takeIf { it.playing } ?: return
+            if (skipping && seekingTo == null) p.quiet?.let { Silence.jump(it, position()) }?.let(::seek)
+            main.postDelayed(this, 50)
+        }
     }
 
     fun position(): Long {
@@ -300,6 +392,8 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         m.start()
         applySpeed()
         _player.update { it?.copy(playing = true) }
+        main.removeCallbacks(skipQuiet)
+        main.post(skipQuiet)
     }
 
     fun pause() {
@@ -315,7 +409,8 @@ class RecordingManager(private val app: OpeninkApp, private val scope: Coroutine
         media?.seekTo(to, MediaPlayer.SEEK_CLOSEST)
     }
 
-    fun skip(by: Long) = seek(position() + by)
+    /** With quiet parts skipped, only what is heard counts: 10 seconds back never land in one. */
+    fun skip(by: Long) = seek(_player.value?.quiet?.takeIf { skipping }?.let { Silence.move(it, position(), by) } ?: (position() + by))
 
     /** 0.75x to 2x; voices keep their pitch. Stays for the next recordings, until the app closes. */
     fun setSpeed(value: Float) {
