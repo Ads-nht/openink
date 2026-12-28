@@ -301,6 +301,29 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         notifyUserScroll()
     }
 
+    // ---- Fast-scroll handle ([FastScroll]) ---------------------------------------------------
+
+    /** How many screen pixels the pages can be scrolled up and down. */
+    private fun scrollRoom() = totalHeight * scale - (height - padTop - padBottom)
+
+    /** How far the notebook is scrolled, 0 to 1; null when all of it fits on the screen. */
+    fun scrollShare(): Float? = scrollRoom().takeIf { it > 1f && height > 0 }?.let { ((padTop - offsetY) / it).coerceIn(0f, 1f) }
+
+    fun scrollToShare(share: Float) {
+        val room = scrollRoom()
+        if (room <= 1f) return
+        stopFling()
+        offsetY = padTop - share * room
+        clampViewport()
+        notifyUserScroll()
+    }
+
+    /** Where the notebook is scrolled to when a bookmarked page is at the top. */
+    fun bookmarkShares(): List<Float> {
+        val room = scrollRoom()
+        return if (room <= 1f) emptyList() else pages.indices.filter { pages[it].page.bookmarked }.map { (tops[it] * scale / room).coerceIn(0f, 1f) }
+    }
+
     override fun currentPaperArgb(): Int = currentPageStyle().paperArgb
 
     override fun currentPaperDark() = pages.getOrNull(currentPageIndex())?.let { paperDark(it.page) } ?: false
