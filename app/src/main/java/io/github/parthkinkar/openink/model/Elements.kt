@@ -9,7 +9,7 @@ package io.github.parthkinkar.openink.model
  * a new kind only has to say how it's drawn (canvas/ElementPainter.kt) and saved (ElementCodec).
  *
  * Elements are immutable: an edit replaces the element with a changed copy (same [id]), which keeps
- * undo simple. They are drawn underneath the ink, so you can write on pictures and PDF pages.
+ * undo simple. Only tape sits above the ink. Other objects can be written on.
  */
 sealed class Element {
     abstract val id: String

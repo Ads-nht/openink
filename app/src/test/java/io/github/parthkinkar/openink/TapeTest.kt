@@ -2,6 +2,7 @@ package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.canvas.ObjectEraser
 import io.github.parthkinkar.openink.canvas.TapeErase
+import io.github.parthkinkar.openink.canvas.TapeTap
 import io.github.parthkinkar.openink.canvas.TapeReveal
 import io.github.parthkinkar.openink.canvas.strip
 import io.github.parthkinkar.openink.model.TapePattern
@@ -77,6 +78,20 @@ class TapeTest {
         ink.clear()
         swipe.finish(false)
         assertTrue(ink.isEmpty())
+    }
+
+    @Test fun onlyAShortSinglePointerTapCanToggle() {
+        val tap = TapeTap(0f, 0f, 8)
+        tap.sample(3f, 4f)
+        assertTrue(tap.accepts(quick = true, palm = false))
+        assertFalse(tap.accepts(quick = false, palm = false))
+        assertFalse(tap.accepts(quick = true, palm = true))
+        tap.sample(30f, 0f)
+        tap.sample(0f, 0f)
+        assertFalse(tap.accepts(quick = true, palm = false))
+        val pinch = TapeTap(0f, 0f, 8)
+        pinch.cancel()
+        assertFalse(pinch.accepts(quick = true, palm = false))
     }
 
     @Test fun cancellationDropsAllPendingRemovals() {

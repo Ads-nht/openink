@@ -127,7 +127,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
     }
 
-    private fun tapeAt(sx: Float, sy: Float): TapeElement? {
+    private fun tapeAt(sx: Float, sy: Float): Pair<String, TapeElement>? {
         if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
@@ -137,7 +137,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (regionWidth(region.key)?.let { u !in 0f..it } == true ||
                 regionHeight(region.key)?.let { v !in 0f..it } == true) continue
             for (e in region.elements.asReversed()) {
-                if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, u, v, u, v, 0f)) return e
+                if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, u, v, u, v, 0f)) return region.key to e
             }
         }
         return null
@@ -711,6 +711,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     override fun onDetachedFromWindow() {
+        reveal.hover(null)
         super.onDetachedFromWindow()
         pacer.release()
     }
@@ -771,8 +772,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val top = ys.min() - margin
         val right = xs.max() + margin
         val bottom = ys.max() + margin
+        val regions = regionsIn(left, top, right, bottom)
+        // A scribble is an ink shortcut. Never let it erase through a study cover.
+        for (region in regions) {
+            val x = region.originX
+            val y = region.originY
+            for (e in region.elements) if (e is TapeElement && (0 until n - 1).any { i ->
+                ObjectEraser.touches(e, xs[i] - x, ys[i] - y, xs[i + 1] - x, ys[i + 1] - y, reach)
+            }) return false
+        }
         val changes = mutableListOf<RegionChange>()
-        for (region in regionsIn(left, top, right, bottom)) {
+        for (region in regions) {
             val ox = region.originX
             val oy = region.originY
             val area = RectF(left - ox, top - oy, right - ox, bottom - oy)
@@ -860,7 +870,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             if (reveal.hover(null)) redraw()
             tapeTarget = tapeAt(event.x, event.y)
-            tapeMoved = false
+            tapeTap = null
             lastTouchAt = SystemClock.uptimeMillis()
             followAnim?.cancel()
             val stylus = isStylus(event.getToolType(0))
@@ -890,16 +900,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     removeCallbacks(longPress)
-                    fingerDownX = event.x
-                    fingerDownY = event.y
+                    tapeTap = TapeTap(event.x, event.y, ViewConfiguration.get(context).scaledTouchSlop)
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> tapeMoved = true
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tapeTap?.cancel()
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    val slop = ViewConfiguration.get(context).scaledTouchSlop
-                    for (h in 0 until event.historySize) {
-                        if (hypot(event.getHistoricalX(h) - fingerDownX, event.getHistoricalY(h) - fingerDownY) > slop) tapeMoved = true
+                    val i = event.findPointerIndex(activePointerId)
+                    if (i >= 0) {
+                        for (h in 0 until event.historySize) tapeTap?.sample(event.getHistoricalX(i, h), event.getHistoricalY(i, h))
+                        tapeTap?.sample(event.getX(i), event.getY(i))
                     }
-                    if (hypot(event.x - fingerDownX, event.y - fingerDownY) > slop) tapeMoved = true
                 }
             }
         }
@@ -1044,8 +1053,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             gutterPan -> startPan(event, index, gutter = true)
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
-            tool == Tool.TAPE || tool == Tool.SHAPE && tapeTarget == null -> startShape(event, index, stylus)
-            tapeTarget != null -> startPan(event, index)
+            tapeTarget != null && tool != Tool.TAPE -> startPan(event, index)
+            tool == Tool.TAPE || tool == Tool.SHAPE -> startShape(event, index, stylus)
             tool == Tool.TEXT || tool == Tool.STICKY -> startTextTap(event, index, stylus)
             tool == Tool.LASER -> startLaser(event, index, stylus)
             tool == Tool.TABLE -> startTable(event, index, stylus)
@@ -2548,7 +2557,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 endErase(canceled)
                 if (eraseWithTool && !canceled) onEraserLifted()
             }
-            Mode.LASSO -> endLasso()
+            Mode.LASSO -> {
+                val cancelled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (tapeTarget != null && tapeTap?.moved == false) {
+                    cancelLasso()
+                    if (!cancelled) tapTape(event)
+                } else endLasso()
+            }
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
             Mode.PAN, Mode.GUTTER_PAN -> {
                 val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
@@ -2615,6 +2630,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun resetPointer() {
         tapeTarget = null
+        tapeTap = null
         removeCallbacks(holdStill)
         pacer.drop()
         stabilizer = null
@@ -3145,6 +3161,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (e) {
                 is TextElement -> e.copy(colorArgb = colorArgb)
                 is StickyElement -> e.copy(textArgb = colorArgb)
+                is TapeElement -> e.copy(color = colorArgb or 0xFF000000.toInt())
                 is TableElement -> e.copy(borderArgb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
                 // A picture's colour is its border's; picking one adds a thin border if it had none.
@@ -3431,7 +3448,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for (item in selection) {
             val region = region(item.key, create = false) ?: continue
             item.stroke?.let { if (region.strokes.remove(it)) changes.remove(item.key, it) }
-            item.element?.let { if (region.elements.remove(it)) changes.removeElement(item.key, it) }
+            item.element?.let {
+                if (region.elements.remove(it)) {
+                    if (it is TapeElement) reveal.forget(it.id)
+                    changes.removeElement(item.key, it)
+                }
+            }
         }
         changes.commit()
         clearSelection()
@@ -4871,15 +4893,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         val hovering = event.actionMasked == MotionEvent.ACTION_HOVER_ENTER || event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
         val tape = if (hovering && mode == Mode.IDLE && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) tapeAt(event.x, event.y) else null
-        if (reveal.hover(tape?.id)) redraw()
+        if (reveal.hover(tape?.second?.id)) redraw()
         if (isStylus(event.getToolType(0))) {
             lastStylusTime = event.eventTime
             onPenSeen()
             if (event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) onPenOverPage()
             removeCallbacks(longPress)
-            watchStickyPeek(event)
-            watchLinkHover(event)
-            watchPassageHover(event)
+            if (tape != null) {
+                endStickyPeek()
+                endLinkHover()
+                endPassageHover()
+            } else {
+                watchStickyPeek(event)
+                watchLinkHover(event)
+                watchPassageHover(event)
+            }
             watchHoverDot(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
@@ -5365,23 +5393,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var shapeEndX = 0f
     private var shapeEndY = 0f
 
-    private var tapeTarget: TapeElement? = null
-    private var tapeMoved = false
+    private var tapeTarget: Pair<String, TapeElement>? = null
+    private var tapeTap: TapeTap? = null
     private var drawingTape: TapeStyle? = null
     private var tapePage: RectF? = null
 
     private fun tapTape(event: MotionEvent) {
-        val tape = tapeTarget ?: return
-        if (tapeMoved || event.actionMasked != MotionEvent.ACTION_UP ||
-            event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) return
-        if (!isStylus(event.getToolType(0)) && (event.touchMajor > PALM_DP * density || penNear)) return
-        reveal.tap(tape.id)
+        val (key, tape) = tapeTarget ?: return
+        if (event.actionMasked != MotionEvent.ACTION_UP) return
+        val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+        val palm = !isStylus(event.getToolType(0)) && (event.touchMajor > PALM_DP * density || penNear)
+        if (tapeTap?.accepts(quick, palm) != true) return
+        if (mode == Mode.LASSO) selectObject(key, tape) else reveal.tap(tape.id)
         redraw()
     }
 
     private fun draggedTape(): TapeElement? {
         val style = drawingTape ?: return null
-        if (!tapeMoved) return null
+        if (tapeTap?.moved != true) return null
         val page = tapePage
         if (page == null) return style.strip(newId(), shapeStartX, shapeStartY, shapeEndX, shapeEndY)
         if (!page.contains(shapeStartX, shapeStartY)) return null

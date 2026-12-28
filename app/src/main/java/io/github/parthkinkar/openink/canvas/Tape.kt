@@ -43,6 +43,21 @@ internal class TapeReveal {
     }
 }
 
+/** Once a gesture leaves the tap slop it cannot become a tap again by returning. */
+internal class TapeTap(private val x: Float, private val y: Float, private val slop: Int) {
+    var moved = false
+        private set
+    private var cancelled = false
+
+    fun sample(sx: Float, sy: Float) {
+        if (hypot(sx - x, sy - y) > slop) moved = true
+    }
+
+    fun cancel() { cancelled = true }
+
+    fun accepts(quick: Boolean, palm: Boolean) = !cancelled && !moved && quick && !palm
+}
+
 /**
  * The first tape hit makes the entire swipe tape-only. Restore earlier edits in their
  * original order, including partial stroke cuts. Stage removals until a clean lift.
@@ -53,10 +68,11 @@ internal class TapeErase {
     val tapeOnly get() = hits.isNotEmpty()
 
     fun <T> snapshot(key: String, items: MutableList<T>) {
-        restore.getOrPut(key) {
-            val before = items.toList()
-            val undo = { items.clear(); items.addAll(before); Unit }
-            undo
+        if (key in restore) return
+        val before = items.toList()
+        restore[key] = {
+            items.clear()
+            items.addAll(before)
         }
     }
 
