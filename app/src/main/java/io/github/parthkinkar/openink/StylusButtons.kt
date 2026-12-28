@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.SharedFlow
  *
  * The Moto Pen Pro sends its side button over Bluetooth as Motorola's own key codes: 600 single
  * click (the system takes it for its pen menu), 601 double click, 603/604 press-and-hold. Only the
- * double click reaches the app whole, so that's the one we use. Other pens will need their own codes.
+ * double click reaches the app whole, so that's the one we use. Honor's pencils: see [HonorPencil].
  */
 object StylusButtons {
     private const val MOTO_PEN_DOUBLE_CLICK = 601
@@ -20,6 +20,11 @@ object StylusButtons {
 
     /** Set while a screen reacts to the button (the editor); otherwise key events pass through. */
     var listening = false
+
+    /** A double click that came some other way than as a key. */
+    fun doubleTapped() {
+        if (listening) _doubleClicks.tryEmit(Unit)
+    }
 
     /** Returns true if the key event was the pen button and has been handled. */
     fun handle(event: KeyEvent): Boolean {

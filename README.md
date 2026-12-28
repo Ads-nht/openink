@@ -43,6 +43,8 @@ is about 47 MB; AI models are separate, optional downloads.
   (Jetpack Ink). Line width follows stylus pressure (you can switch
   that off); a finger draws at a fixed width. **Stylus only** turns itself on the first time you use
   a pen, so a resting hand scrolls instead of drawing
+- **Pen buttons**: with an S Pen and many others, hold the button to erase. On the Moto Pen Pro and
+  Honor pencils (tried with the Choice Pencil), a double press switches to the eraser and back
 - **Scroll with the pen** by dragging beside the page, with the pen, highlighter or sticky notes. On
   the page they work as usual
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
