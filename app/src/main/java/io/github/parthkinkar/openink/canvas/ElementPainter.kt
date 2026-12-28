@@ -130,6 +130,24 @@ object ElementPainter {
         canvas.restoreToCount(save)
     }
 
+    /** Interactive preview only. The alpha is applied to the whole tape (pattern included),
+     * with a bounded local layer; static painting always uses [draw] and remains opaque.
+     */
+    fun drawTapePreview(canvas: Canvas, tape: TapeElement, alpha: Int) {
+        if (alpha >= 255) {
+            draw(canvas, tape, null)
+            return
+        }
+        val save = canvas.save()
+        canvas.translate(tape.cx, tape.cy)
+        canvas.rotate(tape.rotation)
+        val box = RectF(-tape.width / 2, -tape.height / 2, tape.width / 2, tape.height / 2)
+        val layer = canvas.saveLayerAlpha(box, alpha.coerceIn(0, 255))
+        drawTape(canvas, box, tape)
+        canvas.restoreToCount(layer)
+        canvas.restoreToCount(save)
+    }
+
     private fun drawTape(canvas: Canvas, box: RectF, tape: TapeElement) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tape.opaqueColor }
         canvas.drawRect(box, paint)

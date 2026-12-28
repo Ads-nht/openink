@@ -43,6 +43,40 @@ internal class TapeReveal {
     }
 }
 
+/** A brief view-only fade retains the strip's visual identity while exposing the answer.
+ * The persisted model and all static renderers still draw a completely opaque cover.
+ */
+internal class TapeFade {
+    data class Frame(val alpha: Int, val animating: Boolean)
+    private data class Transition(val from: Int, val to: Int, val at: Long)
+    private val entries = mutableMapOf<String, Transition>()
+
+    private fun frameAt(t: Transition, now: Long): Frame {
+        val progress = ((now - t.at).toFloat() / 150f).coerceIn(0f, 1f)
+        return Frame((t.from + (t.to - t.from) * progress).toInt().coerceIn(0, 255), progress < 1f)
+    }
+
+    fun frame(id: String, revealed: Boolean, now: Long): Frame {
+        val target = if (revealed) 44 else 255
+        val previous = entries[id]
+        if (previous == null && !revealed) return Frame(255, false)
+        val transition = if (previous == null || previous.to != target) {
+            val start = previous?.let { frameAt(it, now).alpha } ?: 255
+            if (start == target) {
+                if (!revealed) entries.remove(id)
+                return Frame(target, false)
+            }
+            Transition(start, target, now).also { entries[id] = it }
+        } else previous
+        val frame = frameAt(transition, now)
+        if (!frame.animating && !revealed) entries.remove(id)
+        return frame
+    }
+
+    fun forget(id: String) { entries.remove(id) }
+    fun clear() { entries.clear() }
+}
+
 /** Once a gesture leaves the tap slop it cannot become a tap again by returning. */
 internal class TapeTap(private val x: Float, private val y: Float, private val slop: Int) {
     var moved = false

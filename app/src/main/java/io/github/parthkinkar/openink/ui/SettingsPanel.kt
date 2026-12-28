@@ -528,7 +528,8 @@ private fun ToolList(settings: AppSettings, repo: SettingsRepository) {
                             },
                         )
                         Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(c.field), contentAlignment = Alignment.Center) {
-                            SymIcon(tool.sym(), size = 18.dp, tint = if (hidden) c.textFaint else c.text)
+                            if (tool == ToolId.TAPE) TapeGlyph(if (hidden) c.textFaint else c.text, androidx.compose.ui.graphics.Color(0xFFF2C94C), glyphSize = 18.dp)
+                            else SymIcon(tool.sym(), size = 18.dp, tint = if (hidden) c.textFaint else c.text)
                         }
                         Text(
                             tool.label,

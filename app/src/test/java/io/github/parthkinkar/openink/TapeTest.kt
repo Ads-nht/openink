@@ -2,6 +2,7 @@ package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.canvas.ObjectEraser
 import io.github.parthkinkar.openink.canvas.TapeErase
+import io.github.parthkinkar.openink.canvas.TapeFade
 import io.github.parthkinkar.openink.canvas.TapeTap
 import io.github.parthkinkar.openink.canvas.TapeReveal
 import io.github.parthkinkar.openink.canvas.strip
@@ -51,6 +52,32 @@ class TapeTest {
         state.tap("a")
         state.clear()
         assertFalse(state.revealed("a"))
+    }
+
+    @Test fun peekFadesToReadableTranslucencyAndClosesToOpaque() {
+        val fade = TapeFade()
+        assertEquals(TapeFade.Frame(255, false), fade.frame("a", false, 0))
+        assertEquals(TapeFade.Frame(255, true), fade.frame("a", true, 10))
+        assertTrue(fade.frame("a", true, 85).alpha in 45..254)
+        assertEquals(TapeFade.Frame(44, false), fade.frame("a", true, 160))
+        assertEquals(TapeFade.Frame(44, true), fade.frame("a", false, 200))
+        assertEquals(TapeFade.Frame(255, false), fade.frame("a", false, 350))
+        assertEquals(TapeFade.Frame(255, false), fade.frame("b", false, 350))
+    }
+
+    @Test fun interruptedFadeStartsFromCurrentAlphaAndResetClosesImmediately() {
+        val fade = TapeFade()
+        fade.frame("a", true, 0)
+        val mid = fade.frame("a", true, 60)
+        assertEquals(mid.alpha, fade.frame("a", false, 60).alpha)
+        val returnFrame = fade.frame("a", false, 90)
+        assertTrue(returnFrame.alpha > mid.alpha)
+        assertEquals(returnFrame.alpha, fade.frame("a", true, 90).alpha)
+        fade.forget("a")
+        assertEquals(TapeFade.Frame(255, false), fade.frame("a", false, 91))
+        fade.frame("b", true, 0)
+        fade.clear()
+        assertEquals(TapeFade.Frame(255, false), fade.frame("b", false, 200))
     }
 
     @Test fun fastSwipeAndRotatedCornerUseTheActualStrip() {

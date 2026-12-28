@@ -118,13 +118,39 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     var tapeStyle = TapeStyle()
     private val reveal = TapeReveal()
+    private val tapeFade = TapeFade()
+    private var tapeFramePending = false
     private val tapeErase = TapeErase()
+    private val tapeFrame = Runnable {
+        tapeFramePending = false
+        if (isAttachedToWindow) redraw()
+    }
 
     protected fun drawTapes(canvas: Canvas, elements: List<Element>, night: Boolean) {
-        val covers = elements.filter { it is TapeElement && !isHidden(it) && !reveal.revealed(it.id) && !tapeErase.pending(it.id) }
-        if (covers.isNotEmpty()) NightMode.drawElements(canvas, covers, night, nightInvertsPictures) {
-            ElementPainter.draw(canvas, it, null)
+        val covers = elements.filterIsInstance<TapeElement>().filter { !isHidden(it) && !tapeErase.pending(it.id) }
+        if (covers.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        NightMode.drawElements(canvas, covers, night, nightInvertsPictures) { element ->
+            val tape = element as TapeElement
+            val frame = tapeFade.frame(tape.id, reveal.revealed(tape.id), now)
+            ElementPainter.drawTapePreview(canvas, tape, frame.alpha)
+            if (frame.animating && !tapeFramePending) {
+                tapeFramePending = true
+                postOnAnimation(tapeFrame)
+            }
         }
+    }
+
+    private fun forgetTapeReveal(id: String) {
+        reveal.forget(id)
+        tapeFade.forget(id)
+    }
+
+    private fun clearTapeReveals() {
+        reveal.clear()
+        tapeFade.clear()
+        removeCallbacks(tapeFrame)
+        tapeFramePending = false
     }
 
     private fun tapeAt(sx: Float, sy: Float): Pair<String, TapeElement>? {
@@ -183,6 +209,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) {
             if (field == value) return
             field = value
+            if (value) clearTapeReveals()
             clearSelection()
             clearTextSelection()
             redraw()
@@ -711,7 +738,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     override fun onDetachedFromWindow() {
-        reveal.hover(null)
+        clearTapeReveals()
         super.onDetachedFromWindow()
         pacer.release()
     }
@@ -2383,7 +2410,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for ((key, tape) in tapeErase.finish(cancelled)) {
             val region = region(key, create = false) ?: continue
             if (region.elements.remove(tape)) {
-                reveal.forget(tape.id)
+                forgetTapeReveal(tape.id)
                 trackElementChange(key, tape, null)
                 markModified(key)
             }
@@ -3450,7 +3477,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             item.stroke?.let { if (region.strokes.remove(it)) changes.remove(item.key, it) }
             item.element?.let {
                 if (region.elements.remove(it)) {
-                    if (it is TapeElement) reveal.forget(it.id)
+                    if (it is TapeElement) forgetTapeReveal(it.id)
                     changes.removeElement(item.key, it)
                 }
             }
@@ -5645,7 +5672,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     protected fun clearHistory() {
-        reveal.clear()
+        clearTapeReveals()
         undoStack.clear()
         redoStack.clear()
         notifyHistory()
@@ -5658,7 +5685,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
         clearSelection() // first: a slider still open adds its change as a step of its own
         val edit = from.removeLastOrNull() ?: return
-        if (edit.structure != null) reveal.clear()
+        if (edit.structure != null) clearTapeReveals()
         if (edit.structure != null) beforePagesStep()
         edit.structure?.let { if (reverse) it.undo() else it.redo() }
         for (change in edit.changes) {
@@ -5667,7 +5694,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             region.strokes.removeAll(remove.toSet())
             region.strokes.addAll(add)
             val (removeE, addE) = if (reverse) change.addedElements to change.removedElements else change.removedElements to change.addedElements
-            removeE.filterIsInstance<TapeElement>().forEach { reveal.forget(it.id) }
+            removeE.filterIsInstance<TapeElement>().forEach { forgetTapeReveal(it.id) }
             region.elements.removeAll(removeE.toSet())
             region.elements.addAll(addE)
             markModified(change.key)

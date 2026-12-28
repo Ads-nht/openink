@@ -719,6 +719,33 @@ internal fun Toolbar(
     }
 }
 
+/** A small patterned tape strip, not an eye/visibility icon. */
+@Composable
+internal fun TapeGlyph(outline: Color, fill: Color, glyphSize: Dp = 23.dp) {
+    Canvas(Modifier.size(glyphSize)) {
+        val w = size.width
+        val h = size.height
+        val tape = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * .08f, h * .25f); lineTo(w * .22f, h * .33f)
+            lineTo(w * .36f, h * .25f); lineTo(w * .50f, h * .33f)
+            lineTo(w * .64f, h * .25f); lineTo(w * .78f, h * .33f)
+            lineTo(w * .92f, h * .25f); lineTo(w * .92f, h * .75f)
+            lineTo(w * .78f, h * .67f); lineTo(w * .64f, h * .75f)
+            lineTo(w * .50f, h * .67f); lineTo(w * .36f, h * .75f)
+            lineTo(w * .22f, h * .67f); lineTo(w * .08f, h * .75f); close()
+        }
+        drawPath(tape, fill)
+        drawPath(tape, outline, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.3.dp.toPx()))
+        for (x in listOf(.26f, .50f, .74f)) {
+            val cx = w * x
+            val cy = h * .50f
+            val d = w * .065f
+            drawLine(outline, androidx.compose.ui.geometry.Offset(cx - d, cy), androidx.compose.ui.geometry.Offset(cx + d, cy), 1.dp.toPx())
+            drawLine(outline, androidx.compose.ui.geometry.Offset(cx, cy - d), androidx.compose.ui.geometry.Offset(cx, cy + d), 1.dp.toPx())
+        }
+    }
+}
+
 /** A tool's toolbar icon; [outline] is its line colour. */
 @Composable
 private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
@@ -727,7 +754,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
         ToolId.LASSO -> LassoIcon(outline)
-        ToolId.TAPE -> SymIcon(Sym.VisibilityOff, size = 21.dp, tint = outline)
+        ToolId.TAPE -> TapeGlyph(outline, Color(tape.color or 0xFF000000.toInt()).fillAt(night))
         ToolId.SHAPE -> SymIcon(Sym.Category, size = 21.dp, tint = outline)
         ToolId.TEXT -> SymIcon(Sym.TextFields, size = 21.dp, tint = outline)
         ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
@@ -989,7 +1016,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     tune("Tape", Sym.VisibilityOff) {
                         Text("Thickness  ${tape.thickness.toInt()} pt", color = Oi.colors.text, style = BarTextStrong)
                         OiSlider((tape.thickness - 4f) / 68f, { onTape(tape.copy(thickness = 4f + 68f * it)) }, Modifier.fillMaxWidth())
-                        Text("Drag to cover. Tap to toggle or hover to peek. Exports keep the cover but still contain the answer.", color = Oi.colors.textMuted, style = BarText)
+                        Text("Drag to cover. Tap or hover to fade and reveal the answer. Exports keep the cover but still contain the answer.", color = Oi.colors.textMuted, style = BarText)
                     }
                 }
                 Tool.SPACE -> {
