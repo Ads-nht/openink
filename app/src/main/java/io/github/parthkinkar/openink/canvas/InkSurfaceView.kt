@@ -3236,6 +3236,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun selectionHasImages() = selection.any { it.element is ImageElement }
     fun selectionCount() = selection.size
+    /** Tapes alone are selected: Thickness is then how wide the strips are. */
+    fun selectionOnlyTapes() = selection.isNotEmpty() && selection.all { it.element is TapeElement }
+    fun selectedTape(): TapeElement? = selection.firstNotNullOfOrNull { it.element as? TapeElement }
     fun selectionOnlyImages() = selection.isNotEmpty() && selection.all { it.element is ImageElement }
     /** The first selected picture (for the sliders' starting values). */
     fun selectedImage(): ImageElement? = selection.firstNotNullOfOrNull { it.element as? ImageElement }
@@ -3259,11 +3262,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val e = item.element ?: return@map item
             val (_, original) = originals[e.id] ?: return@map item
             val region = region(item.key, create = false) ?: return@map item
-            val updated = change(original).placed(e.cx, e.cy, e.width, e.height, e.rotation)
+            val changed = change(original)
+            // A tape's thickness is its box's height, so that one comes from the change.
+            val updated = changed.placed(e.cx, e.cy, e.width, if (e is TapeElement) changed.height else e.height, e.rotation)
             val i = region.elements.indexOfFirst { it.id == e.id }
             if (i >= 0) region.elements[i] = updated
             Selected(item.key, element = updated)
         }
+        recomputeSelectionBounds()
         redraw()
     }
 
@@ -3287,6 +3293,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Selected(key, element = original)
             }
         }
+        recomputeSelectionBounds()
         if (commit) changes.commit() else redraw()
     }
 

@@ -90,6 +90,10 @@ is about 47 MB; AI models are separate, optional downloads.
   and first words. Tap those to jump to the passage, or tap the passage to go to its note; hold the
   pen above either one to see a line between them. Notes you already have can be linked too. In
   exported PDFs, tapping the page and words in a note jumps to the passage
+- **Tape** for revising: drag a strip over an answer, then tap it to uncover or cover it again, also in
+  View only. Hold the pen above a strip to peek. Pick its colour, thickness and pattern. The eraser
+  takes the whole strip and leaves the writing under it. Reopened notes and exports show the strips
+  covered, but an exported PDF still holds the text under them, so don't use tape to hide secrets
 - **Ruler**, alongside any tool: a straight edge, a protractor (180° or 360°) or a set square
   (60°/30°, 45°/45°, 30°/60°), in centimetres or inches at the page's real size. The pen and
   highlighter follow its edges and arcs for straight lines and circles, with a live length or angle

@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.parthkinkar.openink.canvas.Brushes
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.model.TapeElement
+import io.github.parthkinkar.openink.model.TapeStyle
 import io.github.parthkinkar.openink.canvas.FavouritePen
 import io.github.parthkinkar.openink.canvas.PenSpec
 import io.github.parthkinkar.openink.canvas.PenType
@@ -170,7 +172,7 @@ fun SelectionActionBar(
         when (slider ?: return) {
             BarSlider.ROTATE -> surface.endRotatePreview(commit = true)
             BarSlider.TIDY -> surface.endTidyPreview(commit = true)
-            BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER, BarSlider.BORDER -> surface.endImagePreview(commit = true)
+            BarSlider.CORNERS, BarSlider.OPACITY, BarSlider.OUTER, BarSlider.BORDER, BarSlider.TAPE -> surface.endImagePreview(commit = true)
             BarSlider.THICKNESS -> {}
         }
         slider = null
@@ -182,6 +184,7 @@ fun SelectionActionBar(
         BarSlider.OPACITY -> surface.previewImages { it.copy(opacity = v / 100f) }
         BarSlider.OUTER -> surface.previewElements { if (it is io.github.parthkinkar.openink.model.TableElement) it.copy(outerBorderWidth = v / 10f) else it }
         BarSlider.BORDER -> surface.previewImages { it.copy(borderWidth = v / 2f) }
+        BarSlider.TAPE -> surface.previewElements { if (it is TapeElement) it.copy(height = v) else it }
         // Strokes can't be previewed live: the width is set when the finger lifts.
         BarSlider.THICKNESS -> {}
     }
@@ -205,6 +208,7 @@ fun SelectionActionBar(
             BarSlider.OPACITY -> ((image?.opacity ?: 1f) * 100f).also { surface.beginImagePreview() }
             BarSlider.OUTER -> ((surface.selectionTable()?.second?.outerBorderWidth ?: 1.5f) * 10f).also { surface.beginImagePreview() }
             BarSlider.BORDER -> ((image?.borderWidth ?: 0f) * 2f).coerceIn(kind.range).also { surface.beginImagePreview() }
+            BarSlider.TAPE -> (surface.selectedTape()?.height ?: TapeStyle().thickness).coerceIn(kind.range).also { surface.beginImagePreview() }
             BarSlider.THICKNESS -> lastThickness.toFloat()
         }
         slider = kind
@@ -214,6 +218,7 @@ fun SelectionActionBar(
         BarSlider.TIDY, BarSlider.CORNERS, BarSlider.OPACITY -> "${v.roundToInt()}%"
         BarSlider.OUTER -> "${formatPt(v.roundToInt() / 10f)} pt"
         BarSlider.BORDER -> "${formatPt(v.roundToInt() / 2f)} pt"
+        BarSlider.TAPE -> "${v.roundToInt()} pt"
         BarSlider.THICKNESS -> "${formatPt(Brushes.selectionWidths[v.roundToInt()].first)} pt"
     }
     Box {
@@ -254,7 +259,7 @@ fun SelectionActionBar(
             // Thickness (pictures alone: their border), as a slider pill. A lone table has its
             // Outer border pill instead (its grid lines are on the table's own bar).
             if (onTable == null) {
-                val widthKind = if (onlyImages) BarSlider.BORDER else BarSlider.THICKNESS
+                val widthKind = if (onlyImages) BarSlider.BORDER else if (surface.selectionOnlyTapes()) BarSlider.TAPE else BarSlider.THICKNESS
                 ContextSymButton(Sym.LineWeight, widthKind.title, selected = slider == widthKind) { toggleSlider(widthKind) }
             }
 
@@ -529,6 +534,8 @@ private enum class BarSlider(val title: String, val range: ClosedFloatingPointRa
     OUTER("Outer border", 0f..60f, 15f),
     /** Pictures' border, in half points (0–10 pt). */
     BORDER("Border", 0f..20f, 4f, steps = 19),
+    /** How wide the strips of tape are, in points (the same range as the tape tool's). */
+    TAPE("Thickness", 4f..72f, 18f),
     /** Index into [Brushes.selectionWidths]. */
     THICKNESS("Thickness", 0f..4f, 1f, steps = 3),
 }
