@@ -118,7 +118,7 @@ object Features {
         // ---- PDFs and export
         Feature("Import a PDF", Topic.PDF, "In the library: New, then Import PDF. Or share a PDF to Openink from another app.", "open pdf, annotate pdf, textbook, slides, powerpoint, word, ebook, add pdf, several pdfs, merge pdf", lib("HOME")),
         Feature("Import a folder", Topic.PDF, "In the library: New, then Import folder. Its subfolders come along.", "many pdfs, bulk import, whole folder, move from another app", lib("HOME")),
-        Feature("Export as PDF", Topic.PDF, "The whole notebook, this page or chosen pages.", "share notes, save as pdf, print, send notebook, download, export page, single page, page range", at(Spot.EXPORT)),
+        Feature("Export as PDF", Topic.PDF, "The whole notebook, this page or chosen pages. A PDF with side notes can take them along, beside its pages or after them.", "share notes, save as pdf, print, export with notes, append notes, send notebook, download, export page, single page, page range", at(Spot.EXPORT)),
         Feature("Export as pictures", Topic.PDF, "PNG pictures, also with a transparent background.", "png, image export, jpg, save as image, transparent", at(Spot.EXPORT)),
         Feature("PDF outline", Topic.PDF, "The PDF's own chapters, in the page manager.", "table of contents, chapters, toc, sections, contents", at(Spot.PAGES)),
         Feature("Links in PDFs", Topic.PDF, "A quick tap on a link opens it, or jumps to its place in the PDF.", "hyperlink, url, table of contents link, clickable", set("notebooks_pdf_links")),

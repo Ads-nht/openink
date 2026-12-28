@@ -66,8 +66,9 @@ object PdfExporter {
         val pageIds: Set<String>? = null,
         /** Resolution of imported PDF pages, pixels per point (default ~216 dpi). */
         val pdfPagePxPerPt: Float = PDF_PAGE_PX_PER_PT,
-        /** Page notebooks: the side notes to put next to each page (null = the pages alone). */
+        /** Page notebooks: the side notes to add (null = the pages alone), and where they go. */
         val notesId: String? = null,
+        val notesLayout: NotesLayout = NotesLayout.BESIDE,
     )
 
     /** Imported PDF pages are embedded as pictures at this resolution (~216 dpi). */
@@ -182,23 +183,34 @@ object PdfExporter {
         renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource, out: OutputStream,
     ) {
         val chosen = options.pageIds?.let { ids -> info.pages.filter { it.id in ids } } ?: info.pages
-        val notes = options.notesId?.let { notesId -> Notes(notesId, store.readInfo(notesId).pages, AssetCache(store.assetsDir(notesId)).blocking) }
-        val sheets = if (notes == null) chosen.map { Sheet(it) } else NotesSheets.pair(chosen, notes.pages, all = options.pageIds == null)
+        val beside = options.notesLayout == NotesLayout.BESIDE
+        val notes = options.notesId?.let { notesId ->
+            val written = store.readInfo(notesId).pages.filter { beside || !isEmpty(store, notesId, it) }
+            Notes(notesId, written, AssetCache(store.assetsDir(notesId)).blocking)
+        }
+        val all = options.pageIds == null
+        val sheets = when {
+            notes == null -> chosen.map { Sheet(it) }
+            beside -> NotesSheets.pair(chosen, notes.pages, all)
+            else -> NotesSheets.follow(chosen, notes.pages, all, afterEach = options.notesLayout == NotesLayout.AFTER_EACH)
+        }
+        val marked = if (beside) emptySet() else NotesSheets.firstNotes(sheets).keys
         val parts = parts(sheets, options.pdfPagePxPerPt)
         val main = Passages.of(store, id, info.pages)
         val side = notes?.let { Passages.of(store, it.id, it.pages) }
         fun write(pages: List<Sheet>, to: OutputStream) {
             val doc = PdfDocument()
             try {
-                drawPages(doc, store, id, pages, notes, options, renderer, pictures, pdfPages, main, side)
+                drawPages(doc, store, id, pages, notes, options, renderer, pictures, pdfPages, main, side, marked)
                 doc.writeTo(to)
             } finally {
                 doc.close()
             }
         }
         // The outline of an imported PDF comes along, as far as its pages do.
-        val outline = PdfOutline.ofPages(store.assetsDir(id), sheets.map { it.page })
-        val links = links(sheets, main, side, notes?.pages.orEmpty())
+        val chapters = PdfOutline.ofPages(store.assetsDir(id), sheets.map { it.page })
+        val outline = if (beside) chapters else chapters + listOfNotNull(NotesSheets.outline(sheets))
+        val links = links(sheets, main, side, notes?.pages.orEmpty(), beside) + if (beside) emptyList() else NotesSheets.links(sheets)
         if (parts.size == 1 && outline.isEmpty() && links.isEmpty()) return write(parts.first(), out)
         // Parts left behind when Android stopped the app in the middle of an export.
         File(System.getProperty("java.io.tmpdir").orEmpty()).listFiles().orEmpty()
@@ -215,6 +227,9 @@ object PdfExporter {
             files.forEach { it.delete() }
         }
     }
+
+    private fun isEmpty(store: NotebookStore, id: String, page: Page) =
+        store.readPageElements(id, page.id).isEmpty() && store.readStrokes(id, page.id).isEmpty()
 
     /** Writes the finished [files] as one PDF, with its outline and links. */
     private fun finish(files: List<File>, out: OutputStream, outline: List<OutlineEntry>, links: List<PdfJoiner.Link>) {
@@ -254,7 +269,7 @@ object PdfExporter {
     }
 
     /** The references in linked notes, as places in the PDF that lead to the passages (as far as their pages are in it). */
-    private fun links(sheets: List<Sheet>, main: Passages, side: Passages?, notesPages: List<Page>): List<PdfJoiner.Link> {
+    private fun links(sheets: List<Sheet>, main: Passages, side: Passages?, notesPages: List<Page>, beside: Boolean): List<PdfJoiner.Link> {
         val out = ArrayList<PdfJoiner.Link>()
         fun add(linked: Passages, page: (Sheet) -> Page?, left: (Sheet) -> Float, scale: (Sheet) -> Float) {
             for ((on, note) in linked.all) {
@@ -270,32 +285,36 @@ object PdfExporter {
             }
         }
         add(main, { it.page }, { 0f }, { 1f })
-        if (side != null) {
+        if (side != null && !beside) add(side, { it.note }, { 0f }, { 1f })
+        if (side != null && beside) {
             fun mainStyle(s: Sheet) = s.page?.style ?: s.note!!.style
             add(side, { it.note }, { mainStyle(it).width }, { s -> mainStyle(s).height / (s.note?.style ?: notesPages.firstOrNull()?.style ?: mainStyle(s)).height })
         }
         return out
     }
 
-    /** The side notes of a side-by-side export. */
+    /** The side notes of an export. */
     private class Notes(val id: String, val pages: List<Page>, val pictures: AssetSource)
 
     private fun drawPages(
         doc: PdfDocument, store: NotebookStore, id: String, sheets: List<Sheet>, notes: Notes?,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource,
-        linked: Passages, linkedNotes: Passages?,
+        linked: Passages, linkedNotes: Passages?, marked: Set<String>,
     ) {
+        val beside = notes != null && options.notesLayout == NotesLayout.BESIDE
         sheets.forEachIndexed { i, (page, note) ->
             // Each PDF page has the notebook page's own size (A3…A7); notes get the same height.
             val main = page?.style ?: note!!.style
             val like = note?.style ?: notes?.pages?.firstOrNull()?.style ?: main
             val scale = main.height / like.height
-            val width = main.width + if (notes == null) 0f else like.width * scale
+            val width = main.width + if (beside) like.width * scale else 0f
             val outPage = doc.startPage(PdfDocument.PageInfo.Builder(width.toInt(), main.height.toInt(), i + 1).create())
             val canvas = outPage.canvas
-            if (notes != null) canvas.drawColor(Color.WHITE)
+            if (beside) canvas.drawColor(Color.WHITE)
             if (page != null) drawPage(canvas, 0f, 1f, store, id, page, options, renderer, pictures, pdfPages, linked)
-            if (notes != null) {
+            if (page != null && page.id in marked) PagePainter.drawNotesMark(canvas, NotesSheets.mark(main.width))
+            if (notes != null && !beside && note != null) drawPage(canvas, 0f, 1f, store, notes.id, note, options, renderer, notes.pictures, null, linkedNotes, backTo = note.source?.pageId in marked)
+            if (notes != null && beside) {
                 if (note != null) drawPage(canvas, main.width, scale, store, notes.id, note, options, renderer, notes.pictures, null, linkedNotes)
                 canvas.drawLine(main.width, 0f, main.width, main.height, Paint().apply { color = 0xFFC9CCD6.toInt(); strokeWidth = 0.75f })
             }
@@ -307,6 +326,7 @@ object PdfExporter {
     private fun drawPage(
         canvas: Canvas, left: Float, scale: Float, store: NotebookStore, id: String, page: Page,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource?, linked: Passages?,
+        backTo: Boolean = false,
     ) {
         val style = page.style
         val m = Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }
@@ -327,7 +347,7 @@ object PdfExporter {
             pdfPage?.invoke(canvas)
         }
         val dark = PdfTones.isDark(store.assetsDir(id), bg) ?: (options.includeBackground && NightMode.isDarkPaper(style.paperArgb))
-        page.source?.let { PagePainter.drawSource(canvas, it.number, dark) }
+        page.source?.let { PagePainter.drawSource(canvas, it.number, dark, link = backTo) }
         canvas.restoreToCount(paper)
         drawContent(canvas, m, store.readPageElements(id, page.id), store.readStrokes(id, page.id), renderer, pictures, dark, linked, page.id)
         canvas.restoreToCount(sheet)
