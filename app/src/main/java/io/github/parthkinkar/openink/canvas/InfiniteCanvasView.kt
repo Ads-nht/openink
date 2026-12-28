@@ -302,7 +302,8 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
         val save = canvas.save()
         canvas.concat(docToScreen)
         val shown = tiles.values.filter { tile -> tileBounds(tile)?.let { RectF.intersects(it, visible) } == true }
-        drawElements(canvas, shown.flatMap { it.elements }, night)
+        val elements = shown.flatMap { it.elements }
+        drawElements(canvas, elements, night)
         // Ink on top of every object, so a stroke is never hidden under a neighbouring tile's picture.
         val line = lineOn(null)
         if (line != null || shown.any { it.strokes.isNotEmpty() }) {
@@ -314,6 +315,7 @@ class InfiniteCanvasView(context: Context) : InkSurfaceView(context) {
             }
             drawFinished(canvas, inks, line, night, night || NightMode.isDarkPaper(style.paperArgb), docToScreen)
         }
+        drawTapes(canvas, elements, night)
         canvas.restoreToCount(save)
     }
 

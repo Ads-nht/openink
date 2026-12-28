@@ -70,6 +70,7 @@ enum class ToolId(val label: String) {
     ERASER("Eraser"),
     LASSO("Lasso select"),
     SHAPE("Shapes"),
+    TAPE("Tape"),
     TEXT("Text"),
     IMAGE("Insert image"),
     LASER("Laser pointer"),

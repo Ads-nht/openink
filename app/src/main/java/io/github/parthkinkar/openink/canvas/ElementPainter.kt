@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.model.TapeElement
+import io.github.parthkinkar.openink.model.TapePattern
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
@@ -115,6 +117,7 @@ object ElementPainter {
         canvas.rotate(e.rotation)
         val box = RectF(-e.width / 2, -e.height / 2, e.width / 2, e.height / 2)
         when (e) {
+            is TapeElement -> drawTape(canvas, box, e)
             is ImageElement -> drawImage(canvas, box, e, assets?.bitmap(e.asset, 0))
             is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
             is TextElement -> drawText(canvas, box, e, hiddenWords)
@@ -125,6 +128,24 @@ object ElementPainter {
             is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
         }
         canvas.restoreToCount(save)
+    }
+
+    private fun drawTape(canvas: Canvas, box: RectF, tape: TapeElement) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tape.opaqueColor }
+        canvas.drawRect(box, paint)
+        if (tape.pattern == TapePattern.SOLID) return
+        canvas.clipRect(box)
+        paint.color = if (android.graphics.Color.luminance(tape.opaqueColor) > 0.4f) 0x44000000 else 0x55FFFFFF
+        val step = maxOf(4f, tape.height / 3f, tape.width / 2048f)
+        paint.strokeWidth = step / 3f
+        for (i in 0..(tape.width / step).toInt() + 3) {
+            val x = box.left + (i + 0.5f) * step
+            if (tape.pattern == TapePattern.STRIPES) {
+                canvas.drawLine(x, box.top, x - tape.height, box.bottom, paint)
+            } else {
+                for (row in -1..1) canvas.drawCircle(x, row * step, step / 6f, paint)
+            }
+        }
     }
 
     private fun drawBitmapOrPlaceholder(canvas: Canvas, box: RectF, bitmap: Bitmap?) {

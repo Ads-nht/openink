@@ -1060,6 +1060,7 @@ private fun notebookToolSym(id: ToolId): String = when (id) {
     ToolId.HIGHLIGHTER -> Sym.BorderColor
     ToolId.ERASER -> Sym.InkEraser
     ToolId.LASSO -> Sym.LassoSelect
+    ToolId.TAPE -> Sym.VisibilityOff
     ToolId.SHAPE -> Sym.Category
     ToolId.TEXT -> Sym.TextFields
     ToolId.IMAGE -> Sym.AddPhotoAlternate

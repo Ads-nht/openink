@@ -101,6 +101,29 @@ data class ShapeElement(
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
 
+enum class TapePattern(val label: String) { SOLID("Solid"), DOTS("Dots"), STRIPES("Stripes") }
+
+data class TapeStyle(
+    val color: Int = 0xFFF2C94C.toInt(),
+    val thickness: Float = 18f,
+    val pattern: TapePattern = TapePattern.SOLID,
+)
+
+/** A study cover. Only the editing view knows which strips are currently open. */
+data class TapeElement(
+    override val id: String,
+    override val cx: Float, override val cy: Float,
+    override val width: Float, override val height: Float,
+    override val rotation: Float,
+    val color: Int,
+    val pattern: TapePattern,
+) : Element() {
+    val opaqueColor get() = color or 0xFF000000.toInt()
+
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
+        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation)
+}
+
 /** A box in the coordinates of a page (or of the canvas). */
 data class LinkBox(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     fun union(o: LinkBox) = LinkBox(minOf(left, o.left), minOf(top, o.top), maxOf(right, o.right), maxOf(bottom, o.bottom))

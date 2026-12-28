@@ -87,6 +87,7 @@ object Features {
         Feature("Tidy up handwriting", Topic.SELECT, "Circle writing with the lasso and tap Tidy up. The slider sets how much.", "neat, straighten writing, align handwriting, beautify, messy, clean up", tool(ToolId.LASSO)),
         Feature("Handwriting to text", Topic.SELECT, "Circle writing with the lasso and tap Convert to text.", "convert, ocr, recognize, recognise, typed text, digitize", tool(ToolId.LASSO)),
         Feature("Screenshot of a selection", Topic.SELECT, "Circle something with the lasso and take a picture of it to copy or share.", "share selection, picture of notes, snip, crop page, image copy", tool(ToolId.LASSO)),
+        Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it. Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
         Feature("Insert space", Topic.SELECT, "Drag down to push everything below down, or up to close a gap.", "add room, make space, move everything down, gap, push down", tool(ToolId.SPACE)),
         Feature("Select words", Topic.SELECT, "Hold a finger on a word to select it, then copy, highlight or search.", "select text, copy text, long press word, text selection, pdf text"),
         Feature("Clear page", Topic.SELECT, "Removes everything on the page. You can undo it.", "delete everything, erase all, empty page, clean page, clear canvas", at(Spot.CLEAR)),

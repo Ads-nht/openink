@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
+import io.github.parthkinkar.openink.model.TapePattern
+import io.github.parthkinkar.openink.model.TapeStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -100,6 +102,7 @@ internal fun ToolId.canvasTool(): Tool? = when (this) {
     ToolId.HIGHLIGHTER -> Tool.HIGHLIGHTER
     ToolId.ERASER -> Tool.ERASER
     ToolId.LASSO -> Tool.LASSO
+    ToolId.TAPE -> Tool.TAPE
     ToolId.SHAPE -> Tool.SHAPE
     ToolId.TEXT -> Tool.TEXT
     ToolId.LASER -> Tool.LASER
@@ -601,6 +604,7 @@ internal class ToolbarState(
     val rulerAngle: Float,
     val rulerBar: Boolean, val onRulerBar: (Boolean) -> Unit,
     /** How new tables look; Insert puts one in the middle of the screen. */
+    val tape: TapeStyle, val onTape: (TapeStyle) -> Unit,
     val tableStyle: TableStyle, val onTableStyle: (TableStyle) -> Unit, val onInsertTable: () -> Unit,
     /** The clipboard card: what was copied in Openink, newest first. */
     val clipEntries: List<ClipEntry>,
@@ -723,6 +727,7 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
         ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
         ToolId.LASSO -> LassoIcon(outline)
+        ToolId.TAPE -> SymIcon(Sym.VisibilityOff, size = 21.dp, tint = outline)
         ToolId.SHAPE -> SymIcon(Sym.Category, size = 21.dp, tint = outline)
         ToolId.TEXT -> SymIcon(Sym.TextFields, size = 21.dp, tint = outline)
         ToolId.LASER -> LaserIcon(outline, Color(laser.colorArgb))
@@ -970,6 +975,23 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     BarDivider(vertical)
                     tune("Table", Sym.TableChart) { TableSettingsContent(tableStyle, onTableStyle) }
                 }
+                Tool.TAPE -> {
+                    val colors = listOf(0xFFF2C94C, 0xFFF08CA0, 0xFF92C9F4, 0xFF8ED1A6, 0xFF303046).map { it.toInt() }
+                    colors.forEach { argb ->
+                        ColorDot(Color(argb).fillAt(night), tape.color == argb) { onTape(tape.copy(color = argb)) }
+                    }
+                    ColorWheelButton(Color(tape.color).fillAt(night), custom = tape.color !in colors) { pickingColor = true }
+                    BarDivider(vertical)
+                    BarSegmented(TapePattern.entries.map { it.label }, tape.pattern.ordinal, vertical) {
+                        onTape(tape.copy(pattern = TapePattern.entries[it]))
+                    }
+                    BarDivider(vertical)
+                    tune("Tape", Sym.VisibilityOff) {
+                        Text("Thickness  ${tape.thickness.toInt()} pt", color = Oi.colors.text, style = BarTextStrong)
+                        OiSlider((tape.thickness - 4f) / 68f, { onTape(tape.copy(thickness = 4f + 68f * it)) }, Modifier.fillMaxWidth())
+                        Text("Drag to cover. Tap to toggle or hover to peek. Exports keep the cover but still contain the answer.", color = Oi.colors.textMuted, style = BarText)
+                    }
+                }
                 Tool.SPACE -> {
                     // Nothing to set: only how it works.
                     if (vertical) SymIcon(Sym.SwapVert, size = 20.dp, tint = Oi.colors.textMuted, contentDescription = "Drag down to add space, up to close a gap")
@@ -984,7 +1006,11 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
         }
     }
     if (pickingColor) {
-        ColorPickerDialog(initial = current.inkAt(night), onPick = { pick(it.pickedAt(night)) }, onDismiss = { pickingColor = false })
+        if (tool == Tool.TAPE) ColorPickerDialog(
+            initial = Color(tape.color),
+            onPick = { onTape(tape.copy(color = it.toArgb() or 0xFF000000.toInt())) },
+            onDismiss = { pickingColor = false },
+        ) else ColorPickerDialog(initial = current.inkAt(night), onPick = { pick(it.pickedAt(night)) }, onDismiss = { pickingColor = false })
     }
 }
 

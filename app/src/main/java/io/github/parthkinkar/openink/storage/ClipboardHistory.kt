@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.storage
 
+import io.github.parthkinkar.openink.model.TapeElement
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -119,9 +120,10 @@ class ClipboardHistory(private val root: File) {
         val m = Matrix().apply { setTranslate(pad, pad); postScale(s, s) }
         canvas.setMatrix(m)
         val pictures = AssetCache(assets).blocking
-        for (e in elements) ElementPainter.draw(canvas, e, pictures)
+        for (e in elements) if (e !is TapeElement) ElementPainter.draw(canvas, e, pictures)
         val renderer = Brushes.createOffscreenRenderer()
         io.github.parthkinkar.openink.canvas.InkOrder.draw(canvas, strokes, dark = false) { renderer.draw(canvas, it, m) }
+        for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures)
         return bitmap
     }
 
@@ -137,6 +139,7 @@ class ClipboardHistory(private val root: File) {
             val count = strokes.size.coerceAtMost(1) + elements.size
             if (count > 1) return if (strokes.isNotEmpty()) "Ink and ${elements.size} ${if (elements.size == 1) "object" else "objects"}" else "${elements.size} objects"
             return when (elements.single()) {
+                is TapeElement -> "Tape"
                 is ImageElement -> "Picture"
                 is StickyElement -> "Sticky note"
                 is io.github.parthkinkar.openink.model.TableElement -> "Table"
