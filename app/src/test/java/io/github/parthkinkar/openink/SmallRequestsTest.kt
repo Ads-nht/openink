@@ -31,6 +31,7 @@ class SmallRequestsTest {
     @Test fun changelogStartsWithTheBuiltVersion() {
         val list = Changelog.parse(File("src/main/assets/changelog.txt").readText())
         assertTrue(list.all { it.changes.isNotEmpty() })
-        assertEquals("2.23.0", list.first().version)
+        val built = Regex("versionName = \"([^\"]+)\"").find(File("build.gradle.kts").readText())!!.groupValues[1]
+        assertEquals(built, list.first().version)
     }
 }
