@@ -252,7 +252,8 @@ is about 47 MB; AI models are separate, optional downloads.
 
 ## Planned
 
-See the [issues](../../issues) for what's being worked on.
+The [roadmap](https://github.com/users/Parth-Kinkar/projects/5) shows what's being built, what comes next and
+which ideas are waiting. Bugs and tasks are in the [issues](../../issues).
 
 ## Privacy
 
@@ -290,7 +291,8 @@ uses by `tools/fonts/build_fonts.py`.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Please open an issue first for larger changes.
+Bug reports and pull requests are welcome. Please open an issue first for larger changes. To work on something
+from the [roadmap](https://github.com/users/Parth-Kinkar/projects/5), leave a comment on its issue; if it has none yet, open one.
 
 ## Support
 
