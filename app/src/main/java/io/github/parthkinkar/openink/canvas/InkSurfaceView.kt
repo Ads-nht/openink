@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.canvas
 
+import io.github.parthkinkar.openink.model.TapeElement
+import io.github.parthkinkar.openink.model.TapeStyle
 import io.github.parthkinkar.openink.audio.InkPlayback
 import io.github.parthkinkar.openink.audio.InkMark
 import android.os.SystemClock
@@ -108,10 +110,68 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
-        NightMode.drawElements(canvas, elements.filter { !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }.map(::numbered), night, nightInvertsPictures) { e ->
+        NightMode.drawElements(canvas, elements.filter { it !is TapeElement && !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }.map(::numbered), night, nightInvertsPictures) { e ->
             if (e is StickyElement) drawSticky(canvas, e)
             else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
+    }
+
+    var tapeStyle = TapeStyle()
+    private val reveal = TapeReveal()
+    private val tapeFade = TapeFade()
+    private var tapeFramePending = false
+    private val tapeErase = TapeErase()
+    private val tapeFrame = Runnable {
+        tapeFramePending = false
+        if (isAttachedToWindow) redraw()
+    }
+
+    protected fun drawTapes(canvas: Canvas, elements: List<Element>, night: Boolean) {
+        val covers = elements.filterIsInstance<TapeElement>().filter { !isHidden(it) && !tapeErase.pending(it.id) }
+        if (covers.isEmpty()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        NightMode.drawElements(canvas, covers, night, nightInvertsPictures) { element ->
+            val tape = element as TapeElement
+            val frame = tapeFade.frame(tape.id, reveal.revealed(tape.id), now)
+            ElementPainter.drawTapePreview(canvas, tape, frame.alpha)
+            if (frame.animating && !tapeFramePending) {
+                tapeFramePending = true
+                postOnAnimation(tapeFrame)
+            }
+        }
+    }
+
+    private fun forgetTapeReveal(id: String) {
+        reveal.forget(id)
+        tapeFade.forget(id)
+    }
+
+    private fun clearTapeReveals() {
+        reveal.clear()
+        tapeFade.clear()
+        removeCallbacks(tapeFrame)
+        tapeFramePending = false
+    }
+
+    private fun tapeAt(sx: Float, sy: Float): Pair<String, TapeElement>? {
+        if (notesHidden) return null
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        for (region in regionsIn(x, y, x, y).asReversed()) {
+            val u = x - region.originX
+            val v = y - region.originY
+            if (regionWidth(region.key)?.let { u !in 0f..it } == true ||
+                regionHeight(region.key)?.let { v !in 0f..it } == true) continue
+            for (e in region.elements.asReversed()) {
+                if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, u, v, u, v, 0f)) return region.key to e
+            }
+        }
+        return null
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus && reveal.hover(null)) redraw()
     }
 
     // ---- Night mode --------------------------------------------------------------------------
@@ -149,6 +209,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         set(value) {
             if (field == value) return
             field = value
+            if (value) clearTapeReveals()
             clearSelection()
             clearTextSelection()
             redraw()
@@ -677,6 +738,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     override fun onDetachedFromWindow() {
+        clearTapeReveals()
         super.onDetachedFromWindow()
         pacer.release()
     }
@@ -737,8 +799,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val top = ys.min() - margin
         val right = xs.max() + margin
         val bottom = ys.max() + margin
+        val regions = regionsIn(left, top, right, bottom)
+        // A scribble is an ink shortcut. Never let it erase through a study cover.
+        for (region in regions) {
+            val x = region.originX
+            val y = region.originY
+            for (e in region.elements) if (e is TapeElement && (0 until n - 1).any { i ->
+                ObjectEraser.touches(e, xs[i] - x, ys[i] - y, xs[i + 1] - x, ys[i + 1] - y, reach)
+            }) return false
+        }
         val changes = mutableListOf<RegionChange>()
-        for (region in regionsIn(left, top, right, bottom)) {
+        for (region in regions) {
             val ox = region.originX
             val oy = region.originY
             val area = RectF(left - ox, top - oy, right - ox, bottom - oy)
@@ -824,6 +895,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!::brush.isInitialized) return false
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (reveal.hover(null)) redraw()
+            tapeTarget = tapeAt(event.x, event.y)
+            tapeTap = null
             lastTouchAt = SystemClock.uptimeMillis()
             followAnim?.cancel()
             val stylus = isStylus(event.getToolType(0))
@@ -842,15 +916,34 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (crop != null) { handleCropTouch(event); return true }
         if (watchFingerTaps(event)) return true
         if (handleRulerTouch(event)) return true
-        if (handleTaskMarkTouch(event)) return true
-        if (handlePdfLinkTouch(event)) return true
-        if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
-        watchLongPress(event)
+        val tapeInput = tapeTarget != null || (tool == Tool.TAPE && !viewOnly) || drawingTape != null
+        if (!tapeInput) {
+            if (handleTaskMarkTouch(event)) return true
+            if (handlePdfLinkTouch(event)) return true
+            if (mode == Mode.IDLE && handleOverlayTouch(event)) return true
+            watchLongPress(event)
+        } else {
+            if (isStylus(event.getToolType(event.actionIndex))) lastStylusTime = event.eventTime
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    removeCallbacks(longPress)
+                    tapeTap = TapeTap(event.x, event.y, ViewConfiguration.get(context).scaledTouchSlop)
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tapeTap?.cancel()
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    val i = event.findPointerIndex(activePointerId)
+                    if (i >= 0) {
+                        for (h in 0 until event.historySize) tapeTap?.sample(event.getHistoricalX(i, h), event.getHistoricalY(i, h))
+                        tapeTap?.sample(event.getX(i), event.getY(i))
+                    }
+                }
+            }
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 scroller.forceFinished(true)
                 pullArmed = atBottomEnd()
-                if (!grabTextHandle(event)) beginSinglePointer(event, event.actionIndex)
+                if (tapeInput || !grabTextHandle(event)) beginSinglePointer(event, event.actionIndex)
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -984,12 +1077,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         // Starting to write or erase puts a text selection away; scrolling keeps it.
         if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
         when {
+            (viewOnly || (!stylus && stylusOnly)) && (tapeTarget != null || tool == Tool.TAPE) -> startPan(event, index)
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
             !stylus && stylusOnly -> { startPan(event, index); startLongPress(event, index) }
             gutterPan -> startPan(event, index, gutter = true)
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
-            tool == Tool.SHAPE -> startShape(event, index, stylus)
+            tapeTarget != null && tool != Tool.TAPE -> startPan(event, index)
+            tool == Tool.TAPE || tool == Tool.SHAPE -> startShape(event, index, stylus)
             tool == Tool.TEXT || tool == Tool.STICKY -> startTextTap(event, index, stylus)
             tool == Tool.LASER -> startLaser(event, index, stylus)
             tool == Tool.TABLE -> startTable(event, index, stylus)
@@ -2204,6 +2299,28 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun eraseSegment(ax: Float, ay: Float, bx: Float, by: Float) {
         val r = eraserRadiusDp * density / scale
         val regions = regionsIn(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r)
+        // Check every region first. A hit in the next tile also protects this tile.
+        val wasTapeOnly = tapeErase.tapeOnly
+        for (region in regions) {
+            val x = region.originX
+            val y = region.originY
+            for (e in region.elements) {
+                if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, ax - x, ay - y, bx - x, by - y, r)) {
+                    tapeErase.hit(region.key, e)
+                }
+            }
+        }
+        if (tapeErase.tapeOnly) {
+            if (!wasTapeOnly) {
+                for (key in eraseRemoved.keys + eraseAdded.keys + eraseRemovedElements.keys) markModified(key)
+                eraseRemoved.clear()
+                eraseAdded.clear()
+                eraseRemovedElements.clear()
+                eraseAddedElements.clear()
+                erasingWords.clear()
+            }
+            return
+        }
         for (region in regions) {
             // Eraser path in the region's own coordinates.
             val lax = ax - region.originX
@@ -2214,6 +2331,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (eraserMode) {
                 EraserMode.STROKE -> {
                     for (stroke in Eraser.strokesTouched(region.strokes, lax, lay, lbx, lby, r)) {
+                        tapeErase.snapshot("ink:" + region.key, region.strokes)
                         region.strokes.remove(stroke)
                         trackErased(region.key, stroke)
                         changed = true
@@ -2224,6 +2342,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     while (iterator.hasNext()) {
                         val stroke = iterator.next()
                         val pieces = Eraser.cut(stroke, lax, lay, lbx, lby, r) ?: continue
+                        tapeErase.snapshot("ink:" + region.key, region.strokes)
                         iterator.remove()
                         trackErased(region.key, stroke)
                         for (piece in pieces) {
@@ -2240,6 +2359,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             for (e in hitElements) {
                 val index = region.elements.indexOf(e)
                 if (index < 0) continue
+                tapeErase.snapshot("objects:" + region.key, region.elements)
                 when {
                     e is TextElement -> {
                         // Touched words vanish now but leave a gap; the text closes up when the
@@ -2253,6 +2373,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     e is ShapeElement && eraserMode == EraserMode.PARTIAL -> {
                         region.elements.removeAt(index)
                         trackElementChange(region.key, e, null)
+                        tapeErase.snapshot("ink:" + region.key, region.strokes)
                         for (ink in ObjectErasing.shapeAsInk(e)) {
                             val pieces = Eraser.cut(ink, lax, lay, lbx, lby, r)
                             val kept = pieces ?: listOf(ink)
@@ -2288,7 +2409,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseRemoved.getOrPut(key) { mutableListOf() } += stroke
     }
 
-    private fun endErase() {
+    private fun endErase(cancelled: Boolean) {
+        for ((key, tape) in tapeErase.finish(cancelled)) {
+            val region = region(key, create = false) ?: continue
+            if (region.elements.remove(tape)) {
+                forgetTapeReveal(tape.id)
+                trackElementChange(key, tape, null)
+                markModified(key)
+            }
+        }
         if (!eraseWithTool) onPenErasing(false)
         // Erased words leave their text boxes for real now.
         for ((id, entry) in erasingWords) {
@@ -2452,15 +2581,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 }
             }
             Mode.ERASE -> {
-                endErase()
                 val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (!canceled) moveErase(event)
+                endErase(canceled)
                 if (eraseWithTool && !canceled) onEraserLifted()
             }
-            Mode.LASSO -> endLasso()
+            Mode.LASSO -> {
+                val cancelled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (tapeTarget != null && tapeTap?.moved == false) {
+                    cancelLasso()
+                    if (!cancelled) tapTape(event)
+                } else endLasso()
+            }
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
             Mode.PAN, Mode.GUTTER_PAN -> {
                 val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (mode == Mode.PAN && !canceled) tapTape(event)
                 if (mode == Mode.GUTTER_PAN && gutterTap && !canceled) {
                     clearTextSelection()
                     onTapBesidePaper()
@@ -2478,7 +2615,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 } ?: endPull(release = true)
             }
             Mode.ZOOM -> endPull(release = true)
-            Mode.SHAPE -> endShape(commit = true)
+            Mode.SHAPE -> {
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                if (drawingTape != null && !canceled) {
+                    moveShape(event)
+                    tapTape(event)
+                }
+                endShape(commit = !canceled)
+            }
             Mode.TEXT_TAP, Mode.TEXT_DRAG -> endTextTap()
             Mode.TEXT_HANDLE -> { mode = Mode.IDLE; onTextSelectionChanged(); redraw() }
             Mode.LASER -> laserLayer.up(event.eventTime)
@@ -2499,7 +2643,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 strokeRegions.remove(it)
                 strokeBrushes.remove(it)
             }
-            Mode.ERASE -> endErase() // keep what was erased; it's in undo history
+            Mode.ERASE -> endErase(cancelled = true)
             Mode.LASSO -> cancelLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
             Mode.SHAPE -> endShape(commit = false)
@@ -2515,6 +2659,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun resetPointer() {
+        tapeTarget = null
+        tapeTap = null
         removeCallbacks(holdStill)
         pacer.drop()
         stabilizer = null
@@ -3057,6 +3203,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             when (e) {
                 is TextElement -> e.copy(colorArgb = colorArgb)
                 is StickyElement -> e.copy(textArgb = colorArgb)
+                is TapeElement -> e.copy(color = colorArgb or 0xFF000000.toInt())
                 is TableElement -> e.copy(borderArgb = colorArgb)
                 is ShapeElement -> e.copy(strokeArgb = colorArgb)
                 // A picture's colour is its border's; picking one adds a thin border if it had none.
@@ -3345,7 +3492,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for (item in selection) {
             val region = region(item.key, create = false) ?: continue
             item.stroke?.let { if (region.strokes.remove(it)) changes.remove(item.key, it) }
-            item.element?.let { if (region.elements.remove(it)) changes.removeElement(item.key, it) }
+            item.element?.let {
+                if (region.elements.remove(it)) {
+                    if (it is TapeElement) forgetTapeReveal(it.id)
+                    changes.removeElement(item.key, it)
+                }
+            }
         }
         changes.commit()
         clearSelection()
@@ -3496,7 +3648,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             canvas.setMatrix(docToBitmap)
             background?.invoke(canvas, pxPerPt)
-            for ((e, ox, oy) in shown) {
+            for ((e, ox, oy) in shown) if (e !is TapeElement) {
                 canvas.setMatrix(Matrix(docToBitmap).apply { preTranslate(ox, oy) })
                 ElementPainter.draw(canvas, e, pictures)
             }
@@ -3510,6 +3662,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.setMatrix(docToBitmap)
             if (strokes.any { InkOrder.isHighlighter(it.first) }) InkOrder.highlights(canvas, dark) { ink(true) }
             ink(false)
+            for ((e, ox, oy) in shown) if (e is TapeElement) {
+                canvas.setMatrix(Matrix(docToBitmap).apply { preTranslate(ox, oy) })
+                ElementPainter.draw(canvas, e, pictures)
+            }
             bitmap
         }
     }
@@ -3653,7 +3809,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val tidy = tidyMoves
             // Objects, then highlighter, then pen ink.
             fun draw(pass: Int) { for ((index, item) in selection.withIndex()) {
-                if (pass == 0 && item.element == null || pass > 0 && item.stroke?.let { InkOrder.isHighlighter(it) == (pass == 1) } != true) continue
+                if (pass == 0 && (item.element == null || item.element is TapeElement)) continue
+                if (pass == 3 && item.element !is TapeElement) continue
+                if (pass in 1..2 && item.stroke?.let { InkOrder.isHighlighter(it) == (pass == 1) } != true) continue
                 val region = region(item.key, create = false) ?: continue
                 m.setTranslate(region.originX, region.originY)
                 // Tidying: items that stay are drawn with the page as usual.
@@ -3662,10 +3820,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val save = canvas.save()
                 canvas.concat(m)
                 val night = showsNight(region.originX + 1f, region.originY + 1f)
-                if (pass == 0) item.element?.let { e ->
+                if (pass == 0 || pass == 3) item.element?.let { e ->
                     NightMode.drawElements(canvas, listOf(numbered(e)), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
                 }
-                if (pass > 0) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
+                if (pass in 1..2) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
                 canvas.restoreToCount(save)
             } }
             draw(0)
@@ -3673,6 +3831,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 InkOrder.highlights(canvas, looksDark(selectionBounds.centerX(), selectionBounds.centerY())) { draw(1) }
             }
             draw(2)
+            draw(3)
         }
 
         if (tidyMoves != null) return // no frame or handles over the lines being compared
@@ -4777,14 +4936,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         else super.onResolvePointerIcon(event, pointerIndex)
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val hovering = event.actionMasked == MotionEvent.ACTION_HOVER_ENTER || event.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+        val tape = if (hovering && mode == Mode.IDLE && event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) tapeAt(event.x, event.y) else null
+        if (reveal.hover(tape?.second?.id)) redraw()
         if (isStylus(event.getToolType(0))) {
             lastStylusTime = event.eventTime
             onPenSeen()
             if (event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) onPenOverPage()
             removeCallbacks(longPress)
-            watchStickyPeek(event)
-            watchLinkHover(event)
-            watchPassageHover(event)
+            if (tape != null) {
+                endStickyPeek()
+                endLinkHover()
+                endPassageHover()
+            } else {
+                watchStickyPeek(event)
+                watchLinkHover(event)
+                watchPassageHover(event)
+            }
             watchHoverDot(event)
             // The laser's dot follows a hovering pen too, so it can point without touching.
             if (tool == Tool.LASER && !viewOnly) when (event.actionMasked) {
@@ -5270,11 +5438,41 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var shapeEndX = 0f
     private var shapeEndY = 0f
 
+    private var tapeTarget: Pair<String, TapeElement>? = null
+    private var tapeTap: TapeTap? = null
+    private var drawingTape: TapeStyle? = null
+    private var tapePage: RectF? = null
+
+    private fun tapTape(event: MotionEvent) {
+        val (key, tape) = tapeTarget ?: return
+        if (event.actionMasked != MotionEvent.ACTION_UP) return
+        val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+        val palm = !isStylus(event.getToolType(0)) && (event.touchMajor > PALM_DP * density || penNear)
+        if (tapeTap?.accepts(quick, palm) != true) return
+        if (mode == Mode.LASSO) selectObject(key, tape) else reveal.tap(tape.id)
+        redraw()
+    }
+
+    private fun draggedTape(): TapeElement? {
+        val style = drawingTape ?: return null
+        if (tapeTap?.moved != true) return null
+        val page = tapePage
+        if (page == null) return style.strip(newId(), shapeStartX, shapeStartY, shapeEndX, shapeEndY)
+        if (!page.contains(shapeStartX, shapeStartY)) return null
+        return style.strip(newId(), shapeStartX, shapeStartY, shapeEndX.coerceIn(page.left, page.right), shapeEndY.coerceIn(page.top, page.bottom))
+    }
+
     private fun startShape(event: MotionEvent, index: Int, stylus: Boolean) {
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
         shapeStartX = toDocX(event.getX(index)); shapeStartY = toDocY(event.getY(index))
         shapeEndX = shapeStartX; shapeEndY = shapeStartY
+        drawingTape = tapeStyle.takeIf { tool == Tool.TAPE }
+        tapePage = if (drawingTape != null && this is PagedCanvasView) {
+            regionForNewStroke(shapeStartX, shapeStartY)?.let {
+                RectF(it.originX, it.originY, it.originX + (regionWidth(it.key) ?: 0f), it.originY + (regionHeight(it.key) ?: 0f))
+            }
+        } else null
         mode = Mode.SHAPE
     }
 
@@ -5306,7 +5504,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun endShape(commit: Boolean) {
-        val shape = if (commit) draggedShape() else null
+        val shape = when {
+            !commit -> null
+            drawingTape != null -> draggedTape()
+            else -> draggedShape()
+        }
+        drawingTape = null
         mode = Mode.IDLE
         if (shape != null) addElement(shape) else redraw()
     }
@@ -5325,7 +5528,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             return
         }
         if (mode != Mode.SHAPE) return
-        val shape = draggedShape() ?: return
+        val shape = (if (drawingTape != null) draggedTape() else draggedShape()) ?: return
         val save = canvas.save()
         canvas.concat(docToScreen)
         NightMode.drawElements(canvas, listOf(shape), showsNight(shape.cx, shape.cy), nightInvertsPictures) { ElementPainter.draw(canvas, it, null) }
@@ -5487,6 +5690,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     protected fun clearHistory() {
+        clearTapeReveals()
         undoStack.clear()
         redoStack.clear()
         notifyHistory()
@@ -5499,6 +5703,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
         clearSelection() // first: a slider still open adds its change as a step of its own
         val edit = from.removeLastOrNull() ?: return
+        if (edit.structure != null) clearTapeReveals()
         if (edit.structure != null) beforePagesStep()
         edit.structure?.let { if (reverse) it.undo() else it.redo() }
         for (change in edit.changes) {
@@ -5507,6 +5712,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             region.strokes.removeAll(remove.toSet())
             region.strokes.addAll(add)
             val (removeE, addE) = if (reverse) change.addedElements to change.removedElements else change.removedElements to change.addedElements
+            removeE.filterIsInstance<TapeElement>().forEach { forgetTapeReveal(it.id) }
             region.elements.removeAll(removeE.toSet())
             region.elements.addAll(addE)
             markModified(change.key)
@@ -5562,6 +5768,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         is TextElement -> copy(id = newId())
         is ShapeElement -> copy(id = newId())
         is StickyElement -> copy(id = newId())
+        is TapeElement -> copy(id = newId())
         is TableElement -> copy(id = newId())
         is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
         // A pasted tick still belongs to the same task (both copies show its state).

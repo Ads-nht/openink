@@ -151,6 +151,7 @@ object Features {
         Feature("Claude and Gemini API keys", Topic.SEARCH, "Use your own key for better summaries.", "cloud ai, api key, anthropic, google ai, chatgpt", set("ai_cloud")),
 
         // ---- Recording, tasks and focus
+        Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it. Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
         Feature("Audio recording", Topic.STUDY, "Record while you write, then tap a word to hear that moment.", "record lecture, microphone, voice, sound, audio notes, mic, playback", at(Spot.RECORD)),
         Feature("To-do list", Topic.STUDY, "Tasks with due dates, reminders, repeats and lists.", "tasks, todo, reminder, checklist, due date, planner, homework", lib("TASKS")),
         Feature("Tasks of this notebook", Topic.STUDY, "A panel with this notebook's to-dos.", "todo panel, notebook tasks", at(Spot.TASKS)),

@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.storage
 
+import io.github.parthkinkar.openink.model.TapeElement
+import io.github.parthkinkar.openink.model.TapePattern
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.PdfPageElement
@@ -40,6 +42,7 @@ object ElementCodec {
             .put("w", e.width.toDouble()).put("h", e.height.toDouble())
             .put("rot", e.rotation.toDouble())
         when (e) {
+            is TapeElement -> o.put("type", "tape").put("color", e.opaqueColor).put("pattern", e.pattern.name)
             is ImageElement -> o.put("type", "image").put("asset", e.asset)
                 .put("borderWidth", e.borderWidth.toDouble()).put("borderColor", e.borderArgb)
                 .put("cornerRadius", e.cornerRadius.toDouble()).put("opacity", e.opacity.toDouble())
@@ -97,6 +100,13 @@ object ElementCodec {
         val h = o.getDouble("h").toFloat()
         val rot = o.optDouble("rot", 0.0).toFloat()
         return when (o.optString("type")) {
+            "tape" -> {
+                if (w <= 0f || h <= 0f || !listOf(cx, cy, w, h, rot).all { it.isFinite() }) return null
+                TapeElement(
+                    id, cx, cy, w, h, rot, o.getInt("color") or 0xFF000000.toInt(),
+                    TapePattern.entries.firstOrNull { it.name == o.optString("pattern") } ?: TapePattern.SOLID,
+                )
+            }
             "image" -> {
                 val crop = o.optJSONArray("crop")
                 fun c(i: Int, default: Double) = crop?.optDouble(i, default)?.toFloat() ?: default.toFloat()

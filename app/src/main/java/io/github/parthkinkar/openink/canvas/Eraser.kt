@@ -140,6 +140,10 @@ object ObjectEraser {
         val hw = e.width / 2
         val hh = e.height / 2
         return when (e) {
+            is io.github.parthkinkar.openink.model.TapeElement ->
+                segmentNearBox(p, hw, hh) || segDist(p, -hw, -hh, hw, -hh) <= r ||
+                    segDist(p, hw, -hh, hw, hh) <= r || segDist(p, hw, hh, -hw, hh) <= r ||
+                    segDist(p, -hw, hh, -hw, -hh) <= r
             is io.github.parthkinkar.openink.model.TextElement -> segmentNearBox(p, hw + r, hh + r)
             is io.github.parthkinkar.openink.model.ShapeElement -> {
                 val reach = r + e.strokeWidth / 2

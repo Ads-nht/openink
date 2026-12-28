@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.export
 
+import io.github.parthkinkar.openink.model.TapeElement
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -418,7 +419,7 @@ object PdfExporter {
     ) {
         val save = canvas.save()
         canvas.concat(m)
-        for (e in StickyFold.opened(elements)) ElementPainter.draw(canvas, linked?.numbered(e) ?: e, pictures) // folded notes show their text
+        for (e in StickyFold.opened(elements)) if (e !is TapeElement) ElementPainter.draw(canvas, linked?.numbered(e) ?: e, pictures) // folded notes show their text
         canvas.restoreToCount(save)
         val dim = io.github.parthkinkar.openink.canvas.TaskMarks.dimmer(elements)
         InkOrder.draw(canvas, strokes, dark) { stroke ->
@@ -433,6 +434,10 @@ object PdfExporter {
             linked.draw(canvas, m, region, dark)
             canvas.restoreToCount(s)
         }
+        val overlay = canvas.save()
+        canvas.concat(m)
+        for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures)
+        canvas.restoreToCount(overlay)
     }
 
     internal fun contentBounds(strokes: List<Stroke>, elements: List<Element>): RectF? {

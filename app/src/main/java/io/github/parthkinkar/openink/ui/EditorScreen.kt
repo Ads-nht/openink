@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.ui
 
+import io.github.parthkinkar.openink.model.TapePattern
+import io.github.parthkinkar.openink.model.TapeStyle
 import android.app.Activity
 import android.graphics.ImageDecoder
 import android.view.WindowManager
@@ -149,6 +151,7 @@ private object ToolMemory {
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
     var penSeen = false
     var selectMode = SelectMode.FREEHAND
+    var tape = TapeStyle()
     var shapeKind = ShapeKind.LINE
     var lineStyle = LineStyle.SOLID
     var penType = PenType.BALLPOINT
@@ -194,6 +197,11 @@ private object ToolMemory {
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
+        tape = TapeStyle(
+            o.optInt("tapeColor", tape.color),
+            o.optDouble("tapeThickness", tape.thickness.toDouble()).toFloat().coerceIn(4f, 72f),
+            pick("tapePattern", TapePattern.entries.toTypedArray(), tape.pattern),
+        )
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
@@ -277,6 +285,7 @@ private object ToolMemory {
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
+        .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
@@ -319,6 +328,7 @@ class EditorTools(saved: String) {
     var eraserSize by mutableStateOf(ToolMemory.eraserSize)
     var stylusOnly by mutableStateOf(ToolMemory.stylusOnly)
     var selectMode by mutableStateOf(ToolMemory.selectMode)
+    var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
     var penType by mutableStateOf(ToolMemory.penType)
@@ -341,6 +351,7 @@ private fun Tool.toolId() = when (this) {
     Tool.HIGHLIGHTER -> ToolId.HIGHLIGHTER
     Tool.ERASER -> ToolId.ERASER
     Tool.LASSO -> ToolId.LASSO
+    Tool.TAPE -> ToolId.TAPE
     Tool.SHAPE -> ToolId.SHAPE
     Tool.TEXT -> ToolId.TEXT
     Tool.LASER -> ToolId.LASER
@@ -408,6 +419,7 @@ fun EditorScreen(
     var eraserSize by tools::eraserSize
     var stylusOnly by tools::stylusOnly
     var selectMode by tools::selectMode
+    var tape by tools::tape
     var shapeKind by tools::shapeKind
     var lineStyle by tools::lineStyle
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
@@ -1090,7 +1102,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1098,6 +1110,7 @@ fun EditorScreen(
             ToolMemory.eraserSize = eraserSize
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
+            ToolMemory.tape = tape
             ToolMemory.shapeKind = shapeKind
             ToolMemory.lineStyle = lineStyle
             ToolMemory.penType = penType
@@ -1120,6 +1133,7 @@ fun EditorScreen(
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
         surface.viewOnly = viewOnly
+        surface.tapeStyle = tape
         surface.shapeKind = shapeKind
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
@@ -1422,6 +1436,7 @@ fun EditorScreen(
         onClipPaste = { pasteEntry(it, null) },
         onClipDelete = { e -> app.appScope.launch(DiskDispatcher) { app.clipboard.delete(e.id) } },
         onClipClear = { app.appScope.launch(DiskDispatcher) { app.clipboard.clear() } },
+        tape = tape, onTape = { tape = it },
         tableStyle = tableStyle, onTableStyle = { tableStyle = it },
         onInsertTable = {
             val (cx, cy) = surface.visibleCenterAndSize().toList()
