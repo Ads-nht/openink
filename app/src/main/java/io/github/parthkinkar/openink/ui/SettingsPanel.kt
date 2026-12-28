@@ -96,6 +96,15 @@ fun SettingsPanel(
                 PanelSwitchRow("Notebook tabs", TabsHint, settings.notebookTabs, repo::setNotebookTabs)
             }
 
+            PanelSection("Scrolling")
+            PanelCard {
+                PanelSwitchRow("Fast-scroll handle", FastScrollHint, settings.fastScroll, repo::setFastScroll)
+                if (settings.fastScroll) {
+                    CardDivider()
+                    SettingsSegmentedRow("Side of the handle", listOf("Left", "Right"), if (settings.fastScrollOnLeft) 0 else 1) { repo.setFastScrollLeft(it == 0) }
+                }
+            }
+
             PanelSection("Toolbar")
             PanelCard {
                 Row(

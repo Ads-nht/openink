@@ -161,6 +161,9 @@ is about 47 MB; AI models are separate, optional downloads.
   bookmark, and select several at once
 - **Bookmarks with one tap**: tap the ribbon beside the page number. Bookmarked pages show a small red
   ribbon outside the paper, so it never covers your notes
+- **Fast-scroll handle**: scroll a little and a handle shows at the edge. Drag it with a finger or the pen
+  to fly through a long notebook or PDF; it shows the page number, the PDF's chapter and your bookmarks,
+  and "Back to p. N" returns you to where you were
 - **Library**, redesigned for tablets in landscape and portrait: a sidebar (or a narrow rail) with
   Home, All folders, All notebooks, Recent, Favourites and your tags; Home picks up where you left off
   ("Jump back in") and shows your latest folders and notebooks. Nested folders with colours, tags,

@@ -97,3 +97,6 @@ dependencies {
     implementation(libs.androidx.ink.strokes)
     implementation(libs.androidx.input.motionprediction)
 }
+
+// A unit test compares these two, so a change in either must run the tests again.
+tasks.withType<Test>().configureEach { inputs.files("build.gradle.kts", "src/main/assets/changelog.txt") }

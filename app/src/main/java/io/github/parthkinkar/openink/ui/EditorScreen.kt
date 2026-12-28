@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -101,6 +102,7 @@ import io.github.parthkinkar.openink.canvas.EraserMode
 import io.github.parthkinkar.openink.canvas.EraserSize
 import io.github.parthkinkar.openink.canvas.InfiniteCanvasView
 import io.github.parthkinkar.openink.canvas.InkClipboard
+import io.github.parthkinkar.openink.canvas.FastScroll
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
 import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.PdfPageRenderer
@@ -953,6 +955,27 @@ fun EditorScreen(
         val here = canvas.currentPageIndex()
         NoteJump.push(NoteJump.Back(notebookId, "Back to p. ${here + 1}", here, canvas.currentView(zoomLocked), notebookId))
         canvas.showPlaceOnPage(page, y)
+    }
+
+    // Where the drag of the fast-scroll handle began, and the way back an earlier drag left with the page it ended on.
+    var flyFrom by remember(notebookId) { mutableStateOf<NoteJump.Back?>(null) }
+    var flown by remember(notebookId) { mutableStateOf<Pair<NoteJump.Back, Int>?>(null) }
+    fun flyStart(canvas: PagedCanvasView) {
+        commitTyping()
+        val here = canvas.currentPageIndex()
+        flyFrom = NoteJump.Back(notebookId, "Back to p. ${here + 1}", here, canvas.currentView(zoomLocked), notebookId)
+    }
+    fun flyEnd(canvas: PagedCanvasView) {
+        val from = flyFrom ?: return
+        flyFrom = null
+        val to = canvas.currentPageIndex()
+        val earlier = flown?.takeIf { it.first === NoteJump.back(notebookId) }
+        when (FastScroll.wayBack(from.page ?: return, to, earlier?.first?.page, earlier?.second)) {
+            FastScroll.WayBack.NEW -> { NoteJump.push(from); flown = from to to }
+            FastScroll.WayBack.KEEP -> flown = earlier?.copy(second = to)
+            FastScroll.WayBack.DROP -> { NoteJump.pop(); flown = null }
+            FastScroll.WayBack.NONE -> {}
+        }
     }
 
     /** Between a linked note and its passage: goes there when it's out of view, with a way back. */
@@ -1840,6 +1863,33 @@ fun EditorScreen(
                     )
                 }
             }
+        }
+
+        // The fast-scroll handle, clear of the bars, the page/zoom chip and what sits above it.
+        val paged = surface as? PagedCanvasView
+        if (loaded && settings.fastScroll && paged != null && !cropping) {
+            val left = settings.fastScrollOnLeft
+            val chipLeft = viewOnly || position == ToolbarPosition.TOP || position == ToolbarPosition.RIGHT
+            val chipTop = !viewOnly && position == ToolbarPosition.BOTTOM
+            // The tool's settings bar is in the middle: in the way on narrow screens and beside the middle.
+            val options = if (optionsOpen && !viewOnly && (compactClusters || !(if (left) area.atLeft else area.atRight))) BarSpan else 0.dp
+            // With the toolbar on the handle's own side, that bar stands next to it.
+            val beside = if (optionsOpen && !viewOnly && (if (left) position == ToolbarPosition.LEFT && area.atLeft else position == ToolbarPosition.RIGHT && area.atRight)) BarSpan + 6.dp else 0.dp
+            FastScrollHandle(
+                paged, scrollTick, { viewportTick }, left,
+                onStart = { flyStart(paged) }, onEnd = { flyEnd(paged) },
+                modifier = Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().width(360.dp).padding(
+                    top = chrome.top + 10.dp + (if (position == ToolbarPosition.TOP && area.atTop) options else 0.dp) + (if (chipTop && !left) 46.dp else 0.dp),
+                    bottom = chrome.bottom + 10.dp + (if (chipTop && area.atBottom) options else 0.dp) + when {
+                        left -> 100.dp // the way back's pill, and the chip under it
+                        pane.second || (!chipTop && !chipLeft) -> 50.dp
+                        else -> 0.dp
+                    },
+                    // Not on the bar between two notes, which is dragged itself.
+                    start = if (left) chrome.left + beside + (if (area.atLeft) 4.dp else 14.dp) else 0.dp,
+                    end = if (left) 0.dp else chrome.right + beside + (if (area.atRight) 4.dp else 14.dp),
+                ),
+            )
         }
 
         // The recording being played: at the bottom, above a toolbar there (and the zoom chip in portrait).

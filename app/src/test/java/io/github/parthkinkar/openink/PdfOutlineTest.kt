@@ -138,4 +138,17 @@ class PdfOutlineTest {
             println("OUTLINE ${f.name}: $line ${(System.nanoTime() - t) / 1_000_000} ms")
         }
     }
+
+    @Test fun namesTheChapterNotTheSmallestSection() {
+        val book = listOf(
+            OutlineEntry("Intro", 0, null),
+            OutlineEntry("Kernels", 2, 50f, listOf(OutlineEntry("Gaussian kernel", 4, 10f, listOf(OutlineEntry("Proof", 5, 0f))))),
+        )
+        fun at(entries: List<OutlineEntry>, page: Int): String? = PdfOutline.rows(entries).let { PdfOutline.chapter(it, PdfOutline.current(it, page, 100f))?.title }
+        assertEquals("Intro", at(book, 1))
+        assertEquals("Kernels", at(book, 5))
+        // The book's title around everything isn't a chapter.
+        assertEquals("Kernels", at(listOf(OutlineEntry("The book", 0, null, book)), 5))
+        assertEquals(null, at(emptyList(), 5))
+    }
 }

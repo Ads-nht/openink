@@ -866,6 +866,24 @@ private fun NotebooksCategoryContent(
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsSectionLabel("Scrolling")
+            SettingsGroup {
+                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_fast_scroll")) {
+                    SettingsSwitchRow(
+                        title = "Fast-scroll handle",
+                        hint = FastScrollHint,
+                        checked = settings.fastScroll,
+                        onChange = repo::setFastScroll,
+                        highlighted = highlightedId == "notebooks_fast_scroll",
+                    )
+                }
+                if (settings.fastScroll) {
+                    SettingsInsetRule()
+                    SettingsSegmentedRow("Side of the handle", listOf("Left", "Right"), if (settings.fastScrollOnLeft) 0 else 1) { repo.setFastScrollLeft(it == 0) }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsSectionLabel("Toolbar")
             SettingsGroup {
                 Box(Modifier.flashScrollTarget(highlightedId == "notebooks_position")) {
@@ -1347,6 +1365,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
     SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Notebooks › Tabs", SettingsCategory.NOTEBOOKS, "tab strip open switch several multiple"),
+    SettingsSearchEntry("notebooks_fast_scroll", "Fast-scroll handle", "Notebooks › Scrolling", SettingsCategory.NOTEBOOKS, "scrollbar scroll bar thumb long pdf left right side"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
     SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
     SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),

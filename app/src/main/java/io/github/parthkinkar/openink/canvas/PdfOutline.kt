@@ -88,6 +88,9 @@ object PdfOutline {
         return open
     }
 
+    /** The chapter that section [id] is in: its outermost entry, but never the book's title around all chapters. */
+    fun chapter(rows: List<OutlineRow>, id: Int): OutlineRow? = rows.getOrNull(currentShown(rows, visible(rows, openAt(rows, -1)), id))
+
     /** The entries that show when only those in [open] are unfolded. */
     fun visible(rows: List<OutlineRow>, open: Set<Int>): List<OutlineRow> {
         val shown = BooleanArray(rows.size)

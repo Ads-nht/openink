@@ -891,6 +891,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var velocityTracker: VelocityTracker? = null
     private val scroller = OverScroller(context)
 
+    protected fun stopFling() = scroller.forceFinished(true)
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!::brush.isInitialized) return false
