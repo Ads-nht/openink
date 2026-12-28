@@ -1,3 +1,13 @@
+# 2.24.0
+- Tape for revising: cover an answer with a strip, then tap it to see the answer and tap again to cover it. Hold the pen above a strip to peek. Works in View only too, and every strip is covered again when you reopen the notebook. Made by ankitchanki on GitHub, thank you!
+- Scroll with the pen: drag beside the page with the pen, highlighter or sticky notes, and the page moves instead of being drawn on. Also made by ankitchanki
+- Bookmark a page with one tap: the ribbon beside the page number. Bookmarked pages show a red ribbon beside the paper
+- Flip a selection: select with the lasso, tap Turn and choose Flip horizontally or Flip vertically. Typed text stays readable
+- Shorter lasso bar: similar buttons now share a menu, and Copy takes one tap
+- Honor pencils: a double press switches to the eraser and back
+- Fixed: the dot under a hovering pen no longer shows beside the page, where the pen scrolls
+- Openink 2.23.0 and older don't know tape and can lose it when they save a note, so update all your devices if you sync
+
 # 2.23.0
 - Sticky notes linked to a passage: select text, or circle part of a page with the lasso, and tap Add linked note. The note shows the page and the first words; tap those to jump to the passage, or tap the passage to go to its note. Works in exported PDFs too. Thanks to ankitchanki on GitHub for the idea!
 - Already have a note? Select it with the lasso and tap Link to a passage
