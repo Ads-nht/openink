@@ -702,6 +702,18 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     override fun regionForNewStroke(docX: Float, docY: Float) =
         if (pages.isEmpty()) null else access(pageIndexAt(docY))
 
+    override fun startsInGutter(docX: Float, docY: Float, tolerance: Float): Boolean {
+        if (pages.isEmpty()) return false
+        // Check every page whose vertical span could be within the tolerance. Adjacent pages
+        // may have different widths, so looking only at the widest page would be wrong.
+        val first = pageIndexAt(docY - tolerance)
+        val last = pageIndexAt(docY + tolerance)
+        return (first..last).none { i ->
+            val style = pages[i].page.style
+            GutterScroll.nearPage(docX, docY, lefts[i], tops[i], style.width, style.height, tolerance)
+        }
+    }
+
     override fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess> {
         if (pages.isEmpty()) return emptyList()
         return (pageIndexAt(top)..pageIndexAt(bottom)).mapNotNull(::access)
@@ -769,6 +781,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     // ---- Pull up at the end to add a page ------------------------------------------------------
 
     override fun canPull() = !viewOnly && pages.isNotEmpty()
+
+    override fun canGutterPull() = canPull() && !hasPdf()
 
     /** Pull distance (screen px) that adds a page when released. */
     private val pullToAdd get() = 120 * density

@@ -216,6 +216,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Region a stroke starting at this document point belongs to, or null if it can't start here. */
     protected abstract fun regionForNewStroke(docX: Float, docY: Float): RegionAccess?
 
+    /** True for an empty gutter outside the paper, allowing a small document-space tolerance.
+     * Infinite canvases have no gutter. Evaluated once, when the pen goes down. */
+    protected open fun startsInGutter(docX: Float, docY: Float, tolerance: Float): Boolean = false
+
     /** Regions whose ink may overlap this document rectangle. */
     protected abstract fun regionsIn(left: Float, top: Float, right: Float, bottom: Float): List<RegionAccess>
 
@@ -284,6 +288,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Whether dragging past the bottom builds up a [pull]. */
     protected open fun canPull(): Boolean = false
 
+    /** Ordinary paper notebooks can use the existing deliberate pull-to-add gesture from the gutter. */
+    protected open fun canGutterPull(): Boolean = false
+
     /** The gesture ended with [pull] > 0 (the pull is reset afterwards). */
     protected open fun onPullReleased(pull: Float) {}
 
@@ -301,6 +308,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * swipe or fling that reaches the end never adds a page by accident.
      */
     private var pullArmed = false
+    private var gutterPagePull = false
 
     private fun atBottomEnd(): Boolean {
         scrollBounds(bounds)
@@ -788,12 +796,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, GUTTER_PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
     /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
-    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || isSelecting
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || this == Mode.GUTTER_PAN || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -858,7 +866,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             MotionEvent.ACTION_MOVE -> when (mode) {
                 Mode.DRAW -> moveDraw(event)
                 Mode.ERASE -> moveErase(event)
-                Mode.PAN -> movePan(event)
+                Mode.PAN, Mode.GUTTER_PAN -> movePan(event)
                 Mode.ZOOM -> moveZoom(event)
                 Mode.LASSO -> moveLasso(event)
                 Mode.MOVE, Mode.SCALE, Mode.ROTATE -> moveTransform(event)
@@ -957,11 +965,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val sideButton = stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
         val erase = tool == Tool.ERASER || toolType == MotionEvent.TOOL_TYPE_ERASER || sideButton
         eraseWithTool = tool == Tool.ERASER && toolType != MotionEvent.TOOL_TYPE_ERASER && !sideButton
+        val gutterPan = !viewOnly && GutterScroll.shouldPan(tool, stylus, erase) {
+            // A few screen dp of leeway stays the same at any zoom.
+            startsInGutter(toDocX(event.getX(index)), toDocY(event.getY(index)), GutterScroll.tolerance(density, scale))
+        }
         // Starting to write or erase puts a text selection away; scrolling keeps it.
-        if (!viewOnly && (stylus || !stylusOnly)) clearTextSelection()
+        if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
         when {
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
             !stylus && stylusOnly -> { startPan(event, index); startLongPress(event, index) }
+            gutterPan -> startPan(event, index, gutter = true)
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
             tool == Tool.SHAPE -> startShape(event, index, stylus)
@@ -2284,13 +2297,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // Panning and zooming
 
-    private fun startPan(event: MotionEvent, index: Int) {
+    private fun startPan(event: MotionEvent, index: Int, gutter: Boolean = false) {
         inProgressLayer.requestHandoff()
         activePointerId = event.getPointerId(index)
-        activeIsStylus = false
+        // A gutter drag belongs to the pen until lift; palms must not turn it into a pinch.
+        activeIsStylus = gutter
         lastX = event.getX(index)
         lastY = event.getY(index)
-        mode = Mode.PAN
+        mode = if (gutter) Mode.GUTTER_PAN else Mode.PAN
+        gutterPagePull = gutter && canGutterPull()
+        if (gutter) pullArmed = atBottomEnd()
         velocityTracker?.recycle()
         velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
     }
@@ -2300,12 +2316,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (index < 0) return
         velocityTracker?.addMovement(event)
         offsetX += event.getX(index) - lastX
-        offsetY += consumePull(event.getY(index) - lastY)
+        val dy = event.getY(index) - lastY
+        val allowPull = GutterScroll.allowsPagePull(mode == Mode.GUTTER_PAN, gutterPagePull)
+        offsetY += if (allowPull) consumePull(dy) else dy
         val wantedY = offsetY
         lastX = event.getX(index)
         lastY = event.getY(index)
         clampViewport()
-        addPull(wantedY)
+        // PDF gutter drags remain navigation-only; plain paper notebooks can deliberately pull to add a page.
+        if (allowPull) addPull(wantedY)
         notifyUserScroll()
     }
 
@@ -2413,7 +2432,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             Mode.LASSO -> endLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
-            Mode.PAN -> velocityTracker?.let {
+            Mode.PAN, Mode.GUTTER_PAN -> velocityTracker?.let {
                 it.addMovement(event)
                 it.computeCurrentVelocity(1000)
                 val vy = it.getYVelocity(activePointerId)
