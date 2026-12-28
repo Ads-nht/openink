@@ -55,7 +55,7 @@ internal object HoverNames {
     var shown by mutableStateOf<Shown?>(null)
         private set
     private var hiddenAt = 0L
-    /** How long the pen rests over the first button (Settings → Appearance → Hovering pen). */
+    /** How long the pen rests over the first button (Settings → Hover and taps). */
     var firstDelayMs = 500L
 
     /** Moving on to the next button shows its name sooner than the first one. */

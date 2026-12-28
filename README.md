@@ -249,11 +249,11 @@ is about 47 MB; AI models are separate, optional downloads.
   Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
-- **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google
-  Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
+- **Settings** sorted into categories (Appearance, Toolbar, Pen and eraser, Hover and taps, Tabs and scrolling,
+  Handwriting & search, AI, Google Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
   jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models
   and sounds take, Clear cache, which services can receive data and whether they're on, and the notes folder.
-  A notebook keeps a short panel with the writing settings and a link to all of them
+  Inside a notebook, a panel shows the first six over the page, with the same search
 - **Updates from inside the app**: Settings → About → Check for updates. **What's new** there lists what
   changed in each version
 - **Find a feature**: search what Openink can do in everyday words ("black paper", "remove a page"),

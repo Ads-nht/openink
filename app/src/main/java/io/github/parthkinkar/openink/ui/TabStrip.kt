@@ -62,9 +62,6 @@ import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.SplitStates
 import kotlin.math.roundToInt
 
-/** What the switch in both Settings says. */
-internal const val TabsHint = "Every notebook you open gets a tab at the top of the screen, from two on. Switch with a tap; hold a tab for more."
-
 /** A tab's "Show in library": the notebook the library shows next, in its folder. */
 object LibraryJump {
     var show by mutableStateOf<String?>(null)

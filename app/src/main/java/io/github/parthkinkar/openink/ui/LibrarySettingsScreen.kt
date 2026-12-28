@@ -5,13 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,17 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import io.github.parthkinkar.openink.OpeninkApp
 import io.github.parthkinkar.openink.help.Feature
 import io.github.parthkinkar.openink.help.FeatureSearch
@@ -62,9 +52,6 @@ import io.github.parthkinkar.openink.ai.models.ModelTask
 import io.github.parthkinkar.openink.focus.FocusManager
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.SettingsRepository
-import io.github.parthkinkar.openink.settings.ThemeMode
-import io.github.parthkinkar.openink.settings.ToolId
-import io.github.parthkinkar.openink.settings.ToolbarPosition
 import kotlinx.coroutines.delay
 
 /** Legacy full-screen page enum kept for existing MainActivity callers while routing to [SettingsCategory]. */
@@ -139,24 +126,7 @@ fun LibrarySettingsScreen(
     }
 
     val metas = rememberCategoryMetas(settings)
-    val searchEntries = remember { settingsSearchIndex() }
-    val trimmedQuery = searchQuery.trim()
-    val foundFeatures = remember(trimmedQuery) { FeatureSearch.find(trimmedQuery).found }
-    val filteredEntries = remember(trimmedQuery, searchEntries) {
-        if (trimmedQuery.isEmpty()) emptyList()
-        else {
-            val plain = searchEntries.filter { e ->
-                e.title.contains(trimmedQuery, ignoreCase = true) ||
-                    e.path.contains(trimmedQuery, ignoreCase = true) ||
-                    e.keywords.contains(trimmedQuery, ignoreCase = true)
-            }
-            // Settings people call something else ("black background", or with a typo).
-            val called = foundFeatures.mapNotNull { f -> (f.place as? Place.InSettings)?.let { p -> searchEntries.firstOrNull { it.id == p.entry } } }
-            (plain + called).distinctBy { it.id }
-        }
-    }
-    // What isn't a setting but was maybe meant.
-    val otherFeatures = foundFeatures.filter { it.place !is Place.InSettings }.take(4)
+    val (filteredEntries, otherFeatures) = rememberSettingsSearch(searchQuery)
     var shownFeature by remember { mutableStateOf<Feature?>(null) }
     shownFeature?.let { f -> FeatureDialog(f, onDismiss = { shownFeature = null }) }
     val onFeature: (Feature) -> Unit = { if (!goStraight(it)) shownFeature = it }
@@ -613,137 +583,7 @@ private fun CategoryBody(
     aiListActions: ModelListActions?,
 ) {
     when (category) {
-        SettingsCategory.APPEARANCE -> {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingsSectionLabel("Appearance & screen")
-                SettingsGroup {
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_theme")) {
-                        SettingsSegmentedRow(
-                            title = "Theme",
-                            options = ThemeMode.entries.map { it.label },
-                            selected = ThemeMode.entries.indexOf(settings.theme),
-                            fontSize = 13.5f,
-                            hint = "Paper keeps its colour; toggle dark paper with the moon button inside a notebook.",
-                            highlighted = highlightedId == "appearance_theme",
-                            onSelect = { repo.setTheme(ThemeMode.entries[it]) },
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_pure_black")) {
-                        SettingsSwitchRow(
-                            title = "Pure black",
-                            hint = "The dark theme on true black instead of dark grey. Saves power on OLED screens.",
-                            checked = settings.pureBlack,
-                            onChange = repo::setPureBlack,
-                            highlighted = highlightedId == "appearance_pure_black",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_awake")) {
-                        SettingsSwitchRow(
-                            title = "Keep the screen awake",
-                            hint = "Don't dim or lock while a notebook is open. Uses more battery.",
-                            checked = settings.keepScreenOn,
-                            onChange = repo::setKeepScreenOn,
-                            highlighted = highlightedId == "appearance_awake",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_darken_pics")) {
-                        SettingsSwitchRow(
-                            title = "Darken pictures in night mode",
-                            hint = "Off keeps inserted photos in true colours; imported PDFs always darken with the page.",
-                            checked = settings.nightInvertPictures,
-                            onChange = repo::setNightInvertPictures,
-                            highlighted = highlightedId == "appearance_darken_pics",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_night_black")) {
-                        SettingsSwitchRow(
-                            title = "Black background in night mode",
-                            hint = "Pure black pages instead of dark grey.",
-                            checked = settings.nightBlackPaper,
-                            onChange = repo::setNightBlackPaper,
-                            highlighted = highlightedId == "appearance_night_black",
-                        )
-                    }
-                }
-                SettingsSectionLabel("Hovering pen")
-                SettingsGroup {
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_dot")) {
-                        SettingsSwitchRow(
-                            title = "Dot under the pen",
-                            hint = "Shows the colour and width you're about to draw with, or the eraser's size.",
-                            checked = settings.hoverDot,
-                            onChange = repo::setHoverDot,
-                            highlighted = highlightedId == "appearance_hover_dot",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_tools")) {
-                        SettingsSwitchRow(
-                            title = "Tool settings",
-                            hint = "Hold the pen above a tool to see its settings bar. Tap something in it to switch to that tool.",
-                            checked = settings.hoverTools,
-                            onChange = repo::setHoverTools,
-                            highlighted = highlightedId == "appearance_hover_tools",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_notebooks")) {
-                        SettingsSwitchRow(
-                            title = "Notebooks on the Back button",
-                            hint = "Hold the pen above Back in a notebook to see your recent and all notebooks, and tap one to open it.",
-                            checked = settings.hoverNotebooks,
-                            onChange = repo::setHoverNotebooks,
-                            highlighted = highlightedId == "appearance_hover_notebooks",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_previews")) {
-                        SettingsSwitchRow(
-                            title = "Previews of notebooks and pages",
-                            hint = "Hold the pen above a notebook, a page or a chapter of a PDF to see it larger.",
-                            checked = settings.hoverPreviews,
-                            onChange = repo::setHoverPreviews,
-                            highlighted = highlightedId == "appearance_hover_previews",
-                        )
-                    }
-                    SettingsInsetRule()
-                    Box(Modifier.flashScrollTarget(highlightedId == "appearance_hover_delay")) {
-                        SettingsSliderRow(
-                            title = "Wait before something opens",
-                            valueLabel = hoverDelayLabel(settings.hoverDelayMs),
-                            value = settings.hoverDelayMs, range = 100..1500, step = 100,
-                            highlighted = highlightedId == "appearance_hover_delay",
-                            onChange = repo::setHoverDelay,
-                        )
-                    }
-                }
-                Text(
-                    "For pens the tablet notices just above the screen. The wait is also for button names; the dot shows at once.",
-                    style = aiText(12f, lineHeight = 17f),
-                    color = Oi.colors.textMuted,
-                )
-            }
-        }
-        SettingsCategory.NOTEBOOKS -> {
-            NotebooksCategoryContent(settings, repo, highlightedId)
-        }
-        SettingsCategory.HANDWRITING -> {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SettingsSectionLabel("Recognition")
-                Box(Modifier.flashScrollTarget(highlightedId?.startsWith("hw_") == true)) {
-                    HandwritingSettingsCard(settings)
-                }
-                Text(
-                    "Your writing is read on this tablet and never uploaded. Turning it on downloads Google's recognition model for your language, and ML Kit sends Google diagnostic data about itself.",
-                    style = aiText(12f, lineHeight = 17f),
-                    color = Oi.colors.textMuted,
-                )
-            }
-        }
+        in InNotebookCategories -> WritingSettings(category, settings, repo, highlightedId)
         SettingsCategory.AI -> {
             AiCategoryContent(
                 settings = settings,
@@ -817,354 +657,17 @@ private fun CategoryBody(
                 }
             }
         }
+        else -> {}
     }
 }
 
 /** Under the settings that match: features that aren't settings. */
 @Composable
-private fun SettingsFoundFeatures(features: List<Feature>, onFeature: (Feature) -> Unit) {
+internal fun SettingsFoundFeatures(features: List<Feature>, onFeature: (Feature) -> Unit) {
     if (features.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("FEATURES", style = OiType.Caps.copy(fontSize = 11.5.sp), color = Oi.colors.textMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         features.forEach { f -> FeatureRow(f) { onFeature(f) } }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Modifier.flashScrollTarget(active: Boolean): Modifier {
-    val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(active) {
-        if (active) requester.bringIntoView()
-    }
-    return this.bringIntoViewRequester(requester)
-}
-
-@Composable
-private fun NotebooksCategoryContent(
-    settings: AppSettings,
-    repo: SettingsRepository,
-    highlightedId: String?,
-) {
-    val c = Oi.colors
-    var posOpen by remember { mutableStateOf(false) }
-    val shown = settings.toolOrder.count { it !in settings.hiddenTools }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Tabs")
-            SettingsGroup {
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_tabs")) {
-                    SettingsSwitchRow(
-                        title = "Notebook tabs",
-                        hint = TabsHint,
-                        checked = settings.notebookTabs,
-                        onChange = repo::setNotebookTabs,
-                        highlighted = highlightedId == "notebooks_tabs",
-                    )
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Scrolling")
-            SettingsGroup {
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_fast_scroll")) {
-                    SettingsSwitchRow(
-                        title = "Fast-scroll handle",
-                        hint = FastScrollHint,
-                        checked = settings.fastScroll,
-                        onChange = repo::setFastScroll,
-                        highlighted = highlightedId == "notebooks_fast_scroll",
-                    )
-                }
-                if (settings.fastScroll) {
-                    SettingsInsetRule()
-                    SettingsSegmentedRow("Side of the handle", listOf("Left", "Right"), if (settings.fastScrollOnLeft) 0 else 1) { repo.setFastScrollLeft(it == 0) }
-                }
-            }
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Toolbar")
-            SettingsGroup {
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_position")) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(settingsHighlightBackground(highlightedId == "notebooks_position"))
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Position", style = aiText(14.5f, FontWeight.Medium), color = c.text)
-                            Text("Where the editor toolbar sits on the screen.", style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
-                        }
-                        Box {
-                            val shape = RoundedCornerShape(18.dp)
-                            Row(
-                                Modifier
-                                    .height(36.dp)
-                                    .clip(shape)
-                                    .background(c.field)
-                                    .border(1.dp, c.outline, shape)
-                                    .clickable { posOpen = true }
-                                    .padding(start = 14.dp, end = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(settings.toolbarPosition.label, style = aiText(13.5f, FontWeight.SemiBold), color = c.text)
-                                SymIcon(Sym.ExpandMore, size = 18.dp, tint = c.textMuted)
-                            }
-                            OiMenu(expanded = posOpen, onDismiss = { posOpen = false }) {
-                                OiMenuLabel("Toolbar position")
-                                ToolbarPosition.entries.forEach { p ->
-                                    val sym = when (p) {
-                                        ToolbarPosition.TOP -> Sym.ArrowUpward
-                                        ToolbarPosition.BOTTOM -> Sym.ArrowDownward
-                                        ToolbarPosition.LEFT -> Sym.ArrowBack
-                                        ToolbarPosition.RIGHT -> Sym.ArrowForward
-                                    }
-                                    OiMenuItem(p.label, sym, onClick = { repo.setToolbarPosition(p); posOpen = false }, selected = p == settings.toolbarPosition)
-                                }
-                            }
-                        }
-                    }
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_tools")) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(settingsHighlightBackground(highlightedId == "notebooks_tools"))
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Tools", style = aiText(14.5f, FontWeight.Medium), color = c.text)
-                                Box(
-                                    Modifier.height(22.dp).clip(RoundedCornerShape(11.dp)).background(c.primarySoft).padding(horizontal = 10.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("$shown of ${settings.toolOrder.size} shown", style = aiText(11.5f, FontWeight.SemiBold), color = c.onPrimarySoft)
-                                }
-                            }
-                            Text("Drag the handle to reorder. Switch off to hide from the toolbar.", style = aiText(12.5f, lineHeight = 17f), color = c.textMuted)
-                        }
-                        val resetShape = RoundedCornerShape(17.dp)
-                        Row(
-                            Modifier
-                                .height(34.dp)
-                                .clip(resetShape)
-                                .background(c.field)
-                                .clickable(onClick = repo::resetToolbar)
-                                .padding(start = 10.dp, end = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            SymIcon(Sym.RestartAlt, size = 16.dp, tint = c.textMuted)
-                            Text("Reset", style = aiText(13f, FontWeight.SemiBold), color = c.text)
-                        }
-                    }
-                }
-                SettingsInsetRule()
-                SettingsToolList(settings, repo)
-            }
-        }
-
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Pen and eraser")
-            SettingsGroup {
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_pressure")) {
-                    SettingsSwitchRow(
-                        title = "Pressure",
-                        hint = "The ballpoint pen draws thicker when you press harder. How much is set on the pen's own card. Off: always the width you picked.",
-                        checked = settings.penPressure,
-                        onChange = repo::setPenPressure,
-                        highlighted = highlightedId == "notebooks_pressure",
-                    )
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_back_to_pen")) {
-                    SettingsSwitchRow(
-                        title = "Back to the pen after erasing",
-                        hint = "Return to pen or highlighter after an eraser stroke. Pen buttons don't switch.",
-                        checked = settings.eraserBackToPen,
-                        onChange = repo::setEraserBackToPen,
-                        highlighted = highlightedId == "notebooks_back_to_pen",
-                    )
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_eraser_grows")) {
-                    SettingsSwitchRow(
-                        title = "Eraser grows when moving fast",
-                        hint = "Rub fast to clear more, slow down for details. For the Partial eraser. May lag on older tablets.",
-                        checked = settings.eraserGrows,
-                        onChange = repo::setEraserGrows,
-                        highlighted = highlightedId == "notebooks_eraser_grows",
-                    )
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_scribble_erase")) {
-                    SettingsSwitchRow(
-                        title = "Scribble to erase",
-                        hint = "Scribble back and forth over writing with the pen to erase strokes, words and shapes.",
-                        checked = settings.scribbleToErase,
-                        onChange = repo::setScribbleToErase,
-                        highlighted = highlightedId == "notebooks_scribble_erase",
-                    )
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_hold_straight")) {
-                    SettingsSwitchRow(
-                        title = "Hold to straighten",
-                        hint = "Draw a line and keep the pen still before lifting: it turns straight. Works for the pen and the highlighter.",
-                        checked = settings.holdToStraighten,
-                        onChange = repo::setHoldToStraighten,
-                        highlighted = highlightedId == "notebooks_hold_straight",
-                    )
-                }
-                SettingsInsetRule()
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_pdf_links")) {
-                    SettingsSwitchRow(
-                        title = "Open PDF links with the pen",
-                        hint = "Tap a web address or a table of contents entry in an imported PDF to open it. Off: only fingers that scroll open links, and the pen in view only.",
-                        checked = settings.penOpensLinks,
-                        onChange = repo::setPenOpensLinks,
-                        highlighted = highlightedId == "notebooks_pdf_links",
-                    )
-                }
-            }
-        }
-
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Finger taps")
-            SettingsGroup {
-                Box(Modifier.flashScrollTarget(highlightedId == "notebooks_finger_taps")) {
-                    SettingsSwitchRow(
-                        title = "Tap with two or three fingers",
-                        hint = "A quick tap on the page, without moving the fingers. Pinching and scrolling work as before.",
-                        checked = settings.fingerTaps,
-                        onChange = repo::setFingerTaps,
-                        highlighted = highlightedId == "notebooks_finger_taps",
-                    )
-                }
-                if (settings.fingerTaps) {
-                    SettingsInsetRule()
-                    TapActionRow("Two fingers", settings.twoFingerTap, 20.dp, repo::setTwoFingerTap)
-                    SettingsInsetRule()
-                    TapActionRow("Three fingers", settings.threeFingerTap, 20.dp, repo::setThreeFingerTap, THREE_FINGER_HINT)
-                }
-            }
-        }
-
-        // Only there once something was marked "Not a link".
-        if (settings.ignoredLinks.isNotEmpty()) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsSectionLabel("Links")
-            SettingsGroup {
-                SettingsValueChevronRow(
-                    title = "Treat them as links again",
-                    hint = "Marked \"Not a link\": " + settings.ignoredLinks.joinToString(", "),
-                    onClick = repo::clearIgnoredLinks,
-                )
-            }
-        }
-    }
-}
-
-private fun notebookToolSym(id: ToolId): String = when (id) {
-    ToolId.PEN -> Sym.InkPen
-    ToolId.HIGHLIGHTER -> Sym.BorderColor
-    ToolId.ERASER -> Sym.InkEraser
-    ToolId.LASSO -> Sym.LassoSelect
-    ToolId.TAPE -> Sym.VisibilityOff
-    ToolId.SHAPE -> Sym.Category
-    ToolId.TEXT -> Sym.TextFields
-    ToolId.IMAGE -> Sym.AddPhotoAlternate
-    ToolId.LASER -> Sym.Flare
-    ToolId.STICKY -> Sym.StickyNote2
-    ToolId.RULER -> Sym.Straighten
-    ToolId.CLIPBOARD -> Sym.ContentPaste
-    ToolId.TABLE -> Sym.TableChart
-    ToolId.SPACE -> Sym.Expand
-}
-
-@Composable
-private fun SettingsToolList(settings: AppSettings, repo: SettingsRepository) {
-    val c = Oi.colors
-    var order by remember(settings.toolOrder) { mutableStateOf(settings.toolOrder) }
-    var dragging by remember { mutableStateOf<ToolId?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val rowPx = with(LocalDensity.current) { 53.dp.toPx() }
-    val visibleCount = settings.toolOrder.count { it !in settings.hiddenTools }
-
-    Column {
-        order.forEachIndexed { index, tool ->
-            key(tool) {
-                val isDragged = dragging == tool
-                val hidden = tool in settings.hiddenTools
-                Column(
-                    Modifier
-                        .zIndex(if (isDragged) 1f else 0f)
-                        .graphicsLayer { translationY = if (isDragged) dragOffset else 0f },
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .then(if (isDragged) Modifier.shadow(10.dp, RoundedCornerShape(12.dp)).background(c.card, RoundedCornerShape(12.dp)) else Modifier)
-                            .padding(start = 16.dp, end = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SymIcon(
-                            Sym.DragIndicator,
-                            size = 18.dp,
-                            tint = c.textMuted,
-                            contentDescription = "Drag to reorder ${tool.label}",
-                            modifier = Modifier.pointerInput(tool) {
-                                detectDragGestures(
-                                    onDragStart = { dragging = tool; dragOffset = 0f },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragOffset += amount.y
-                                        val i = order.indexOf(tool)
-                                        if (dragOffset > rowPx / 2 && i < order.lastIndex) {
-                                            order = order.toMutableList().apply { add(i + 1, removeAt(i)) }
-                                            dragOffset -= rowPx
-                                        } else if (dragOffset < -rowPx / 2 && i > 0) {
-                                            order = order.toMutableList().apply { add(i - 1, removeAt(i)) }
-                                            dragOffset += rowPx
-                                        }
-                                    },
-                                    onDragEnd = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
-                                    onDragCancel = { dragging = null; dragOffset = 0f; repo.setToolOrder(order) },
-                                )
-                            },
-                        )
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(c.field), contentAlignment = Alignment.Center) {
-                            if (tool == ToolId.TAPE) TapeGlyph(if (hidden) c.textMuted else c.text, androidx.compose.ui.graphics.Color(0xFFF2C94C), glyphSize = 18.dp)
-                            else SymIcon(notebookToolSym(tool), size = 18.dp, tint = if (hidden) c.textMuted else c.text)
-                        }
-                        Text(
-                            tool.label,
-                            style = aiText(14.5f, FontWeight.Medium),
-                            color = if (hidden) c.textMuted else c.text,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PanelSwitch(
-                            checked = !hidden,
-                            onChange = { show -> repo.setToolHidden(tool, hidden = !show) },
-                            enabled = hidden || visibleCount > 1,
-                        )
-                    }
-                    if (index < order.lastIndex && !isDragged) {
-                        SettingsInsetRule()
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1269,7 +772,10 @@ private fun rememberCategoryMetas(settings: AppSettings): List<SettingsCategoryM
 
     return listOf(
         SettingsCategoryMeta(SettingsCategory.APPEARANCE, status = "${settings.theme.label} theme"),
-        SettingsCategoryMeta(SettingsCategory.NOTEBOOKS, status = "${settings.toolbarPosition.label} toolbar · $shownTools of ${settings.toolOrder.size} tools"),
+        SettingsCategoryMeta(SettingsCategory.TOOLBAR, status = "${settings.toolbarPosition.label} · $shownTools of ${settings.toolOrder.size} tools"),
+        SettingsCategoryMeta(SettingsCategory.PEN_ERASER, status = "Pressure, scribble to erase, straight lines"),
+        SettingsCategoryMeta(SettingsCategory.HOVER_TAPS, status = "Hovering pen and finger taps"),
+        SettingsCategoryMeta(SettingsCategory.TABS_SCROLLING, status = "Notebook tabs and the fast-scroll handle"),
         SettingsCategoryMeta(SettingsCategory.HANDWRITING, status = hwStatus),
         SettingsCategoryMeta(SettingsCategory.AI, status = aiStatus),
         SettingsCategoryMeta(SettingsCategory.DRIVE, status = driveStatus, statusGreen = drive.enabled && !drive.needsReconnect && drive.error == null),
@@ -1353,28 +859,43 @@ private fun rememberPrivacyServices(settings: AppSettings, app: OpeninkApp): Lis
 /** 500 → "0.5 s". */
 internal fun hoverDelayLabel(ms: Int) = "%.1f s".format(java.util.Locale.ROOT, ms / 1000f)
 
+/** What the settings search finds: settings, and features that aren't settings but were maybe meant. */
+@Composable
+internal fun rememberSettingsSearch(query: String): Pair<List<SettingsSearchEntry>, List<Feature>> {
+    val index = remember { settingsSearchIndex() }
+    val asked = query.trim()
+    return remember(asked) {
+        if (asked.isEmpty()) return@remember emptyList<SettingsSearchEntry>() to emptyList<Feature>()
+        val features = FeatureSearch.find(asked).found
+        val plain = index.filter { e -> listOf(e.title, e.path, e.keywords).any { it.contains(asked, ignoreCase = true) } }
+        // Settings people call something else ("black background", or with a typo).
+        val called = features.mapNotNull { f -> (f.place as? Place.InSettings)?.let { p -> index.firstOrNull { it.id == p.entry } } }
+        (plain + called).distinctBy { it.id } to features.filter { it.place !is Place.InSettings }.take(4)
+    }
+}
+
 internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_theme", "Theme", "Appearance", SettingsCategory.APPEARANCE, "system light dark mode colour"),
     SettingsSearchEntry("appearance_pure_black", "Pure black", "Appearance", SettingsCategory.APPEARANCE, "amoled oled theme dark true black"),
     SettingsSearchEntry("appearance_awake", "Keep the screen awake", "Appearance", SettingsCategory.APPEARANCE, "dim lock battery"),
-    SettingsSearchEntry("appearance_hover_dot", "Dot under the pen", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen cursor pointer ink colour width eraser size"),
-    SettingsSearchEntry("appearance_hover_tools", "Tool settings", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen toolbar options bar"),
-    SettingsSearchEntry("appearance_hover_notebooks", "Notebooks on the Back button", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen recent all library switch"),
-    SettingsSearchEntry("appearance_hover_previews", "Previews of notebooks and pages", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen preview peek thumbnail"),
-    SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Appearance › Hovering pen", SettingsCategory.APPEARANCE, "hover stylus s pen delay time seconds"),
+    SettingsSearchEntry("appearance_hover_dot", "Dot under the pen", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen cursor pointer ink colour width eraser size"),
+    SettingsSearchEntry("appearance_hover_tools", "Tool settings", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen toolbar options bar"),
+    SettingsSearchEntry("appearance_hover_notebooks", "Notebooks on the Back button", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen recent all library switch"),
+    SettingsSearchEntry("appearance_hover_previews", "Previews of notebooks and pages", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen preview peek thumbnail"),
+    SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen delay time seconds"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
     SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
-    SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Notebooks › Tabs", SettingsCategory.NOTEBOOKS, "tab strip open switch several multiple"),
-    SettingsSearchEntry("notebooks_fast_scroll", "Fast-scroll handle", "Notebooks › Scrolling", SettingsCategory.NOTEBOOKS, "scrollbar scroll bar thumb long pdf left right side"),
-    SettingsSearchEntry("notebooks_position", "Toolbar position", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "top bottom left right"),
-    SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Notebooks › Toolbar", SettingsCategory.NOTEBOOKS, "pen highlighter eraser lasso shapes reset"),
-    SettingsSearchEntry("notebooks_pressure", "Pressure", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "pen width thickness sensitivity force"),
-    SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser pen switch"),
-    SettingsSearchEntry("notebooks_eraser_grows", "Eraser grows when moving fast", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "eraser size speed bigger dynamic"),
-    SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "gesture scratch"),
-    SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "straight line ruler shape"),
-    SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Notebooks › Pen and eraser", SettingsCategory.NOTEBOOKS, "hyperlink table of contents url tap web"),
-    SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Notebooks › Finger taps", SettingsCategory.NOTEBOOKS, "gesture undo redo two-finger three-finger last tool eraser night"),
+    SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "tab strip open switch several multiple"),
+    SettingsSearchEntry("notebooks_fast_scroll", "Fast-scroll handle", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "scrollbar scroll bar thumb long pdf left right side"),
+    SettingsSearchEntry("notebooks_position", "Toolbar position", "Toolbar", SettingsCategory.TOOLBAR, "top bottom left right"),
+    SettingsSearchEntry("notebooks_tools", "Tools order and visibility", "Toolbar", SettingsCategory.TOOLBAR, "pen highlighter eraser lasso shapes reset"),
+    SettingsSearchEntry("notebooks_pressure", "Pressure", "Pen and eraser", SettingsCategory.PEN_ERASER, "pen width thickness sensitivity force"),
+    SettingsSearchEntry("notebooks_back_to_pen", "Back to the pen after erasing", "Pen and eraser", SettingsCategory.PEN_ERASER, "eraser pen switch"),
+    SettingsSearchEntry("notebooks_eraser_grows", "Eraser grows when moving fast", "Pen and eraser", SettingsCategory.PEN_ERASER, "eraser size speed bigger dynamic"),
+    SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Pen and eraser", SettingsCategory.PEN_ERASER, "gesture scratch"),
+    SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Pen and eraser", SettingsCategory.PEN_ERASER, "straight line ruler shape"),
+    SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink table of contents url tap web"),
+    SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture undo redo two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
     SettingsSearchEntry("hw_lang", "Handwriting language", "Handwriting & search", SettingsCategory.HANDWRITING, "english hindi language"),
     SettingsSearchEntry("hw_pdf", "Search text in imported PDFs", "Handwriting & search", SettingsCategory.HANDWRITING, "latin ocr pdf"),
