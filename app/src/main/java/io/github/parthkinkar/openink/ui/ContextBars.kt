@@ -108,16 +108,32 @@ internal fun ContextDivider() {
 /** A context button that opens a 2.0 menu ([OiMenu]) with an optional caps label. */
 @Composable
 internal fun ContextMenuButton(
-    label: String, menuLabel: String?, width: Dp = 220.dp, enabled: Boolean = true,
+    label: String, menuLabel: String?, width: Dp = 220.dp, enabled: Boolean = true, selected: Boolean = false,
     icon: @Composable (Color) -> Unit,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        ContextButton(label, selected = open, enabled = enabled, onClick = { open = true }, icon = icon)
+        ContextButton(label, selected = open || selected, enabled = enabled, onClick = { open = true }, icon = icon)
         OiMenu(expanded = open, onDismiss = { open = false }, width = width) {
             if (menuLabel != null) OiMenuLabel(menuLabel)
             menu { open = false }
+        }
+    }
+}
+
+/** One action of a [ContextGroup]; [active] while its slider is open. */
+internal class GroupAction(val label: String, val sym: String, val active: Boolean = false, val onClick: () -> Unit)
+
+/** Actions that belong together behind one button. A group of one is that action's own button. */
+@Composable
+internal fun ContextGroup(label: String, sym: String, actions: List<GroupAction>, width: Dp = 240.dp) {
+    val only = actions.singleOrNull()
+    when {
+        actions.isEmpty() -> {}
+        only != null -> ContextSymButton(only.sym, only.label, selected = only.active, onClick = only.onClick)
+        else -> ContextMenuButton(label, label, width = width, selected = actions.any { it.active }, icon = { tint -> SymIcon(sym, size = 20.dp, tint = tint) }) { close ->
+            actions.forEach { a -> OiMenuItem(a.label, a.sym, onClick = { close(); a.onClick() }) }
         }
     }
 }
