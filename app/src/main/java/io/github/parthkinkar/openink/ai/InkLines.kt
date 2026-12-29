@@ -4,6 +4,7 @@ import android.graphics.RectF
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
 import io.github.parthkinkar.openink.canvas.Brushes
+import io.github.parthkinkar.openink.canvas.InkMarks
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -57,7 +58,7 @@ object InkLines {
     }
 
     fun group(strokes: List<PlacedStroke>): List<InkLine> {
-        val all = strokes.filter { !Brushes.isHighlighter(it.stroke.brush.family) }
+        val all = strokes.filter { !Brushes.isHighlighter(it.stroke.brush.family) && !InkMarks.isTextLine(it.stroke) }
             .mapIndexedNotNull { i, s -> boundsOf(s)?.let { Item(i, s, it) } }
         if (all.isEmpty()) return emptyList()
         // Typical letter height: a high-ish percentile, so dots and dashes don't pull it down.

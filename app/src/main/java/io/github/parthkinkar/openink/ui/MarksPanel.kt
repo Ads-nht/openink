@@ -215,7 +215,7 @@ internal fun MarksPanel(
                                     }
                                     OiMenuItem("Other colour", Sym.Palette, { close(); recolouring = row })
                                     OiMenuDivider()
-                                    OiMenuItem(if (note) "Delete note" else "Delete highlight", Sym.Delete, {
+                                    OiMenuItem(if (note) "Delete note" else if (row.entry.underline) "Delete underline" else "Delete highlight", Sym.Delete, {
                                         close()
                                         state.instant = true
                                         if (row.note != null) surface.editSticky(row.note.id, null) else surface.editHighlight(row.strokes, null)
@@ -272,10 +272,10 @@ private fun MarkCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SymIcon(
-                    when (e.kind) { MarkKind.HIGHLIGHT -> Sym.InkHighlighter; MarkKind.NOTE -> Sym.StickyNote2; MarkKind.BOOKMARK -> Sym.Bookmark },
+                    when (e.kind) { MarkKind.HIGHLIGHT -> if (e.underline) Sym.FormatUnderlined else Sym.InkHighlighter; MarkKind.NOTE -> Sym.StickyNote2; MarkKind.BOOKMARK -> Sym.Bookmark },
                     size = 15.dp, tint = c.textFaint, filled = e.kind == MarkKind.BOOKMARK,
                 )
-                Text(listOfNotNull(e.page?.let { "Page $it" } ?: if (e.kind == MarkKind.NOTE) "Note" else "Highlight", dateLabel(e.at)).joinToString(" · "), style = OiType.Meta, color = c.textMuted)
+                Text(listOfNotNull(e.page?.let { "Page $it" } ?: when { e.kind == MarkKind.NOTE -> "Note"; e.underline -> "Underline"; else -> "Highlight" }, dateLabel(e.at)).joinToString(" · "), style = OiType.Meta, color = c.textMuted)
             }
         }
         if (menu != null) Box(Modifier.align(Alignment.CenterVertically).padding(end = 6.dp)) {

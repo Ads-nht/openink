@@ -97,4 +97,24 @@ class MarksTest {
             assertEquals(if (dates[1] == 0L) emptyMap() else mapOf(1 to 99L), InkDateBlock.read(data))
         }
     }
+
+    private fun under(l: Float, y: Float, r: Float, at: Long = 5) = HighlightStroke(MarkBox(l, y, r, y), 1f, 0, at, underline = true)
+
+    @Test
+    fun underlinesOfOneTapAreOnePassage() {
+        val strokes = listOf(under(10f, 20f, 90f), under(10f, 40f, 60f), under(10f, 60f, 60f, at = 9))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), Highlights.group(strokes).map { it.sorted() })
+    }
+
+    @Test
+    fun anUnderlineReadsTheLineAboveIt() {
+        val words = listOf("one", "two").mapIndexed { i, t -> MarkWord(t, MarkBox(10f + i * 40, 100f, 40f + i * 40, 112f), 0) } +
+            listOf("three", "four").mapIndexed { i, t -> MarkWord(t, MarkBox(10f + i * 40, 116f, 40f + i * 40, 128f), 1) }
+        assertEquals("one two", Highlights.textUnder(listOf(under(10f, 112f, 80f)), words))
+        assertEquals("one", Highlights.textUnder(listOf(under(10f, 113f, 40f)), words))
+        assertEquals("two three", Highlights.textUnder(listOf(under(50f, 112f, 80f), under(10f, 128f, 40f)), words))
+        assertEquals("", Highlights.textUnder(listOf(under(10f, 99f, 80f)), words))
+        val equation = listOf(MarkWord("a", MarkBox(10f, 100f, 20f, 112f), 0), MarkWord("=", MarkBox(24f, 104f, 34f, 107f), 0), MarkWord("b", MarkBox(38f, 100f, 48f, 112f), 0))
+        assertEquals("a = b", Highlights.textUnder(listOf(under(10f, 112f, 48f)), equation))
+    }
 }

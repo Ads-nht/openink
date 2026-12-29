@@ -23,14 +23,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
+import io.github.parthkinkar.openink.canvas.InkSurfaceView.TextLine
 import io.github.parthkinkar.openink.ai.Links
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 
-/** Actions for selected text: copy, explain with AI, select all, highlight (not in view-only), share, search. */
+/**
+ * Actions for selected text. Lines and notes need [canMark] (not in view-only); [penArgb] is the
+ * colour of the lines under and through text.
+ */
 @Composable
-fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (String) -> Unit, onExplain: () -> Unit, revision: Int = 0, onSend: (() -> Unit)? = null, onLinkedNote: (() -> Unit)? = null) {
+fun TextSelectionBar(surface: InkSurfaceView, canMark: Boolean, penArgb: Int, onSearch: (String) -> Unit, onExplain: () -> Unit, revision: Int = 0, onSend: (() -> Unit)? = null, onLinkedNote: (() -> Unit)? = null) {
     val context = LocalContext.current
     // Links in the selected text get an "Open link" button.
     val settings by (context.applicationContext as io.github.parthkinkar.openink.OpeninkApp).settings.state.collectAsState()
@@ -44,23 +48,31 @@ fun TextSelectionBar(surface: InkSurfaceView, canHighlight: Boolean, onSearch: (
             Toast.makeText(context, "Text copied", Toast.LENGTH_SHORT).show()
             surface.clearTextSelection()
         }
-        if (onLinkedNote != null) ContextSymButton(Sym.StickyNote2, "Add linked note", onClick = onLinkedNote)
-        if (onSend != null) ContextSymButton(Sym.MoveItem, "Send to notes", onClick = onSend)
+        if (canMark) {
+            ContextSymButton(Sym.BorderColor, "Highlight") { surface.markSelectedText(TextLine.HIGHLIGHT, HIGHLIGHT_ARGB) }
+            ContextSymButton(Sym.FormatUnderlined, "Underline") { surface.markSelectedText(TextLine.UNDERLINE, penArgb) }
+            ContextSymButton(Sym.StrikethroughS, "Strikethrough") { surface.markSelectedText(TextLine.STRIKE, penArgb) }
+        }
+        ContextGroup("Notes", Sym.StickyNote2, listOfNotNull(
+            onLinkedNote?.let { GroupAction("Add linked note", Sym.StickyNote2, onClick = it) },
+            onSend?.let { GroupAction("Send to notes", Sym.MoveItem, onClick = it) },
+        ))
         if (links.isNotEmpty()) LinkButton(links, onOpened = { surface.clearTextSelection() })
         ContextSymButton(Sym.AutoAwesome, "Explain with AI", onClick = onExplain)
-        ContextSymButton(Sym.SelectAll, "Select all", onClick = surface::selectAllText)
-        if (canHighlight) ContextSymButton(Sym.BorderColor, "Highlight") { surface.highlightSelectedText(HIGHLIGHT_ARGB) }
-        ContextSymButton(Sym.Share, "Share text") {
-            val text = surface.selectedText() ?: return@ContextSymButton
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            context.startActivity(Intent.createChooser(send, "Share text"))
-        }
-        ContextSymButton(Sym.Search, "Search notes for this") {
-            val text = surface.selectedText() ?: return@ContextSymButton
-            surface.clearTextSelection()
-            // Search finds text within one line.
-            onSearch(text.substringBefore('\n').trim().trimEnd('.', ',', ':', ';').take(60))
-        }
+        ContextGroup("More", Sym.MoreHoriz, listOf(
+            GroupAction("Select all", Sym.SelectAll, onClick = surface::selectAllText),
+            GroupAction("Share text", Sym.Share) {
+                val text = surface.selectedText() ?: return@GroupAction
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(send, "Share text"))
+            },
+            GroupAction("Search notes for this", Sym.Search) {
+                val text = surface.selectedText() ?: return@GroupAction
+                surface.clearTextSelection()
+                // Search finds text within one line.
+                onSearch(text.substringBefore('\n').trim().trimEnd('.', ',', ':', ';').take(60))
+            },
+        ))
     }
 }
 

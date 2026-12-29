@@ -89,7 +89,7 @@ object Features {
         Feature("Handwriting to text", Topic.SELECT, "Circle writing with the lasso, then Writing → Convert to text.", "convert, ocr, recognize, recognise, typed text, digitize", tool(ToolId.LASSO)),
         Feature("Screenshot of a selection", Topic.SELECT, "Circle something with the lasso and take a picture of it to copy or share.", "share selection, picture of notes, snip, crop page, image copy", tool(ToolId.LASSO)),
         Feature("Insert space", Topic.SELECT, "Drag down to push everything below down, or up to close a gap.", "add room, make space, move everything down, gap, push down", tool(ToolId.SPACE)),
-        Feature("Select words", Topic.SELECT, "Hold a finger on a word to select it, then copy, highlight or search.", "select text, copy text, long press word, text selection, pdf text"),
+        Feature("Select words", Topic.SELECT, "Hold a finger on a word to select it, then drag the handles; near the top or bottom the page scrolls along. Copy, highlight, underline and more are on the bar.", "select text, copy text, long press word, text selection, pdf text"),
         Feature("Clear page", Topic.SELECT, "Removes everything on the page. You can undo it.", "delete everything, erase all, empty page, clean page, clear canvas", at(Spot.CLEAR)),
 
         // ---- Text, notes and pictures
@@ -101,6 +101,7 @@ object Features {
         Feature("Sticky notes", Topic.OBJECTS, "Tap to place one and type. With Stylus only on, a finger tap on a note edits it again, and a tap beside it finishes.", "post it, postit, memo, comment, annotation, note on page", tool(ToolId.STICKY)),
         Feature("Fold sticky notes", Topic.OBJECTS, "The button in a note's corner folds it into a small marker. The ⋯ menu folds all.", "collapse notes, minimize, hide sticky, shrink", at(Spot.FOLD)),
         Feature("Move or delete a sticky note", Topic.OBJECTS, "Drag a folded note to move it, or hold it to select it. With the sticky note tool you can drag open notes too. Delete is on the bar of a selected note.", "drag note, remove sticky, delete memo, move marker, reposition"),
+        Feature("Underline or strike through text", Topic.SELECT, "Hold a finger on a word, drag the handles, and tap Underline or Strikethrough. The line has your pen's colour.", "underline pdf, cross out, strikeout, strike out, line under words, mark text"),
         Feature("Notes linked to a passage", Topic.OBJECTS, "Select text, or circle part of a page, and tap Add linked note.", "comment on text, annotate, linked note, margin note, footnote, remark"),
         Feature("Tables", Topic.OBJECTS, "Tap or drag to place one. Tap a cell to type.", "grid, spreadsheet, rows, columns, cells", tool(ToolId.TABLE)),
 
@@ -144,7 +145,7 @@ object Features {
         Feature("Search in a notebook", Topic.SEARCH, "Finds typed text, PDF text and your handwriting.", "find word, find in note, look up, ctrl f", at(Spot.SEARCH)),
         Feature("Handwriting search", Topic.SEARCH, "Reads your handwriting on this tablet, so you can search it.", "find handwriting, recognition, ocr, index", set("hw_toggle")),
         Feature("Handwriting language", Topic.SEARCH, "The language your handwriting is read in.", "german, french, spanish, chinese, japanese, hindi, recognition language", set("hw_lang")),
-        Feature("Highlights & notes list", Topic.SEARCH, "Every highlight, sticky note and bookmark in one list you can share.", "list of highlights, summary of highlights, all annotations, collect highlights, all comments", at(Spot.MARKS)),
+        Feature("Highlights & notes list", Topic.SEARCH, "Every highlight, underlined passage, sticky note and bookmark in one list you can share.", "list of highlights, summary of highlights, all annotations, collect highlights, all comments", at(Spot.MARKS)),
         Feature("Link to another note", Topic.SEARCH, "Circle something with the lasso, then Links → Link to note. A small badge opens it.", "backlink, internal link, connect notes, wiki link, obsidian, hyperlink note", tool(ToolId.LASSO)),
         Feature("Related notes", Topic.SEARCH, "Links and shared words between this notebook and others.", "similar notes, backlinks, connections", at(Spot.RELATED)),
         Feature("Graph", Topic.SEARCH, "A map of your notebooks and what connects them.", "mind map, network, knowledge graph, connections, obsidian", lib("GRAPH")),
