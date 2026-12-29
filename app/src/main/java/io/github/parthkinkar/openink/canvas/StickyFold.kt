@@ -36,6 +36,8 @@ object StickyFold {
     private fun foldX(e: StickyElement) = e.width / 2 - buttonSize(e) * 0.7f
     private fun buttonY(e: StickyElement) = -e.height / 2 + buttonSize(e) * 0.7f
 
+    /** The switch stays above the first line of the note's text. */
+    private fun modeY(e: StickyElement) = -e.height / 2 + buttonSize(e) * 0.5f
     private fun modeWidth(e: StickyElement) = minOf(e.width * 0.45f, buttonSize(e) * 4.5f)
     private fun modeX(e: StickyElement) = -e.width / 2 + buttonSize(e) * 0.25f + modeWidth(e) / 2
 
@@ -56,7 +58,7 @@ object StickyFold {
         if (lx >= right - s * 1.2f - foldSlop && lx <= right + slop &&
             ly >= top - slop && ly <= top + s * 1.2f + slop) return Control.FOLD
         if (showMode && abs(lx - modeX(e)) <= modeWidth(e) / 2 + minOf(slop, s * 0.1f) &&
-            abs(ly - buttonY(e)) <= s * 0.55f + minOf(slop, s * 0.1f))
+            abs(ly - modeY(e)) <= s * 0.45f + minOf(slop, s * 0.1f))
             return if (e.width < 112f) {
                 if (e.writeMode) Control.TYPE else Control.WRITE
             } else if (lx < modeX(e)) Control.WRITE else Control.TYPE
@@ -119,18 +121,19 @@ object StickyFold {
         if (showMode) {
             val mw = modeWidth(e)
             val x = modeX(e)
+            val my = modeY(e)
             paint.style = Paint.Style.FILL
             paint.color = (markOn(e.fillArgb) and 0x00FFFFFF) or 0x18000000
-            canvas.drawRoundRect(x - mw / 2, cy - s * .58f, x + mw / 2, cy + s * .58f, s * .25f, s * .25f, paint)
+            canvas.drawRoundRect(x - mw / 2, my - s * .44f, x + mw / 2, my + s * .44f, s * .25f, s * .25f, paint)
             if (e.width >= 112f) {
                 paint.color = (markOn(e.fillArgb) and 0x00FFFFFF) or 0x35000000
                 val selected = if (e.writeMode) x - mw / 2 else x
-                canvas.drawRoundRect(selected + s * .08f, cy - s * .5f, selected + mw / 2 - s * .08f, cy + s * .5f, s * .18f, s * .18f, paint)
+                canvas.drawRoundRect(selected + s * .08f, my - s * .38f, selected + mw / 2 - s * .08f, my + s * .38f, s * .18f, s * .18f, paint)
             }
             paint.color = markOn(e.fillArgb)
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = s * 0.64f
-            val baseline = cy - (paint.ascent() + paint.descent()) / 2
+            val baseline = my - (paint.ascent() + paint.descent()) / 2
             if (e.width < 112f) canvas.drawText(if (e.writeMode) "Type" else "Write", x, baseline, paint)
             else {
                 canvas.drawText("Write", x - mw / 4, baseline, paint)

@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -153,6 +151,7 @@ fun StickyEditOverlay(
     viewportTick.let { } // re-place when the page scrolls or zooms
     val night = surface.showsNight(e.cx, e.cy)
     val scale = surface.pxPerPt
+    // Touches beside the text go on to the canvas: the pen writes on the note, a finger keeps typing.
     val left = surface.screenX(e.cx - e.width / 2)
     val top = surface.screenY(e.cy - e.height / 2)
     val style = TextStyle(
@@ -177,15 +176,6 @@ fun StickyEditOverlay(
             .heightIn(min = with(density) { (maxOf(e.baseHeight, StickyMeasure.inkHeight(e)) * scale).toDp() })
             .graphicsLayer { rotationZ = e.rotation; transformOrigin = TransformOrigin(0.5f, 0f) }
             .background(Color(e.fillArgb).fillAt(night))
-            // Consume any otherwise unhandled interaction on the paper (including padding).
-            // BasicTextField receives its own touch/stylus interaction first at Main pass.
-            .pointerInput(e.id) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Final).changes.forEach { it.consume() }
-                    }
-                }
-            }
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
             .drawBehind {
                 if (e.link != null || e.ink.isNotEmpty()) drawIntoCanvas { c ->

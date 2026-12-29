@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.canvas.StickyFold
+import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
@@ -97,11 +98,16 @@ class StickyControlsTest {
         val s = 13.5f
         val width = minOf(e.width * .45f, s * 4.5f)
         val center = e.cx - e.width / 2 + s * .25f + width / 2
-        val y = e.cy - e.height / 2 + s * .7f
+        val y = e.cy - e.height / 2 + s * .5f
         assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center - width / 4, y, 0f, true))
         assertEquals(StickyFold.Control.TYPE, StickyFold.hit(e, center + width / 4, y, 0f, true))
         assertNull(StickyFold.hit(e, center - width / 4, y, 0f, false))
         assertNull(StickyFold.hit(e, e.cx + e.width / 2 - s * 2.3f, y, 0f, true))
+    }
+
+    @Test fun theSwitchLeavesTheFirstLineOfTextFree() {
+        val e = note()
+        assertNull(StickyFold.hit(e, e.cx - e.width / 2 + 20f, e.cy - e.height / 2 + StickyMeasure.pad(e) + 2f, 3f, true))
     }
 
     @Test fun smallNotesCanSwitchModesWithoutAddingADeleteButton() {
@@ -109,7 +115,7 @@ class StickyControlsTest {
         val s = 9f
         val width = minOf(e.width * .45f, s * 4.5f)
         val center = e.cx - e.width / 2 + s * .25f + width / 2
-        val y = e.cy - e.height / 2 + s * .7f
+        val y = e.cy - e.height / 2 + s * .5f
         assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center, y, 0f, true))
         assertEquals(StickyFold.Control.TYPE, StickyFold.hit(e.copy(writeMode = true), center, y, 0f, true))
         assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center, y, 80f, true))

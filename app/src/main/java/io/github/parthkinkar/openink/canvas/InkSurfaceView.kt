@@ -709,8 +709,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val stickyStrokeTargets = mutableMapOf<InProgressStrokeId, StickyInkTarget>()
     private var stickyInkGesture: StickyInkTarget? = null
     private var stickyInkMoved = false
-    private var stickyErasePreview: StickyElement? = null
-    private var stickyEraseLast: Pair<Float, Float>? = null
 
     private data class StickyInkTarget(
         val key: String, val note: StickyElement, val baseWidth: Float,
@@ -722,8 +720,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             screenToLocal.mapPoints(pt)
             return pt[0] to pt[1]
         }
-
-        fun contains(x: Float, y: Float) = bounds.contains(x, y) && x + y <= diagonalLimit
 
         // Constrain live samples to a convex inset (including brush radius and folded-away
         // corner), in rotated note coordinates. Prediction is disabled outside the paper.
@@ -809,7 +805,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 // callbacks still belong to the note and must not silently lose their ink.
                 currentSticky(target)?.let { current ->
                     val before = if (current.inkBaseWidth > 0f) current else current.copy(inkBaseWidth = target.baseWidth)
-                    changeSticky(target.key, current, before.copy(ink = before.ink + stroke), undoOld = before, relocate = false)
+                    changeSticky(target.key, current, before.copy(ink = before.ink + stroke, writeMode = true), undoOld = before, relocate = false)
                 }
                 continue
             }
@@ -930,12 +926,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, STICKY_ERASE, ERASE, PAN, GUTTER_PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, GUTTER_PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
     /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
-    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.STICKY_ERASE || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || this == Mode.GUTTER_PAN || isSelecting
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || this == Mode.GUTTER_PAN || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -979,11 +975,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         // Sticky paper owns a gesture before underlying links, rulers or tape. Its own controls
         // still get the ordinary down/up hit handling, not ink.
         val stylus = isStylus(event.getToolType(0))
-        val erases = tool == Tool.ERASER || event.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER ||
-            (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)
         if (event.actionMasked == MotionEvent.ACTION_DOWN && !viewOnly &&
             (stylus || !stylusOnly) &&
-            (erases || stickyControlAt(event.x, event.y, if (stylus) 3f else 8f) == null) &&
+            stickyControlAt(event.x, event.y, if (stylus) 3f else 8f) == null &&
             startStickyInk(event, 0, stylus)) return true
         if (stickyInkGesture == null && handleRulerTouch(event)) return true
         val stickyTap = event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -1049,7 +1043,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             MotionEvent.ACTION_MOVE -> when (mode) {
                 Mode.DRAW -> moveDraw(event)
                 Mode.ERASE -> moveErase(event)
-                Mode.STICKY_ERASE -> moveStickyErase(event)
                 Mode.PAN, Mode.GUTTER_PAN -> movePan(event)
                 Mode.ZOOM -> moveZoom(event)
                 Mode.LASSO -> moveLasso(event)
@@ -1166,7 +1159,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
             !stylus && stylusOnly -> { startPan(event, index); startLongPress(event, index) }
             gutterPan -> startPan(event, index, gutter = true)
-            (erase || stickyControlAt(event.getX(index), event.getY(index), if (stylus) 3f else 8f) == null) &&
+            stickyControlAt(event.getX(index), event.getY(index), if (stylus) 3f else 8f) == null &&
                 startStickyInk(event, index, stylus) -> Unit
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
@@ -1864,24 +1857,20 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun currentSticky(target: StickyInkTarget): StickyElement? =
         region(target.key, create = false)?.elements?.firstOrNull { it.id == target.note.id } as? StickyElement
 
-    /** Write and whole-stroke erase use note-local coordinates. Other drawing tools are blocked
-     * on this paper, so a highlighter, lasso, etc. cannot accidentally mark the page underneath. */
+    /**
+     * The pen on an open note writes in the note, whichever mode it's in. Every other tool works on
+     * the page as it does elsewhere; the eraser takes a note's ink along ([eraseNoteInk]).
+     */
     private fun startStickyInk(event: MotionEvent, index: Int, stylus: Boolean): Boolean {
-        if (viewOnly || (!stylus && stylusOnly)) return false
-        val (r, note) = openNoteAt(event.getX(index), event.getY(index)) ?: return false
-        val physicalEraser = event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
-            (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)
-        val erase = tool == Tool.ERASER || physicalEraser
-        // Keep existing object selection, passage links and explicit sticky/typing tools. An
-        // actual eraser always targets note-local ink instead of the page, even over a control.
-        if (note.id != editingElementId && !erase) {
-            if (tool == Tool.LASSO || tool == Tool.STICKY || tool == Tool.TEXT) return false
-            if (referenceAt(event.getX(index), event.getY(index), 0f) != null) return false
-        }
-        // Do not flush between pen strokes: native authoring lands them asynchronously, while
-        // each callback appends to the latest note. Erase must see pending strokes first.
-        if (erase) landInk()
-        val e = r.elements.firstOrNull { it.id == note.id } as? StickyElement ?: return false
+        if (viewOnly || (!stylus && stylusOnly) || tool != Tool.PEN) return false
+        if (event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
+            (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)) return false
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val (r, e) = openNoteAt(x, y) ?: return false
+        // What lies on the note comes first: a tape, the ruler, ticks, link badges, checklist boxes.
+        if (tapeTarget != null || atRuler(x, y) || referenceAt(x, y, 0f) != null) return false
+        if (taskMarkAt(x, y) != null || linkMarkAt(x, y) != null || checklistAt(x, y) != null) return false
         stopFling()
         if (stylus) { onPenSeen(); lastStylusTime = event.eventTime }
         removeCallbacks(longPress)
@@ -1889,7 +1878,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         tapeTarget = null
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
-        eraseWithTool = tool == Tool.ERASER && !physicalEraser
         val base = e.inkBaseWidth.takeIf { it > 0f } ?: e.width
         val ratio = StickyInkGeometry.scale(e.width, base)
         val (left, top) = e.topLeft()
@@ -1904,29 +1892,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val localBrush = brush.copy(size = (brush.size / ratio).coerceIn(0.05f, 400f))
         // Inset by the brush size, not half, to contain pressure/tilt nib extents. A
         // note too small for the chosen nib doesn't draw until the user reduces it.
-        val margin = if (erase) 0f else localBrush.size * 1.5f
-        val topMargin = maxOf(margin, if (erase) 0f else StickyMeasure.pad(e) * 2 / ratio)
-        val bounds = RectF(margin, topMargin, base - margin, e.height / ratio - margin)
+        val margin = localBrush.size * 1.5f
+        val bounds = RectF(margin, margin, base - margin, e.height / ratio - margin)
         val diagonalLimit = base + e.height / ratio - StickyMeasure.fold(e) / ratio - margin * 1.414214f
         val target = StickyInkTarget(r.key, e, base, localToDoc, screenToLocal, localToScreen, bounds, diagonalLimit)
         stickyInkGesture = target
         stickyInkMoved = false
-        if (!e.writeMode || e.id == editingElementId ||
-            (!stylus && (event.getTouchMajor(index) > PALM_DP * density || penElsewhere()))) {
+        if ((!stylus && (event.getTouchMajor(index) > PALM_DP * density || penElsewhere())) ||
+            bounds.isEmpty || diagonalLimit <= bounds.left + bounds.top) {
             mode = Mode.BLOCKED
             return true
         }
-        if (erase) {
-            mode = Mode.STICKY_ERASE
-            if (!eraseWithTool) onPenErasing(true)
-            stickyErasePreview = e
-            stickyEraseLast = null
-            moveStickyErase(event)
-            return true
-        }
-        if (tool != Tool.PEN || bounds.isEmpty || diagonalLimit <= bounds.left + bounds.top) { mode = Mode.BLOCKED; return true }
-        val (x, y) = target.point(event.getX(index), event.getY(index))
-        if (!target.contains(x, y)) { mode = Mode.BLOCKED; return true }
         requestUnbufferedDispatch(event)
         val screenToDoc = Matrix().also { docToScreen.invert(it) }
         val night = showsNight(toDocX(event.getX(index)), toDocY(event.getY(index)))
@@ -1941,43 +1917,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return true
     }
 
-    private fun moveStickyErase(event: MotionEvent) {
-        val t = stickyInkGesture ?: return
-        val i = event.findPointerIndex(activePointerId)
-        if (i < 0) return
-        fun sample(sx: Float, sy: Float) {
-            val e = stickyErasePreview ?: return
-            val (x, y) = t.point(sx, sy)
-            if (!t.contains(x, y)) { stickyEraseLast = null; return }
-            val (ax, ay) = stickyEraseLast ?: (x to y)
-            val radius = eraserRadiusDp * density / scale * t.baseWidth / e.width
-            val hit = Eraser.strokesTouched(e.ink, ax, ay, x, y, radius)
-            if (hit.isNotEmpty()) stickyErasePreview = e.copy(ink = e.ink.filterNot { it in hit })
-            stickyEraseLast = x to y
-        }
-        for (h in 0 until event.historySize) sample(event.getHistoricalX(i, h), event.getHistoricalY(i, h))
-        sample(event.getX(i), event.getY(i))
-        redraw()
-    }
-
     private fun cancelStickyInkGesture() {
         if (stickyInkGesture == null) return
         val now = SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
         try { abortCurrent(cancel) } finally { cancel.recycle() }
-    }
-
-    private fun endStickyErase(canceled: Boolean) {
-        val target = stickyInkGesture
-        val preview = stickyErasePreview
-        stickyErasePreview = null
-        stickyEraseLast = null
-        if (!canceled && !viewOnly && target != null && preview != null)
-            currentSticky(target)?.let { current ->
-                if (current.ink != preview.ink) changeSticky(target.key, current, current.copy(ink = preview.ink), relocate = false)
-            }
-        if (!eraseWithTool) onPenErasing(false)
-        redraw()
     }
 
     private fun startDraw(event: MotionEvent, index: Int, stylus: Boolean) {
@@ -2456,6 +2400,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val eraseAdded = mutableMapOf<String, MutableList<Stroke>>()
     private val eraseRemovedElements = mutableMapOf<String, MutableList<Element>>()
     private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
+    /** Where notes losing ink in the current swipe lie among their region's objects: key → id → index. */
+    private val eraseNotesAt = mutableMapOf<String, MutableMap<String, Int>>()
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
@@ -2473,6 +2419,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onPenErasing: (Boolean) -> Unit = {}
 
     private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
+        if (stickyStrokeTargets.isNotEmpty()) landInk() // a stroke just written can be erased too
         if (!eraseWithTool) onPenErasing(true)
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
@@ -2481,6 +2428,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
+        eraseNotesAt.clear()
         val x = event.getX(index)
         val y = event.getY(index)
         eraseLastX = toDocX(x)
@@ -2535,6 +2483,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 eraseAdded.clear()
                 eraseRemovedElements.clear()
                 eraseAddedElements.clear()
+                eraseNotesAt.clear()
                 erasingWords.clear()
             }
             return
@@ -2571,6 +2520,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                 }
             }
+            if (eraseNoteInk(region, lax, lay, lbx, lby, r)) changed = true
             // Objects: text loses the touched words (either mode). Shapes go whole with the
             // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Link badges go whole.
             val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement || it is io.github.parthkinkar.openink.model.LinkMarkElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
@@ -2608,6 +2558,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             if (changed) markModified(region.key)
         }
+    }
+
+    /** Handwriting of open notes goes stroke by stroke, with either eraser. */
+    private fun eraseNoteInk(region: RegionAccess, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
+        var changed = false
+        for (i in region.elements.indices) {
+            val e = region.elements[i] as? StickyElement ?: continue
+            if (e.folded || e.ink.isEmpty() || isHidden(e) || e.id == editingElementId) continue
+            val hit = StickyInkGeometry.touched(e, ax, ay, bx, by, r)
+            if (hit.isEmpty()) continue
+            tapeErase.snapshot("objects:" + region.key, region.elements)
+            val left = e.copy(ink = e.ink.filterNot { it in hit })
+            region.elements[i] = left
+            trackElementChange(region.key, e, left)
+            eraseNotesAt.getOrPut(region.key) { mutableMapOf() }.putIfAbsent(e.id, i)
+            changed = true
+        }
+        return changed
     }
 
     /**
@@ -2654,6 +2622,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             RegionChange(
                 key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList(),
                 eraseRemovedElements[key].orEmpty().toList(), eraseAddedElements[key].orEmpty().toList(),
+                eraseNotesAt[key].orEmpty().toMap(), eraseNotesAt[key].orEmpty().toMap(),
             )
         }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
         if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
@@ -2661,6 +2630,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
+        eraseNotesAt.clear()
         eraserCursorX = Float.NaN
         redraw()
     }
@@ -2804,13 +2774,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                 }
             }
-            Mode.STICKY_ERASE -> {
-                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    (event.flags and MotionEvent.FLAG_CANCELED) != 0
-                if (!canceled) moveStickyErase(event)
-                endStickyErase(canceled)
-                if (eraseWithTool && !canceled) onEraserLifted()
-            }
             Mode.ERASE -> {
                 val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     (event.flags and MotionEvent.FLAG_CANCELED) != 0
@@ -2876,7 +2839,6 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 strokeBrushes.remove(it)
             }
             Mode.ERASE -> endErase(cancelled = true)
-            Mode.STICKY_ERASE -> endStickyErase(canceled = true)
             Mode.LASSO -> cancelLasso()
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = false)
             Mode.SHAPE -> endShape(commit = false)
@@ -4442,13 +4404,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         when (hit.control) {
             StickyFold.Control.PAPER -> if (!viewOnly) onStickyBox(0f, 0f, null, null, note, hit.key)
             StickyFold.Control.WRITE, StickyFold.Control.TYPE -> if (!viewOnly) {
-                val updated = note.copy(writeMode = hit.control == StickyFold.Control.WRITE)
-                if (updated != note) changeSticky(hit.key, note, updated, relocate = false)
-                if (updated.writeMode) onStickyWriteMode()
-                else {
-                    val origin = regionOrigin(hit.key) ?: return
-                    onStickyBox(origin.first + updated.cx, origin.second + updated.cy, null, null, updated, hit.key)
-                }
+                if (hit.control == StickyFold.Control.WRITE) {
+                    if (!note.writeMode) changeSticky(hit.key, note, note.copy(writeMode = true), relocate = false)
+                    onStickyWriteMode()
+                } else onStickyBox(0f, 0f, null, null, note, hit.key) // the mode is saved with the text
             }
             StickyFold.Control.FOLD, StickyFold.Control.MARKER -> toggleSticky(hit.key, note)
         }
@@ -4506,7 +4465,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var markerDrag: MarkerDrag? = null
 
     private fun stickyDragPreview(e: Element): Element =
-        stickyErasePreview?.takeIf { it.id == e.id } ?: markerDrag?.takeIf { it.hit.note.id == e.id && it.moved }?.preview ?: e
+        markerDrag?.takeIf { it.hit.note.id == e.id && it.moved }?.preview ?: e
 
     private fun beginStickyMarker(originalHit: StickyControlHit, event: MotionEvent, stylus: Boolean, scrolls: Boolean): Boolean {
         if (stickyStrokeTargets.isNotEmpty()) landInk()

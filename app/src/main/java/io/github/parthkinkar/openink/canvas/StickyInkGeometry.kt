@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
+import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.model.StickyElement
 import kotlin.math.cos
 import kotlin.math.sin
@@ -60,6 +61,13 @@ object StickyInkGeometry {
         val dx = x - left
         val dy = y - top
         return ((c * dx + s * dy) / k) to ((-s * dx + c * dy) / k)
+    }
+
+    /** The note's strokes an eraser of radius [r] touches on its way from a to b (region coordinates). */
+    fun touched(note: StickyElement, ax: Float, ay: Float, bx: Float, by: Float, r: Float): List<Stroke> {
+        val (lax, lay) = regionToLocal(note, ax, ay)
+        val (lbx, lby) = regionToLocal(note, bx, by)
+        return Eraser.strokesTouched(note.ink, lax, lay, lbx, lby, r / scale(note))
     }
 
     /**
