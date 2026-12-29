@@ -672,6 +672,8 @@ class SyncEngine(
             tags = remoteMeta?.tags ?: emptyList(),
             position = remoteMeta?.position ?: 0,
             notesOf = remoteMeta?.notesOf?.takeIf { !asCopy },
+            // The lock belongs to this tablet; an app without locks must not take it off.
+            locked = library.state.value.let { s -> if (s.notebook(id) != null) s.isLocked(id) else remoteMeta?.locked ?: false },
         )
         if (asCopy) withContext(DiskDispatcher) {
             // The copy lists the same recordings: give it their sound, as far as it's here.

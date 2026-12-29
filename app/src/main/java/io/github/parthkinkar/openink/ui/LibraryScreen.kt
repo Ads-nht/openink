@@ -266,7 +266,7 @@ fun LibraryScreen(
     val contentHits by produceState(LastSearch.hits.takeIf { LastSearch.query == q && q.isNotEmpty() } ?: emptyMap(), q, state.notebooks, ai.indexVersion) {
         if (q.isEmpty()) value = emptyMap() else {
             delay(200)
-            value = app.ai.search(q, state.notebooks.map { it.id })
+            value = app.ai.search(q, state.notebooks.filterNot { state.isLocked(it.id) }.map { it.id })
             LastSearch.query = q; LastSearch.hits = value
         }
     }
@@ -310,7 +310,28 @@ fun LibraryScreen(
         }
     }
     fun pathLabel(parentId: String?): String = state.pathTo(parentId).joinToString(" › ") { it.name }.ifEmpty { "Not in a folder" }
-    val onAction: (DialogState) -> Unit = { dialog = it }
+    val lockContext = LocalContext.current
+    fun needsUnlock(d: DialogState): Boolean = when (d) {
+        is DialogState.RemoveLock -> true
+        is DialogState.Export -> state.isLocked(d.notebook.id)
+        is DialogState.ExportMany -> state.anyLocked(emptyList(), d.notebooks.map { it.id })
+        is DialogState.Delete -> when (val t = d.target) {
+            is Target.FolderItem -> state.anyLocked(listOf(t.id), emptyList())
+            is Target.NotebookItem -> state.isLocked(t.id)
+        }
+        DialogState.DeleteMany -> state.anyLocked(pickedFolders.map { it.id }, pickedNotebooks.map { it.id })
+        else -> false
+    }
+    /** Opens a dialog; exporting, deleting or unlocking something locked asks for the screen lock first. */
+    val onAction: (DialogState) -> Unit = { d ->
+        val go = { if (d is DialogState.RemoveLock) library.setLocked(d.notebook.id, false) else dialog = d }
+        if (!needsUnlock(d)) go()
+        else lockContext.activity()?.let { app.lock.unlock(it, if (d is DialogState.RemoveLock) d.notebook.title else "Locked notebooks", go) }
+    }
+
+    // Locked again (the user left Openink): a dialog about something locked doesn't stay open.
+    val unlocked by app.lock.unlocked.collectAsState()
+    LaunchedEffect(unlocked) { if (!unlocked && dialog?.let(::needsUnlock) == true) dialog = null }
 
     // ---- New menu -----------------------------------------------------------------------
     var newMenu by remember { mutableStateOf(false) }
@@ -940,9 +961,9 @@ fun LibraryScreen(
                         onMove = { dialog = DialogState.MoveMany },
                         onExport = {
                             val order = shown.filterIsInstance<Entry.NotebookEntry>().map { it.notebook.id }
-                            dialog = DialogState.ExportMany(pickedNotebooks.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } })
+                            onAction(DialogState.ExportMany(pickedNotebooks.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }))
                         },
-                        onDelete = { dialog = DialogState.DeleteMany },
+                        onDelete = { onAction(DialogState.DeleteMany) },
                     )
                 }
             }
@@ -1230,6 +1251,8 @@ private fun LibraryDialogs(
                 onDismiss = close,
             )
         }
+        is DialogState.Lock -> LockDialog(d.notebook, onLock = { library.setLocked(d.notebook.id, true); close() }, onDismiss = close)
+        is DialogState.RemoveLock -> Unit // done after the screen lock, without a dialog
         is DialogState.Export -> ExportDialog(notebookId = d.notebook.id, title = d.notebook.title, kind = d.notebook.kind, onDismiss = close)
         is DialogState.FolderColor -> ColorPickerDialog(
             initial = state.folderColor(d.folder), title = "Folder colour",

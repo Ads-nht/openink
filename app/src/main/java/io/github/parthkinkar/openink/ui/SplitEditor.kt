@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -297,6 +298,17 @@ fun SplitEditor(
     DisposableEffect(state) {
         ready.split = state
         onDispose { if (ready.split === state) ready.split = null }
+    }
+    val library by app.library.state.collectAsState()
+    val unlocked by app.lock.unlocked.collectAsState()
+    val firstLocked = library.isLocked(notebookId)
+    val secondLocked = state.secondId?.let(library::isLocked) == true
+    if (firstLocked || secondLocked) SecureScreen()
+    if ((firstLocked || secondLocked) && !unlocked) {
+        // Neither side is loaded, so nothing of them is on screen or in the toolbars.
+        val shown = if (firstLocked) notebookId else state.secondId
+        LockedScreen(shown?.let(library::notebook)?.title.orEmpty(), onBack = onClose, onCloseBeside = if (firstLocked) null else state::close)
+        return
     }
     val tools = remember { EditorTools(app.settings.toolChoices) }
     val host = remember { PagesHost(context) }

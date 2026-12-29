@@ -104,7 +104,9 @@ internal fun folderIconColor(c: Color) = lerp(c, Color.White, 0.22f)
 @Composable
 internal fun notebookThumbnail(notebook: NotebookMeta): ImageBitmap? {
     val app = LocalContext.current.applicationContext as OpeninkApp
-    val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt) {
+    val locked = lockedInLibrary(notebook)
+    val thumbnail by produceState<ImageBitmap?>(null, notebook.id, notebook.modifiedAt, locked) {
+        if (locked) { value = null; return@produceState }
         value = withContext(Dispatchers.IO) {
             val file = app.notebookStore.thumbnailFile(notebook.id)
             if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
@@ -214,6 +216,7 @@ internal fun NotebookCard(
                     )
                 }
             }
+            if (lockedInLibrary(notebook)) SymIcon(Sym.Lock, size = 40.dp, tint = c.textMuted, contentDescription = "Locked", modifier = Modifier.align(Alignment.Center))
             if (selection != null) {
                 OiTick(selection, Modifier.align(Alignment.TopStart).padding(10.dp))
             } else if (canvas) {
@@ -299,6 +302,7 @@ internal fun RecentCard(notebook: NotebookMeta, path: String, modifier: Modifier
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(c.desk)) {
+            if (lockedInLibrary(notebook)) SymIcon(Sym.Lock, size = 24.dp, tint = c.textMuted, contentDescription = "Locked", modifier = Modifier.align(Alignment.Center))
             thumb?.let {
                 Image(it, null, contentScale = ContentScale.Crop, alignment = Alignment.TopStart, modifier = Modifier.padding(start = 8.dp, top = 6.dp).fillMaxSize().clip(RoundedCornerShape(topStart = 3.dp)))
             }
@@ -381,6 +385,7 @@ internal fun NotebookListRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(Modifier.size(44.dp, 52.dp).clip(RoundedCornerShape(8.dp)).background(c.desk)) {
+            if (lockedInLibrary(notebook)) SymIcon(Sym.Lock, size = 20.dp, tint = c.textMuted, contentDescription = "Locked", modifier = Modifier.align(Alignment.Center))
             thumb?.let { Image(it, null, contentScale = ContentScale.Crop, alignment = Alignment.TopStart, modifier = Modifier.padding(start = 7.dp, top = 6.dp).fillMaxSize()) }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

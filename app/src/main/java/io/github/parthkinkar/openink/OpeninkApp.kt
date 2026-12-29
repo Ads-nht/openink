@@ -91,6 +91,10 @@ class OpeninkApp : Application() {
     lateinit var recordings: io.github.parthkinkar.openink.audio.RecordingManager
         private set
 
+    /** Fingerprint or screen lock for locked notebooks. */
+    lateinit var lock: io.github.parthkinkar.openink.lock.NotebookLock
+        private set
+
     /** New versions from GitHub: checked only on request, or daily if switched on. */
     lateinit var updates: UpdateManager
         private set
@@ -103,6 +107,7 @@ class OpeninkApp : Application() {
         notebookStore = NotebookStore(root)
         library = LibraryRepository(root, notebookStore, appScope)
         settings = SettingsRepository(this, appScope)
+        lock = io.github.parthkinkar.openink.lock.NotebookLock(this)
         templates = io.github.parthkinkar.openink.storage.TemplateStore(File(filesDir, "templates"), appScope)
         library.templates = templates
         tasks = io.github.parthkinkar.openink.storage.TaskStore(File(filesDir, "tasks.json"), appScope)

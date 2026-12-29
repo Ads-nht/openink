@@ -184,6 +184,7 @@ private val notebookPreviewThread = Dispatchers.Default.limitedParallelism(1)
 internal fun Modifier.notebookStylusPreview(notebook: NotebookMeta, enabled: Boolean = true): Modifier {
     val app = LocalContext.current.applicationContext as OpeninkApp
     return stylusPreview(notebook.title, enabled) {
+        if (app.library.state.value.isLocked(notebook.id)) return@stylusPreview null
         val store = app.notebookStore
         renderPreviewOffDisk<ImageBitmap>(DiskDispatcher, notebookPreviewThread) read@{
             if (notebook.kind == NotebookKind.CANVAS) {

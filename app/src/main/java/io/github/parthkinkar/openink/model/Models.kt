@@ -107,6 +107,8 @@ data class NotebookMeta(
     val position: Long = 0,
     /** Set on side notes: the notebook they belong to (its pages say which page, see [Page.source]). */
     val notesOf: String? = null,
+    /** Opens only with the tablet's fingerprint or screen lock. Per tablet: sync never changes it on a notebook that's here. */
+    val locked: Boolean = false,
 )
 
 /** Paper sizes, in points (1/72 inch), portrait. */

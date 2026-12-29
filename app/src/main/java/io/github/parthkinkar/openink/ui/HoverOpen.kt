@@ -251,6 +251,7 @@ private fun PeekCell(notebook: NotebookMeta, current: Boolean, onClick: () -> Un
                 .border(if (current) 2.dp else 1.dp, if (current) c.primary else c.outline, RoundedCornerShape(12.dp)).padding(8.dp),
             contentAlignment = Alignment.Center,
         ) {
+            if (lockedInLibrary(notebook)) SymIcon(Sym.Lock, size = 28.dp, tint = c.textMuted, contentDescription = "Locked")
             cover?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
         }
         Text(notebook.title.ifBlank { "Untitled" }, style = OiType.Label.copy(fontSize = 13.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

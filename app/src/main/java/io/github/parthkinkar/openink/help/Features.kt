@@ -174,6 +174,7 @@ object Features {
         Feature("Sort notebooks", Topic.LIBRARY, "The sort button in the library's top bar, or hold a card and drag it for your own order.", "order, alphabetical, by date, arrange, custom order, a to z", lib("NOTEBOOKS")),
         Feature("Grid or list view", Topic.LIBRARY, "The two buttons in the library's top bar.", "layout, list, tiles, thumbnails, view", lib("NOTEBOOKS")),
         Feature("Move or delete several notebooks", Topic.LIBRARY, "Select in the library's top bar, then tap the ones you want.", "multi select, bulk, batch, delete many, move many, export many", lib("NOTEBOOKS")),
+        Feature("Lock a notebook", Topic.LIBRARY, "The ⋮ menu on its card in the library, then Lock. It opens with your fingerprint or the tablet's screen lock.", "password, pin, fingerprint, private, hide notes, protect, secret, secure, face unlock, biometric", lib("NOTEBOOKS")),
         Feature("Rename a notebook", Topic.LIBRARY, "The ⋮ menu on its card in the library.", "change title, name, retitle", lib("NOTEBOOKS")),
 
         // ---- Backup and app

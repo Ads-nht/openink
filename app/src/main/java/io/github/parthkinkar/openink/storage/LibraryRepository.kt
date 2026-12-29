@@ -93,6 +93,24 @@ class LibraryRepository(
         /** The side notes of a notebook, if it has any (two tablets may each have made some: the first ones). */
         fun notesOf(notebookId: String) = notebooks.filter { it.notesOf == notebookId }.minByOrNull { it.createdAt }
 
+        /** Locked itself, or the side notes of a locked notebook. */
+        fun isLocked(id: String): Boolean {
+            val n = notebook(id) ?: return false
+            return n.locked || n.notesOf?.let { notebook(it)?.locked } == true
+        }
+
+        /** Any of these notebooks, or of those inside these folders, is locked. */
+        fun anyLocked(folderIds: Collection<String>, notebookIds: Collection<String>): Boolean {
+            val inside = folderIds.flatMap { subtreeIds(it) }.toSet()
+            return notebooks.any { (it.folderId in inside || it.id in notebookIds) && isLocked(it.id) }
+        }
+
+        /** Locks a notebook with its side notes, or takes the lock off all of them. */
+        fun withLock(id: String, locked: Boolean): State {
+            val main = notebook(id)?.notesOf?.takeIf { notebook(it) != null } ?: id
+            return copy(notebooks = notebooks.map { if (it.id == main || it.id == id || it.notesOf == main) it.copy(locked = locked) else it })
+        }
+
         /** Number of folders and notebooks directly inside [folderId]. */
         fun itemCount(folderId: String) =
             folders.count { it.parentId == folderId } + notebooks.count { it.folderId == folderId }
@@ -318,7 +336,7 @@ class LibraryRepository(
         val now = System.currentTimeMillis()
         change {
             it.copy(notebooks = it.notebooks + NotebookMeta(id, "${source.title.ifBlank { "Untitled" }} - Notes", source.folderId, now, now, PageTemplate.RULED,
-                nightMode = nightMode, position = s.nextNotebookPosition(source.folderId), notesOf = of))
+                nightMode = nightMode, position = s.nextNotebookPosition(source.folderId), notesOf = of, locked = source.locked))
         }
     }
 
@@ -332,6 +350,9 @@ class LibraryRepository(
     fun setFavorite(id: String, favorite: Boolean) = updateNotebook(id) { it.copy(favorite = favorite) }
 
     fun setViewOnly(id: String, viewOnly: Boolean) = updateNotebook(id) { it.copy(viewOnly = viewOnly) }
+
+    /** See [State.withLock]. */
+    fun setLocked(id: String, locked: Boolean) = change { it.withLock(id, locked) }
 
     fun setNightMode(id: String, nightMode: Boolean) = updateNotebook(id) { it.copy(nightMode = nightMode) }
 
@@ -441,6 +462,7 @@ class LibraryRepository(
                     tags = it.optJSONArray("tags").strings(),
                     position = it.optLong("position", 0),
                     notesOf = it.optStringOrNull("notesOf"),
+                    locked = it.optBoolean("locked", false),
                 )
             }
             val tags = json.optJSONArray("tags").objects().map {
@@ -473,6 +495,7 @@ class LibraryRepository(
                     .put("viewOnly", it.viewOnly)
                     .put("nightMode", it.nightMode)
                     .put("favorite", it.favorite)
+                    .put("locked", it.locked)
                     .put("position", it.position)
                     .put("tags", JSONArray(it.tags))
                     .apply { it.notesOf?.let { of -> put("notesOf", of) } }
