@@ -85,7 +85,7 @@ is about 47 MB; AI models are separate, optional downloads.
   and type; bold, italic, underline, strikethrough, horizontal and vertical alignment, font size,
   fill and text colour. The note grows with its text; move, resize and rotate it with the lasso.
   **Fold** a note into a small marker with the button in its corner and tap the marker to open it;
-  hold the pen above a marker to peek. Fold or open all notes at once from the page menu. Exports
+  drag it to move it, hold the pen above it to peek. An open note has a delete button. Fold or open all notes at once from the page menu. Exports
   show folded notes open
 - **Notes linked to a passage**: select text, or circle part of a page with the lasso, and add a note
   about it. The passage gets a thin line under it in the note's colour, and the note shows its page

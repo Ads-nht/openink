@@ -926,7 +926,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
         if (crop != null) { handleCropTouch(event); return true }
         if (watchFingerTaps(event)) return true
-        if (markerDrag != null) return moveStickyMarker(event)
+        if (markerDrag != null && moveStickyMarker(event)) return true
         if (handleRulerTouch(event)) return true
         val tapeInput = tapeTarget != null || (tool == Tool.TAPE && !viewOnly) || drawingTape != null
         if (!tapeInput) {
@@ -4246,15 +4246,28 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val slop = ViewConfiguration.get(context).scaledTouchSlop * (if (scrolls) 1f else 2f)
         markerDrag = MarkerDrag(hit, event.getPointerId(0), stylus, event.x, event.y, slop,
             scale, regionWidth(hit.key), regionHeight(hit.key))
+        // A finger that scrolls selects the note when it's held still, like any other object.
+        if (scrolls) postDelayed(holdMarker, ViewConfiguration.getLongPressTimeout().toLong())
         return true
     }
 
+    private val holdMarker = Runnable {
+        val drag = markerDrag?.takeIf { !it.moved } ?: return@Runnable
+        cancelStickyMarker()
+        markGone = true // the rest of this touch does nothing
+        clearTextSelection()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onLongPressObject(drag.hit.key, drag.hit.note)
+    }
+
     private fun cancelStickyMarker() {
+        removeCallbacks(holdMarker)
         val hadPreview = markerDrag?.moved == true
         markerDrag = null
         if (hadPreview) redraw()
     }
 
+    /** False when the touch turned out to be something else, for the page to handle. */
     private fun moveStickyMarker(event: MotionEvent): Boolean {
         val drag = markerDrag ?: return false
         val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -4271,10 +4284,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 else { cancelStickyMarker(); markGone = true }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // A resting finger must not interrupt a pen drag. A second finger during a
-                // finger drag, or a new pen, cancels rather than moving the wrong object.
-                if (!drag.stylus || isStylus(event.getToolType(event.actionIndex))) {
-                    cancelStickyMarker(); markGone = true
+                // A resting finger must not interrupt a pen drag. A second finger zooms, and a
+                // pen landing beside a finger writes, as anywhere else on the page.
+                val pen = isStylus(event.getToolType(event.actionIndex))
+                if (!drag.stylus || pen) {
+                    cancelStickyMarker()
+                    if (!pen) return false
+                    beginSinglePointer(event, event.actionIndex)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -4921,7 +4937,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 // A scrolling finger can drag a folded marker, but continues to scroll on all
                 // other areas. View-only markers (pen and finger) fall through to ordinary pan.
                 if (!stylus && (stylusOnly || viewOnly)) {
-                    if (!viewOnly) stickyControlAt(event.x, event.y, 8f)
+                    // Not a hand resting on the glass: that must not take a note along.
+                    val palm = event.eventTime - lastStylusTime < PEN_NEARBY_MS || event.touchMajor > PALM_DP * density
+                    if (!viewOnly && !palm) stickyControlAt(event.x, event.y, 8f)
                         ?.takeIf { it.control == StickyFold.Control.MARKER }
                         ?.let { return beginStickyMarker(it, event, stylus = false, scrolls = true) }
                     return false // taps come through watchLongPress
