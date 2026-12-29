@@ -714,6 +714,7 @@ fun EditorScreen(
     }
 
     SideEffect {
+        surface.noteInTyping = { stickyEditing?.let { StickyMeasure.fitted(it.element.copy(text = stickyValue.text)) } }
         surface.onStickyBox = { left, top, w, h, existing, key ->
             val current = stickyEditing
             if (current == null || existing?.id != current.element.id) { // tapping the note being typed in: keep typing
@@ -722,7 +723,7 @@ fun EditorScreen(
                 when {
                     existing != null && key != null && existing.folded -> surface.toggleSticky(key, existing)
                     existing != null && key != null -> editExistingSticky(key, existing)
-                    w != null -> startNewSticky(left, top, w, h)
+                    w != null -> if (!wasTyping || stickyReturn == null) startNewSticky(left, top, w, h) // the tool is only borrowed: no new note
                     !wasTyping -> startNewSticky(left, top, null, null) // a tap away from the note only finishes typing
                 }
             }
@@ -784,6 +785,15 @@ fun EditorScreen(
     fun commitTyping() { commitText(); commitSticky(); commitTableTyping() }
     fun hideNotes(hide: Boolean) { commitTyping(); notesHidden = hide }
     val hideNotesNow by rememberUpdatedState(::hideNotes)
+    // Fingers that scroll: a tap on a note types in it (its tool is borrowed), a tap away finishes.
+    SideEffect {
+        surface.onNoteTypingDone = { commitSticky() }
+        surface.onFingerOnNote = { key, note ->
+            commitTyping()
+            if (tool != Tool.STICKY) { stickyReturn = tool; tool = Tool.STICKY }
+            editExistingSticky(key, note)
+        }
+    }
 
     // Eraser tool: the pen (or the highlighter, if that came before the eraser) returns when the
     // pen or finger lifts, if that's switched on in Settings.
@@ -1169,6 +1179,20 @@ fun EditorScreen(
         if (tool != Tool.LASSO) surface.clearSelection()
         val widthKind = if (tool == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else penType.kind
         surface.brush = Brushes.create(tool, paneColors.getValue(colorKind).toArgb(), widths.getValue(widthKind).current, penSpec(penType))
+    }
+    SideEffect {
+        surface.onPenAfterNote = {
+            val back = stickyReturn
+            if (stickyEditing == null || back == null) false else {
+                commitSticky()
+                tool = back
+                // The canvas needs them for this touch already; the effect above comes after it.
+                val kind = if (back == Tool.HIGHLIGHTER) WidthKind.HIGHLIGHTER else penType.kind
+                surface.tool = back
+                surface.brush = Brushes.create(back, paneColors.getValue(colorKindOf(back)).toArgb(), widths.getValue(kind).current, penSpec(penType))
+                true
+            }
+        }
     }
 
     // What opens under a hovering pen: a tool's settings bar, and the notebooks under Back.
