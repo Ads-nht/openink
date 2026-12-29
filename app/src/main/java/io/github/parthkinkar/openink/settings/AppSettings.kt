@@ -177,6 +177,8 @@ data class AppSettings(
     val driveRecordings: Boolean = false,
     /** Playing a recording jumps over its quiet parts (the button in the player). */
     val skipSilence: Boolean = false,
+    /** Opening a PDF offers to edit that file instead of importing a copy. */
+    val editOriginalPdfs: Boolean = false,
     /** Sharpness of imported PDF pages in Drive's PDF copies. */
     val drivePdfQuality: DrivePdfQuality = DrivePdfQuality.FULL,
     /**
@@ -256,6 +258,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val keyCloudPicture = booleanPreferencesKey("ai_cloud_picture")
     private val keyCloudConsent = stringPreferencesKey("ai_cloud_consent")
     private val keyDriveRecordings = booleanPreferencesKey("drive_recordings")
+    private val keyEditOriginalPdfs = booleanPreferencesKey("edit_original_pdfs")
     private val keySkipSilence = booleanPreferencesKey("skip_silence")
     private val keyDrivePdfTemplate = booleanPreferencesKey("drive_pdf_template")
     private val keyDrivePdfQuality = stringPreferencesKey("drive_pdf_quality")
@@ -333,6 +336,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
             cloudSendPicture = this[keyCloudPicture] ?: false,
             cloudConsent = this[keyCloudConsent].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
             driveRecordings = this[keyDriveRecordings] ?: false,
+            editOriginalPdfs = this[keyEditOriginalPdfs] ?: false,
             skipSilence = this[keySkipSilence] ?: false,
             drivePdfTemplate = this[keyDrivePdfTemplate] ?: true,
             drivePdfQuality = DrivePdfQuality.entries.firstOrNull { it.name == this[keyDrivePdfQuality] } ?: DrivePdfQuality.FULL,
@@ -481,6 +485,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
 
     fun setCloudSendPicture(on: Boolean) = save { it[keyCloudPicture] = on }
     fun setDriveRecordings(on: Boolean) = save { it[keyDriveRecordings] = on }
+    fun setEditOriginalPdfs(on: Boolean) = save { it[keyEditOriginalPdfs] = on }
     fun setSkipSilence(on: Boolean) = save { it[keySkipSilence] = on }
     fun setDrivePdfTemplate(on: Boolean) = save { it[keyDrivePdfTemplate] = on }
 

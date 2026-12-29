@@ -380,6 +380,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         return Triple(links, lefts[i], tops[i])
     }
 
+    /** How many different PDFs the notebook's pages come from. */
+    fun pdfCount(): Int = pages.mapNotNull { it.page.imported?.asset }.distinct().size
+
     /** The page a link inside a PDF leads to, or -1 (deleted, or moved to another notebook). */
     fun pageOfPdf(asset: String, pdfPage: Int): Int = pages.indexOfFirst { it.page.pdf?.asset == asset && it.page.pdf?.pageIndex == pdfPage }
 

@@ -198,6 +198,8 @@ internal fun NotebookCard(
     val c = Oi.colors
     val thumb = notebookThumbnail(notebook)
     val canvas = notebook.kind == NotebookKind.CANVAS
+    // Its writing is saved into a PDF file.
+    val original = (LocalContext.current.applicationContext as OpeninkApp).originals.links.collectAsState().value[notebook.id]
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(198f / 236f).clip(RoundedCornerShape(16.dp)).background(c.desk)) {
             if (thumb != null) {
@@ -216,6 +218,8 @@ internal fun NotebookCard(
                 OiTick(selection, Modifier.align(Alignment.TopStart).padding(10.dp))
             } else if (canvas) {
                 KindBadge(Sym.AllOut, "Canvas", Modifier.align(Alignment.TopStart).padding(10.dp))
+            } else if (original != null) {
+                KindBadge(if (original.problem == null) Sym.Link else Sym.Error, "Original PDF", Modifier.align(Alignment.TopStart).padding(10.dp))
             }
             if (notebook.favorite) {
                 Box(

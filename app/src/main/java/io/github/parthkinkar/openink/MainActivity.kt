@@ -12,7 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
-import io.github.parthkinkar.openink.ui.PdfImportFlow
+import io.github.parthkinkar.openink.ui.PdfOpenFlow
 import io.github.parthkinkar.openink.ui.PdfImportRequest
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
+        (application as OpeninkApp).originals.setAway(false)
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).todoist.onForeground()
         (application as OpeninkApp).focus.repost()
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).notesFolder.request(0)
+        (application as OpeninkApp).originals.setAway(true)
         (application as OpeninkApp).todoist.onBackground()
     }
 
@@ -302,7 +304,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     importRequest?.let { request ->
-                        PdfImportFlow(request) { result ->
+                        PdfOpenFlow(request) { result ->
                             importRequest = null
                             when {
                                 result == null -> {}

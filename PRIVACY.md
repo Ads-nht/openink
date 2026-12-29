@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 28 December 2026
+Last updated: 29 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -13,6 +13,9 @@ device. They leave it only in these cases:
 - **You export, share or copy something.** It goes where you send it.
 - **You switch on Google Drive sync** (see below).
 - **You choose a notes folder** (see below): a copy of your notes is then kept outside the app's private storage.
+- **You edit a PDF in its original file** (off by default): what you write in that notebook is saved into the PDF you
+  chose, with the notebook's internal random number, and anyone who gets the file can see it. Openink can open only the
+  files you chose. "Restore original" takes your writing out again.
 - **You use cloud AI with your own key** (see below): only what you summarise or explain.
 - **You open a link** from your notes: the address goes to the browser or mail app that opens it.
 - **Android's own device backup is on.** Android may then include app data in the backup in your

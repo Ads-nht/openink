@@ -90,6 +90,9 @@ object PagePainter {
         drawLines(canvas, style, RectF(0f, 0f, style.width, style.height), scale = pxPerPt, page = true)
     }
 
+    /** Only a page's lines, without its paper: over a PDF page that is there already. */
+    fun drawPageLines(canvas: Canvas, style: PageStyle) = drawLines(canvas, style, RectF(0f, 0f, style.width, style.height), scale = null, page = true)
+
     /** "Page 7" at the top left of a page of side notes: the page they belong to. */
     fun drawSource(canvas: Canvas, number: Int, dark: Boolean, link: Boolean = false) {
         val argb = when {
