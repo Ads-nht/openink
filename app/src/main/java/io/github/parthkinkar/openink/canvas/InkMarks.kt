@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.canvas
 
+import androidx.ink.brush.InputToolType
 import androidx.ink.strokes.Stroke
 import io.github.parthkinkar.openink.audio.InkMark
 import java.util.WeakHashMap
@@ -20,8 +21,15 @@ object InkMarks {
 
     private val dates = WeakHashMap<Stroke, Long>()
 
-    /** When a highlighter stroke was drawn (clock time in milliseconds); 0 = unknown, also for the pen. */
+    /** When a highlighter stroke or an [underline][isUnderline] was drawn (clock time in milliseconds); 0 = unknown, also for writing. */
     fun dateOf(stroke: Stroke): Long = synchronized(dates) { dates[stroke] } ?: 0L
+
+    /** A line the text bar drew under selected words: the only pen ink that has a date. */
+    fun isUnderline(stroke: Stroke): Boolean = dateOf(stroke) != 0L && !InkOrder.isHighlighter(stroke)
+
+    /** A line the text bar drew under or through words, not writing: only two points, and no pen or finger drew them. */
+    fun isTextLine(stroke: Stroke): Boolean =
+        stroke.inputs.size == 2 && stroke.inputs[0].toolType == InputToolType.MOUSE && !InkOrder.isHighlighter(stroke)
 
     fun setDate(stroke: Stroke, at: Long) {
         if (at != 0L) synchronized(dates) { dates[stroke] = at }

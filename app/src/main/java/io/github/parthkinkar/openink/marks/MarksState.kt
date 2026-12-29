@@ -90,7 +90,7 @@ class MarksState(private val notebookId: String, private val finder: TextFinder)
         val shapes = strokes.map { stroke ->
             var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
             for (i in 0 until stroke.inputs.size) stroke.inputs[i].let { p -> l = minOf(l, p.x); r = maxOf(r, p.x); t = minOf(t, p.y); b = maxOf(b, p.y) }
-            HighlightStroke(MarkBox(l, t, r, b), stroke.brush.size, stroke.brush.colorIntArgb and 0xFFFFFF, InkMarks.dateOf(stroke))
+            HighlightStroke(MarkBox(l, t, r, b), stroke.brush.size, stroke.brush.colorIntArgb and 0xFFFFFF, InkMarks.dateOf(stroke), InkMarks.isUnderline(stroke))
         }
         return Highlights.group(shapes).map { g -> Passage(g.map { strokes[it] }, g.map { shapes[it] }, g.map { shapes[it].box }.reduce(MarkBox::union)) }
     }
@@ -109,7 +109,7 @@ class MarksState(private val notebookId: String, private val finder: TextFinder)
         val key = s.snapshot.regionKey
         s.page?.takeIf { it.bookmarked }?.let { add(MarkRow(MarkEntry("b$key", MarkKind.BOOKMARK, s.number, null, null, it.bookmarkName, it.bookmarkedAt), s, emptyList(), null)) }
         passages.forEachIndexed { i, p ->
-            add(MarkRow(MarkEntry("h$key#$i", MarkKind.HIGHLIGHT, s.number, p.box, p.shapes[0].argb, text(p.box), p.shapes.maxOf { it.at }), s, p.strokes, null))
+            add(MarkRow(MarkEntry("h$key#$i", MarkKind.HIGHLIGHT, s.number, p.box, p.shapes[0].argb, text(p.box), p.shapes.maxOf { it.at }, underline = p.shapes[0].underline), s, p.strokes, null))
         }
         for (n in s.notes) {
             val box = MarkBox(n.cx - n.width / 2, n.cy - n.height / 2, n.cx + n.width / 2, n.cy + n.height / 2)

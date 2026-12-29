@@ -192,7 +192,8 @@ is about 47 MB; AI models are separate, optional downloads.
   library
 - **Handwriting recognition** (optional, on the tablet): search your handwriting, typed text and
   imported PDFs from the library or inside a notebook, turn selected writing into a text box, and
-  long-press a word to select, copy or highlight it
+  long-press a word to select it, then copy, highlight, underline or strike it through. Drag a handle
+  near the top or bottom and the page scrolls along
 - **AI summaries, written on the tablet** (optional): the sparkle button summarises a page, a range
   of pages, the whole notebook or canvas, or a lasso selection, as key points, a short paragraph or
   study notes with self-test questions. Watch it being written, then add it as a new page, put it
@@ -234,7 +235,7 @@ is about 47 MB; AI models are separate, optional downloads.
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag,
   and see which notes nothing links to. A **Related notes** panel does the same inside a notebook
-- **Highlights & notes in one list**: every highlight, sticky note and bookmark of a notebook in a
+- **Highlights & notes in one list**: every highlight, underlined passage, sticky note and bookmark of a notebook in a
   side panel, with its page and colour. Highlights show the text under them, or a small picture of
   the place; linked notes show the passage they're about. Tap one to jump there; filter by kind or
   colour, search, sort by page or newest, recolour or delete, name your bookmarks, and copy or share

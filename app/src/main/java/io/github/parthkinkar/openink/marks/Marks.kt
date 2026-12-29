@@ -12,10 +12,13 @@ data class MarkBox(val left: Float, val top: Float, val right: Float, val bottom
     fun union(o: MarkBox) = MarkBox(min(left, o.left), min(top, o.top), max(right, o.right), max(bottom, o.bottom))
 }
 
-/** One highlighter stroke: [path] is the box around the middle of its line, [size] its width, [at] when it was drawn (0 = unknown). */
-data class HighlightStroke(val path: MarkBox, val size: Float, val argb: Int, val at: Long) {
-    /** The box of the ink itself. */
-    val box get() = MarkBox(path.left - size / 2, path.top - size / 2, path.right + size / 2, path.bottom + size / 2)
+/**
+ * One highlighter stroke, or an [underline] under selected text: [path] is the box around the middle
+ * of its line, [size] its width, [at] when it was drawn (0 = unknown).
+ */
+data class HighlightStroke(val path: MarkBox, val size: Float, val argb: Int, val at: Long, val underline: Boolean = false) {
+    /** The box of the ink itself; an underline's reaches up over the text it belongs to (its width follows the text's height). */
+    val box get() = MarkBox(path.left - size / 2, path.top - if (underline) min(14 * size, 60f) else size / 2, path.right + size / 2, path.bottom + size / 2)
 }
 
 /** A word on the page; [line] counts the lines of its text. */
@@ -39,6 +42,8 @@ data class MarkEntry(
     val at: Long,
     /** The passage a linked note is about; empty without one. */
     val quote: String = "",
+    /** A [MarkKind.HIGHLIGHT] that is a line under the text. */
+    val underline: Boolean = false,
 )
 
 /** Which highlighter strokes belong to one passage, and which words they cover. */
@@ -48,13 +53,15 @@ object Highlights {
 
     /**
      * The strokes of one page (or canvas) as passages: lists of indices into [strokes], top to
-     * bottom. A passage is a run of lines in one colour that reads on from line to line.
+     * bottom. A passage is a run of lines in one colour that reads on from line to line; underlines
+     * belong together when one tap drew them.
      */
     fun group(strokes: List<HighlightStroke>): List<List<Int>> {
         val parent = IntArray(strokes.size) { it }
         fun root(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; return r }
-        val order = strokes.indices.sortedBy { strokes[it].path.centerY }
-        val tallest = strokes.maxOfOrNull { it.box.height } ?: 0f
+        for (same in strokes.indices.filter { strokes[it].underline }.groupBy { strokes[it].argb to strokes[it].at }.values) same.forEach { parent[it] = same[0] }
+        val order = strokes.indices.filter { !strokes[it].underline }.sortedBy { strokes[it].path.centerY }
+        val tallest = order.maxOfOrNull { strokes[it].box.height } ?: 0f
         for (a in order.indices) for (b in a + 1 until order.size) {
             val upper = strokes[order[a]]
             val lower = strokes[order[b]]
@@ -86,11 +93,22 @@ object Highlights {
         return sameAction || (a.right >= b.right - slack && b.left <= a.left + slack)
     }
 
+    /** The words right above an underline: of the lines over it, the nearest one. */
+    private fun aboveLine(s: HighlightStroke, words: List<MarkWord>): List<Int> {
+        val y = s.path.centerY
+        val over = words.indices.filter { i ->
+            val w = words[i].box
+            min(w.right, s.path.right) - max(w.left, s.path.left) >= 0.5f * w.width && w.centerY < y && y - w.bottom < 0.8f * max(w.height, 10 * s.size) // flat ones ("=") end higher up
+        }
+        return over.groupBy { words[it].line }.values.minByOrNull { l -> abs(y - l.map { words[it].box.bottom }.average()) }.orEmpty()
+    }
+
     /** The words of one text (in reading order) that [strokes] cover, as running text; empty if none. */
     fun textUnder(strokes: List<HighlightStroke>, words: List<MarkWord>): String {
         if (words.isEmpty()) return ""
         val covered = sortedSetOf<Int>()
         for (s in strokes) {
+            if (s.underline) { covered += aboveLine(s, words); continue }
             val reach = s.size / 4 // the ends of a stroke are round
             val hits = words.indices.filter { i ->
                 val w = words[i].box
@@ -147,7 +165,7 @@ object MarkList {
     fun summary(title: String, entries: List<MarkEntry>, newest: Boolean): String = buildString {
         append(title.trim().ifEmpty { "Notes" }).append("\n")
         fun line(e: MarkEntry) = when (e.kind) {
-            MarkKind.HIGHLIGHT -> if (e.text.isNullOrBlank()) "Highlight (no text)" else "\"${flat(e.text)}\""
+            MarkKind.HIGHLIGHT -> if (e.text.isNullOrBlank()) (if (e.underline) "Underline (no text)" else "Highlight (no text)") else "\"${flat(e.text)}\""
             MarkKind.NOTE -> "Note" + (if (e.quote.isBlank()) "" else " on \"${flat(e.quote)}\"") + if (e.text.isNullOrBlank()) " (no text)" else ": ${flat(e.text)}"
             MarkKind.BOOKMARK -> if (e.text.isNullOrBlank()) "Bookmark" else "Bookmark: ${flat(e.text)}"
         }

@@ -1833,7 +1833,7 @@ fun EditorScreen(
             BackHandler { surface.clearTextSelection() }
             SelectionBarPlacement(textRect, chrome) {
                 if (linkingNote != null && !viewOnly) LinkHereBar { surface.textPassage()?.let(::linkWaiting) }
-                else TextSelectionBar(surface, canHighlight = !viewOnly, revision = textTick, onLinkedNote = if (viewOnly) null else ({ surface.textPassage()?.let { startLinkedNote(it, tool) } }), onSearch = { words ->
+                else TextSelectionBar(surface, canMark = !viewOnly, penArgb = paneColors.getValue(colorKindOf(Tool.PEN)).toArgb(), revision = textTick, onLinkedNote = if (viewOnly) null else ({ surface.textPassage()?.let { startLinkedNote(it, tool) } }), onSearch = { words ->
                     searchStart = words to null
                     searchRun++
                     searching = true

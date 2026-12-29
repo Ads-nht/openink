@@ -5266,8 +5266,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return RectF(boxes.first()).apply { boxes.forEach { union(it) }; bottom += 2 * TEXT_HANDLE_DP * density }
     }
 
-    /** Draws highlighter ink over the selected words. One undo step. */
-    fun highlightSelectedText(colorArgb: Int) {
+    /** What the text bar can draw along the selected words. */
+    enum class TextLine { HIGHLIGHT, UNDERLINE, STRIKE }
+
+    /**
+     * Draws highlighter ink over the selected words, or a pen line under or through them, line by
+     * line. One undo step. An underline gets a date, as highlights do: that's how it's told from
+     * writing ([InkMarks.isUnderline]) and gets into the list of highlights.
+     */
+    fun markSelectedText(line: TextLine, colorArgb: Int) {
         val s = textSelection ?: return
         val (ox, oy) = searchOrigin(s.block.regionKey) ?: return
         val changes = ChangeSet()
@@ -5275,14 +5282,20 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for (box in s.block.lineBoxes(s.from, s.to)) {
             val height = box.height().coerceIn(2f, 120f)
             val to = regionForNewStroke(box.centerX() + ox, box.centerY() + oy) ?: continue
-            val y = box.centerY() + oy - to.originY
-            val inset = minOf(height * 0.2f, box.width() / 4)
+            val highlight = line == TextLine.HIGHLIGHT
+            val y = oy - to.originY + when (line) {
+                TextLine.HIGHLIGHT -> box.centerY()
+                TextLine.UNDERLINE -> box.bottom
+                TextLine.STRIKE -> box.centerY() + height * 0.06f // the middle of small letters
+            }
+            val inset = if (highlight) minOf(height * 0.2f, box.width() / 4) else 0f
             val batch = MutableStrokeInputBatch()
             batch.add(StrokeInput.create(x = box.left + ox - to.originX + inset, y = y, elapsedTimeMillis = 0L, toolType = InputToolType.MOUSE))
             batch.add(StrokeInput.create(x = box.right + ox - to.originX - inset, y = y, elapsedTimeMillis = 50L, toolType = InputToolType.MOUSE))
-            val stroke = Stroke(Brushes.create(Tool.HIGHLIGHTER, colorArgb, height * 0.9f), batch)
+            val size = if (highlight) height * 0.9f else (height * 0.07f).coerceIn(0.6f, 4f)
+            val stroke = Stroke(Brushes.create(if (highlight) Tool.HIGHLIGHTER else Tool.PEN, colorArgb, size), batch)
             InkMarks.set(stroke, recordClock?.invoke())
-            InkMarks.setDate(stroke, now)
+            if (line != TextLine.STRIKE) InkMarks.setDate(stroke, now)
             to.strokes.add(stroke)
             changes.add(to.key, stroke)
         }
@@ -5293,7 +5306,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     // ---- Highlights, notes and bookmarks (the list in the ⋯ menu) ----------------------------------
 
     /**
-     * What the list needs of one page (or the canvas): its highlighter strokes, sticky notes, and
+     * What the list needs of one page (or the canvas): its highlighter strokes and underlines, sticky notes, and
      * everything on it, to find the text under a highlight. In region coordinates.
      */
     class MarkSource(
@@ -5305,7 +5318,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     abstract fun markSources(): List<MarkSource>
 
     protected fun markSource(snapshot: RegionSnapshot, page: Page?, number: Int?): MarkSource? {
-        val highlights = snapshot.strokes.mapNotNull { p -> p.stroke.takeIf { InkOrder.isHighlighter(it) } }
+        val highlights = snapshot.strokes.mapNotNull { p -> p.stroke.takeIf { InkOrder.isHighlighter(it) || InkMarks.isUnderline(it) } }
         val notes = snapshot.elements.filterIsInstance<StickyElement>()
         return if (highlights.isEmpty() && notes.isEmpty() && page?.bookmarked != true) null
         else MarkSource(snapshot, page, number, highlights, notes)
@@ -5434,17 +5447,64 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         activePointerId = event.getPointerId(0)
         activeIsStylus = isStylus(event.getToolType(0))
         mode = Mode.TEXT_HANDLE
+        handleX = event.x; handleY = event.y; handleStartY = event.y
+        handleScrolls = false
         onTextSelectionChanged()
         return true
     }
 
+    private var handleX = 0f
+    private var handleY = 0f
+    private var handleStartY = 0f
+    private var handleScrolls = false
+    private var handleFrame = 0L
+
     private fun moveTextHandle(event: MotionEvent) {
-        val s = textSelection ?: return
         val i = event.findPointerIndex(activePointerId)
         if (i < 0) return
+        handleX = event.getX(i); handleY = event.getY(i)
+        selectToHandle()
+        if (!handleScrolls && handleSpeed() != 0f) {
+            handleScrolls = true
+            handleFrame = SystemClock.uptimeMillis()
+            postOnAnimation(handleScroll)
+        }
+    }
+
+    /** Dragging a handle near the top or bottom scrolls the page, as long as its text goes on there. */
+    private fun handleSpeed(): Float {
+        val s = textSelection ?: return 0f
+        val (_, oy) = searchOrigin(s.block.regionKey) ?: return 0f
+        val top = chrome.top
+        val bottom = height - chrome.bottom
+        val speed = EdgeScroll.speed(handleY, handleStartY, top, bottom, EdgeScroll.ZONE_DP * density, ViewConfiguration.get(context).scaledTouchSlop.toFloat())
+        val room = 4 * TEXT_HANDLE_DP * density // for the handle under the last line
+        return when {
+            speed > 0f && screenY(s.block.words.maxOf { it.box.bottom } + oy) + room <= bottom -> 0f
+            speed < 0f && screenY(s.block.words.minOf { it.box.top } + oy) >= top + room -> 0f
+            else -> speed
+        }
+    }
+
+    private val handleScroll = object : Runnable {
+        override fun run() {
+            val speed = if (mode == Mode.TEXT_HANDLE) handleSpeed() else 0f
+            if (speed == 0f) { handleScrolls = false; return }
+            val now = SystemClock.uptimeMillis()
+            val was = offsetY
+            offsetY -= speed * density * (now - handleFrame).coerceAtMost(50) / 1000f
+            handleFrame = now
+            clampViewport()
+            if (offsetY != was) { selectToHandle(); notifyUserScroll() }
+            postOnAnimation(this)
+        }
+    }
+
+    private fun selectToHandle() {
+        val s = textSelection ?: return
         val (ox, oy) = searchOrigin(s.block.regionKey) ?: return
         // The finger is on the handle, below the line it points at.
-        val word = s.block.nearest(toDocX(event.getX(i)) - ox, toDocY(event.getY(i) - 2.5f * TEXT_HANDLE_DP * density) - oy)
+        val word = s.block.nearest(toDocX(handleX) - ox, toDocY(handleY - 2.5f * TEXT_HANDLE_DP * density) - oy)
         if (draggingStart) {
             if (word <= s.to) s.from = word else { s.from = s.to; s.to = word; draggingStart = false }
         } else {
