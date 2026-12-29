@@ -43,6 +43,7 @@ import java.io.OutputStream
  * notebooks/<id>/tiles/<tx>_<ty>.ink   the strokes of one canvas tile   (infinite canvas)
  * notebooks/<id>/pages/<pageId>.objects.json, tiles/<key>.objects.json   pictures, text, shapes…
  * notebooks/<id>/assets/<file>        files objects use (pictures, PDFs)
+ * notebooks/<id>/notes/<noteId>.ink   sticky-note-local handwriting (independent of page JSON)
  * notebooks/<id>/thumb.png           cover image for the library
  * ```
  *
@@ -193,7 +194,7 @@ class NotebookStore(root: File) {
             val ink = tileFile(id, key)
             RegionContent(
                 strokes = if (ink.exists()) ink.inputStream().buffered().use(StrokeCodec::read) else emptyList(),
-                elements = readElementsFile(File(dir(id), "tiles/$key$OBJECTS")),
+                elements = readElementsFile(id, File(dir(id), "tiles/$key$OBJECTS")),
             )
         }
     }
@@ -202,13 +203,13 @@ class NotebookStore(root: File) {
     fun writeTile(id: String, key: String, strokes: List<Stroke>, elements: List<Element>) {
         val file = tileFile(id, key)
         if (strokes.isEmpty()) file.delete() else writeAtomically(file) { StrokeCodec.write(strokes, it) }
-        writeElementsFile(File(dir(id), "tiles/$key$OBJECTS"), elements)
+        writeElementsFile(id, File(dir(id), "tiles/$key$OBJECTS"), elements)
     }
 
-    fun readPageElements(id: String, pageId: String) = readElementsFile(File(dir(id), "pages/$pageId$OBJECTS"))
+    fun readPageElements(id: String, pageId: String) = readElementsFile(id, File(dir(id), "pages/$pageId$OBJECTS"))
 
     fun writePageElements(id: String, pageId: String, elements: List<Element>) =
-        writeElementsFile(File(dir(id), "pages/$pageId$OBJECTS"), elements)
+        writeElementsFile(id, File(dir(id), "pages/$pageId$OBJECTS"), elements)
 
     /**
      * Where each of [ids] (objects such as to-do ticks) is now: object id → page or tile key, from
@@ -242,17 +243,20 @@ class NotebookStore(root: File) {
         val file = File(dir(id), if (pageId != null) "pages/$pageId$OBJECTS" else "tiles/$tile$OBJECTS")
         file.parentFile?.mkdirs()
         // A file that can't be read is left alone, so nothing on the page is lost.
-        val existing = if (file.exists()) ElementCodec.decode(file.readText()) else emptyList()
-        writeElementsFile(file, edit(existing))
+        val existing = if (file.exists()) StickyInkSidecar.merge(dir(id), ElementCodec.decode(file.readText())) else emptyList()
+        writeElementsFile(id, file, edit(existing))
     }
 
     /** The page id or tile key an [objectFiles] file belongs to. */
     fun regionOf(file: File): String = file.name.removeSuffix(OBJECTS)
 
-    private fun readElementsFile(file: File): List<Element> =
-        if (file.exists()) runCatching { ElementCodec.decode(file.readText()) }.getOrDefault(emptyList()) else emptyList()
+    private fun readElementsFile(id: String, file: File): List<Element> =
+        if (file.exists()) runCatching { StickyInkSidecar.merge(dir(id), ElementCodec.decode(file.readText())) }.getOrDefault(emptyList()) else emptyList()
 
-    private fun writeElementsFile(file: File, elements: List<Element>) {
+    private fun writeElementsFile(id: String, file: File, elements: List<Element>) {
+        // Write handwriting first, then the objects that reference it. No sidecar is removed
+        // when a note/page disappears: undo and an unreadable page must not cost its handwriting.
+        StickyInkSidecar.save(dir(id), elements)
         if (elements.isEmpty()) file.delete() else writeAtomically(file) { it.write(ElementCodec.encode(elements).toByteArray()) }
     }
 
@@ -375,18 +379,27 @@ object StrokeCodec {
         out.flush()
     }
 
-    fun read(input: InputStream): List<Stroke> {
+    fun read(input: InputStream): List<Stroke> = read(input, bounded = false)
+
+    /** A sidecar is a bounded file slice with an accurate available() count. Do not allocate a
+     * list or byte array larger than its remaining payload if a malformed header is encountered. */
+    internal fun readBounded(input: InputStream): List<Stroke> = read(input, bounded = true)
+
+    private fun read(input: InputStream, bounded: Boolean): List<Stroke> {
         val data = DataInputStream(if (input.markSupported()) input else input.buffered())
         require(data.readInt() == MAGIC) { "Not a Openink page file" }
         val version = data.readInt()
         require(version <= VERSION) { "Page was saved by a newer app version ($version)" }
         val count = data.readInt()
+        if (bounded) require(count >= 0 && count <= data.available() / 18) { "Invalid stroke count" }
         val strokes = List(count) {
             val family = Brushes.familyOf(data.readUTF())
             val color = data.readInt()
             val size = data.readFloat()
             val epsilon = data.readFloat()
-            val bytes = ByteArray(data.readInt()).also(data::readFully)
+            val sizeBytes = data.readInt()
+            if (bounded) require(sizeBytes >= 0 && sizeBytes <= data.available()) { "Invalid stroke payload length" }
+            val bytes = ByteArray(sizeBytes).also(data::readFully)
             val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
             Stroke(Brush.createWithColorIntArgb(family, color, size, epsilon), inputs)
         }

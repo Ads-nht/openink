@@ -673,7 +673,7 @@ fun EditorScreen(
         val (ox, oy) = surface.regionOrigin(key) ?: return
         stickyValue = TextFieldValue(e.text, TextRange(e.text.length))
         sticky = sticky.from(e)
-        stickyEditing = StickyEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy), key, e)
+        stickyEditing = StickyEditing(e.copy(cx = e.cx + ox, cy = e.cy + oy, writeMode = false), key, e)
         surface.editingElementId = e.id
     }
 
@@ -715,6 +715,11 @@ fun EditorScreen(
 
     SideEffect {
         surface.noteInTyping = { stickyEditing?.let { StickyMeasure.fitted(it.element.copy(text = stickyValue.text)) } }
+        surface.onStickyWriteMode = {
+            commitSticky()
+            stickyReturn = null
+            tool = Tool.PEN
+        }
         surface.onStickyBox = { left, top, w, h, existing, key ->
             val current = stickyEditing
             if (current == null || existing?.id != current.element.id) { // tapping the note being typed in: keep typing
@@ -722,8 +727,11 @@ fun EditorScreen(
                 commitSticky()
                 when {
                     existing != null && key != null && existing.folded -> surface.toggleSticky(key, existing)
-                    existing != null && key != null -> editExistingSticky(key, existing)
-                    w != null -> if (!wasTyping || stickyReturn == null) startNewSticky(left, top, w, h) // the tool is only borrowed: no new note
+                    existing != null && key != null -> {
+                        if (tool != Tool.STICKY) { stickyReturn = tool; tool = Tool.STICKY }
+                        editExistingSticky(key, existing)
+                    }
+                    w != null -> if (!wasTyping || stickyReturn == null) startNewSticky(left, top, w, h) // borrowed tool cannot create another note
                     !wasTyping -> startNewSticky(left, top, null, null) // a tap away from the note only finishes typing
                 }
             }
@@ -2049,7 +2057,15 @@ fun EditorScreen(
 
         // The sticky note being typed in, the same way.
         stickyEditing?.let { ed ->
-            StickyEditOverlay(surface, ed, stickyValue, { stickyValue = it }, viewportTick)
+            StickyEditOverlay(surface, ed, stickyValue, { stickyValue = it }, viewportTick, onWrite = {
+                stickyEditing = stickyEditing?.let { it.copy(element = it.element.copy(writeMode = true)) }
+                commitSticky()
+                stickyReturn = null
+                tool = Tool.PEN
+            }, onFold = {
+                commitSticky()
+                surface.foldStickyById(ed.element.id)
+            })
             val imeBottom = WindowInsets.ime.getBottom(density)
             LaunchedEffect(imeBottom, ed.element.id) {
                 if (imeBottom <= 0) return@LaunchedEffect

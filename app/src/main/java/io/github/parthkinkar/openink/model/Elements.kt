@@ -1,5 +1,7 @@
 package io.github.parthkinkar.openink.model
 
+import androidx.ink.strokes.Stroke
+
 /**
  * Objects on a page that aren't pen strokes: pictures, text boxes, shapes, imported PDF pages.
  *
@@ -177,6 +179,13 @@ data class StickyElement(
     val createdAt: Long = 0,
     /** The passage the note is about, or null. */
     val link: PassageLink? = null,
+    /** Immutable native strokes in note-local coordinates, anchored to the open paper's width. */
+    val ink: List<Stroke> = emptyList(),
+    /** Reference open width when ink was first written. Zero means no authoritative sidecar
+     * (legacy/absent/unread); positive with an empty list is an intentional cleared state. */
+    val inkBaseWidth: Float = 0f,
+    /** Write on the note rather than type in its text box. */
+    val writeMode: Boolean = false,
 ) : Element() {
     /** The top-left corner of the box (turned with the note). */
     fun topLeft(): Pair<Float, Float> = turned(-width / 2, -height / 2).let { (x, y) -> cx + x to cy + y }
