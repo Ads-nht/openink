@@ -135,6 +135,9 @@ is about 47 MB; AI models are separate, optional downloads.
   back at once, with its undo steps. Two notes side by side share a tab with both names. Up to 10, still
   there after a restart. Drag to reorder, or hold a tab to close the others, open it beside this one or
   find it in the library. Can be turned off in Settings.
+- **Edit a PDF in its original file** (optional, off by default): open a PDF and choose "Edit this file". What you
+  write is saved into that PDF when you leave, so there's no importing and exporting. Its text stays selectable and its
+  links keep working, pages you add, move or delete change in it too, and one button restores the file as it was
 - **PDF and notes side by side**: one button puts notes beside a PDF (above and below in portrait).
   Each PDF page has its own notes page, made when you first write on it, and the notes follow as you
   scroll; or pick any other notebook or canvas. Drag the divider, swap the sides, and use one toolbar

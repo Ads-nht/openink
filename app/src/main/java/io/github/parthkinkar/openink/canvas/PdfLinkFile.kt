@@ -15,6 +15,7 @@ import java.util.zip.Inflater
  *
  * Reads just what links need: the cross-reference tables or streams, the page tree, the named
  * destinations and each page's annotations. Pure Kotlin; not thread-safe. Throws if it can't cope.
+ * [io.github.parthkinkar.openink.export.PdfUpdate] adds to a PDF with what is read here.
  */
 class PdfLinkFile(file: File) : Closeable {
 
@@ -23,12 +24,13 @@ class PdfLinkFile(file: File) : Closeable {
     /** Leads to [uri], or to [page] (0-based) at height [y] (null: the page as a whole). */
     data class Found(val boxes: List<Box>, val uri: String?, val page: Int, val y: Float?)
 
-    private data class Name(val text: String)
-    private data class Ref(val id: Int)
-    private class Dict(val map: Map<String, Any?>) { operator fun get(key: String) = map[key] }
-    private class Stream(val dict: Dict, val start: Int)
-    private class Word(val text: String)
-    private class Page(val id: Int, val dict: Dict, val crop: FloatArray, val rotate: Int)
+    internal data class Name(val text: String)
+    internal data class Ref(val id: Int, val gen: Int = 0)
+    internal class Dict(val map: Map<String, Any?>) { operator fun get(key: String) = map[key] }
+    internal class Stream(val dict: Dict, val start: Int)
+    internal class Word(val text: String)
+    /** [inherited]: what the page gets from the page tree above it (size, rotation, resources). */
+    internal class Page(val ref: Ref, val dict: Dict, val crop: FloatArray, val rotate: Int, val inherited: Map<String, Any?>) { val id get() = ref.id }
 
     private val access = RandomAccessFile(file, "r")
     private val data: ByteBuffer = try {
@@ -41,8 +43,16 @@ class PdfLinkFile(file: File) : Closeable {
     private val objects = HashMap<Int, Any?>()
     private val packed = HashMap<Int, List<Pair<Int, Any?>>>()
     private val resolving = HashSet<Int>()
-    private var trailer = Dict(emptyMap())
-    private val pages = ArrayList<Page>()
+    internal var trailer = Dict(emptyMap())
+        private set
+    /** Where the newest cross-reference table is, and whether it is a stream (PDF 1.5). */
+    internal var tableAt = 0L
+        private set
+    internal var tableIsStream = false
+        private set
+    /** The first object number not in use. */
+    internal val nextId get() = maxOf((value(trailer["Size"]) as? Double)?.toInt() ?: 0, (offsets.keys.maxOrNull() ?: 0) + 1)
+    internal val pages = ArrayList<Page>()
     private val pageOfId = HashMap<Int, Int>()
     private val names = HashMap<String, Any?>()
     private var outlines: Any? = null
@@ -52,7 +62,7 @@ class PdfLinkFile(file: File) : Closeable {
             readTables()
             check(trailer["Encrypt"] == null) { "Encrypted" }
             val root = dict(trailer["Root"]) ?: error("No catalog")
-            collectPages(root["Pages"], floatArrayOf(0f, 0f, 612f, 792f), null, 0, HashSet(), 0)
+            collectPages(root["Pages"], floatArrayOf(0f, 0f, 612f, 792f), null, 0, emptyMap(), HashSet(), 0)
             check(pages.isNotEmpty()) { "No pages" }
             dict(root["Dests"])?.map?.forEach { (k, v) -> names[k] = v }
             dict(root["Names"])?.let { collectNames(it["Dests"], HashSet(), 0) }
@@ -176,7 +186,7 @@ class PdfLinkFile(file: File) : Closeable {
 
     // ---- Page tree and names ---------------------------------------------------------------------
 
-    private fun collectPages(node: Any?, media: FloatArray, crop: FloatArray?, rotate: Int, seen: HashSet<Int>, depth: Int) {
+    private fun collectPages(node: Any?, media: FloatArray, crop: FloatArray?, rotate: Int, above: Map<String, Any?>, seen: HashSet<Int>, depth: Int) {
         check(depth < 60) { "Page tree too deep" }
         if (node is Ref && !seen.add(node.id)) return
         val d = dict(node) ?: return
@@ -184,12 +194,16 @@ class PdfLinkFile(file: File) : Closeable {
         val c = rect(d["CropBox"]) ?: crop
         val r = (value(d["Rotate"]) as? Double)?.toInt() ?: rotate
         val kids = value(d["Kids"]) as? List<*>
-        if (kids != null) { kids.forEach { collectPages(it, m, c, r, seen, depth + 1) }; return }
+        if (kids != null) {
+            val passedOn = above + d.map.filterKeys { it in INHERITED }
+            kids.forEach { collectPages(it, m, c, r, passedOn, seen, depth + 1) }
+            return
+        }
         val shown = c?.let { floatArrayOf(maxOf(it[0], m[0]), maxOf(it[1], m[1]), minOf(it[2], m[2]), minOf(it[3], m[3])) }
             ?.takeIf { it[2] > it[0] && it[3] > it[1] } ?: m
-        val id = (node as? Ref)?.id ?: 0
-        if (id != 0) pageOfId[id] = pages.size
-        pages += Page(id, d, shown, ((r % 360) + 360) % 360)
+        val ref = node as? Ref ?: Ref(0)
+        if (ref.id != 0) pageOfId[ref.id] = pages.size
+        pages += Page(ref, d, shown, ((r % 360) + 360) % 360, above)
     }
 
     private fun collectNames(node: Any?, seen: HashSet<Int>, depth: Int) {
@@ -209,9 +223,9 @@ class PdfLinkFile(file: File) : Closeable {
 
     // ---- Objects -----------------------------------------------------------------------------------
 
-    private fun dict(o: Any?): Dict? = when (val v = value(o)) { is Dict -> v; is Stream -> v.dict; else -> null }
+    internal fun dict(o: Any?): Dict? = when (val v = value(o)) { is Dict -> v; is Stream -> v.dict; else -> null }
 
-    private fun value(o: Any?): Any? {
+    internal fun value(o: Any?): Any? {
         var v = o
         var hops = 0
         while (v is Ref && hops++ < 20) v = load(v.id)
@@ -328,7 +342,7 @@ class PdfLinkFile(file: File) : Closeable {
                 readStream(s)
                 s.dict
             }
-            if (newest) { trailer = dict; newest = false }
+            if (newest) { trailer = dict; tableAt = offset.toLong(); tableIsStream = head is Double; newest = false }
             (dict["XRefStm"] as? Double)?.let { queue.add(it.toInt()) }
             (dict["Prev"] as? Double)?.let { queue.add(it.toInt()) }
         }
@@ -443,8 +457,9 @@ class PdfLinkFile(file: File) : Closeable {
             val space = i
             while (isSpace(peek(i)) && i < space + 8) i++
             if (i > space && peek(i) == 'R'.code && (peek(i + 1) == -1 || isSpace(peek(i + 1)) || isDelimiter(peek(i + 1)))) {
+                val generation = text(position + gen, position + space).toInt()
                 position += i + 1
-                return Ref(v.toInt())
+                return Ref(v.toInt(), generation)
             }
             position = back
             return v
@@ -506,6 +521,7 @@ class PdfLinkFile(file: File) : Closeable {
 
     private companion object {
         const val FREE = Long.MIN_VALUE
+        val INHERITED = setOf("MediaBox", "CropBox", "Rotate", "Resources")
         const val MAX_STREAM = 64_000_000
         const val MAX_ENTRIES = 20_000
         const val MAX_DEPTH = 40

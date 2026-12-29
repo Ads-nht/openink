@@ -490,6 +490,7 @@ fun EditorScreen(
     var searchRun by remember(notebookId) { mutableIntStateOf(0) }
     var textTick by remember { mutableIntStateOf(0) }
     var showExport by remember { mutableStateOf(false) }
+    var showOriginal by remember { mutableStateOf(false) }
     /** Pages picked in the page manager for "Export" (null = no dialog). */
     var exportPageIds by remember { mutableStateOf<Set<String>?>(null) }
     var showTemplateEditor by remember { mutableStateOf(false) }
@@ -1088,6 +1089,7 @@ fun EditorScreen(
             OpenNotebooks.ids -= notebookId
             app.ai.requestIndex() // read what was written
             app.notesFolder.request(io.github.parthkinkar.openink.folder.NotesFolderManager.CLOSE_DELAY_MS)
+            app.originals.request()
         }
     }
 
@@ -1518,6 +1520,7 @@ fun EditorScreen(
                 app.library.setNightMode(notebookId, it)
             },
             onExport = { showExport = true },
+            original = originalPdfHint(notebookId, onePdf = remember(loaded) { (surface as? PagedCanvasView)?.pdfCount() == 1 }), onOriginal = { showOriginal = true },
             pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }) },
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
@@ -1819,6 +1822,11 @@ fun EditorScreen(
                     }
                 })
             }
+        }
+        OriginalPdfCheck(notebookId)
+        if (showOriginal) {
+            LaunchedEffect(Unit) { split.saveAll() } // "Save now" reads the notebook's files
+            OriginalPdfDialog(notebookId, onDismiss = { showOriginal = false })
         }
         if (showExport) {
             // Save first; the export reads from disk on the same thread, after this save.
