@@ -37,7 +37,7 @@ the device. Bookmarks are saved with the notebook. Ask the people you record; th
 
 Notebooks you lock (⋮ → Lock) open only after Android's own fingerprint, face, PIN, pattern or password check. Openink
 learns only whether it succeeded. The lock doesn't encrypt anything: copies in Google Drive, a notes folder, Android's
-backup or exported files can be read there. It applies to this tablet only.
+backup, exported files or a PDF you edit in its original file can be read there. It applies to this tablet only.
 
 ## Notes folder (optional, off by default)
 

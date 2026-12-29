@@ -88,6 +88,7 @@ internal fun LockDialog(notebook: NotebookMeta, onLock: () -> Unit, onDismiss: (
         if (available) {
             DlgText("Opening, exporting or deleting it will need your fingerprint or the tablet's screen lock. Its pages stay out of thumbnails, previews, library search and the graph. It locks again when you leave Openink.")
             DlgText("The lock doesn't encrypt anything. Copies in Google Drive, a notes folder, Android's backup or files you exported can still be read there. Its title, its tasks in the to-do list, and parts you copied or linked elsewhere stay visible. The lock is for this tablet only.")
+            app.originals.links.value[notebook.id]?.let { DlgText("What you write here is also saved into “${it.name}”. Anyone who can open that file can read it.") }
         } else {
             DlgText("Locked notebooks open with your fingerprint or the tablet's PIN, pattern or password. Add one in Android's Settings, then come back.")
         }

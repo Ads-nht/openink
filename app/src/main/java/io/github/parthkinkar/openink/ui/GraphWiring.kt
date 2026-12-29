@@ -422,6 +422,8 @@ internal fun LinkPicker(fromNotebookId: String, fromPageId: String?, onPick: (no
             },
         ),
         onDismiss = onDismiss,
+        // A locked notebook's pages show only inside itself.
+        pagesHidden = chosen?.let { it != fromNotebookId && lib.isLocked(it) } == true,
         pageThumbnail = { index -> chosen?.let { id -> pages.getOrNull(index)?.let { pageThumbnail(app, id, it) } } },
     )
 }

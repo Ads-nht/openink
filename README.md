@@ -252,6 +252,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **More for a hovering pen**: a dot shows the ink's colour and width, or the eraser's size, before you touch the
   page. If you turn them on in Settings: hovering over a tool shows its settings bar, and hovering over
   Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
+- **Lock a notebook** (⋮ → Lock): it opens, exports and deletes only with your fingerprint or the tablet's screen lock,
+  stays out of previews and library search, and locks again when you leave the app. It keeps out people who hold your
+  tablet; it doesn't encrypt copies in Drive, a notes folder or exported files
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
 - **Settings** sorted into categories (Appearance, Toolbar, Pen and eraser, Hover and taps, Tabs and scrolling,

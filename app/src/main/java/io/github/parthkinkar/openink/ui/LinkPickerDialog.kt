@@ -42,6 +42,8 @@ internal fun LinkPickerDialog(
     onDismiss: () -> Unit,
     /** A picture of a page of the picked notebook (null while it's drawn). */
     pageThumbnail: @Composable (Int) -> androidx.compose.ui.graphics.ImageBitmap? = { null },
+    /** The picked notebook is locked: a lock in place of its pages. */
+    pagesHidden: Boolean = false,
 ) {
     val c = Oi.colors
     val target = state.selectedNotebook
@@ -168,10 +170,11 @@ internal fun LinkPickerDialog(
                             Modifier
                                 .size(48.dp, 62.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color.White)
+                                .background(if (pagesHidden) c.desk else Color.White)
                                 .border(0.5.dp, c.outline, RoundedCornerShape(6.dp)),
                         ) {
-                            pageThumbnail(page.pageIndex)?.let {
+                            if (pagesHidden) SymIcon(Sym.Lock, size = 20.dp, tint = c.textMuted, contentDescription = "Locked", modifier = Modifier.align(Alignment.Center))
+                            else pageThumbnail(page.pageIndex)?.let {
                                 androidx.compose.foundation.Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.size(48.dp, 62.dp))
                             }
                         }
