@@ -116,10 +116,14 @@ object NightMode {
     private val nightStrokes = WeakHashMap<Stroke, Stroke>()
 
     /** [stroke] as drawn in night mode (itself when its colour doesn't change). */
-    fun ink(stroke: Stroke): Stroke {
-        val argb = stroke.brush.colorIntArgb
-        val shown = ink(argb)
-        if (shown == argb) return stroke
+    fun ink(stroke: Stroke): Stroke = recoloured(stroke, ink(stroke.brush.colorIntArgb))
+
+    /** A stroke on coloured sticky paper uses the same night contrast rule as text on that fill. */
+    fun stickyInk(stroke: Stroke, fillArgb: Int): Stroke =
+        recoloured(stroke, onFill(stroke.brush.colorIntArgb, fillArgb))
+
+    private fun recoloured(stroke: Stroke, shown: Int): Stroke {
+        if (shown == stroke.brush.colorIntArgb) return stroke
         return synchronized(nightStrokes) {
             nightStrokes[stroke]?.takeIf { it.brush.colorIntArgb == shown }
                 ?: stroke.copy(stroke.brush.copyWithColorIntArgb(shown)).also { nightStrokes[stroke] = it }
@@ -161,7 +165,11 @@ object NightMode {
             colorArgb = e.backgroundArgb?.let { onFill(e.colorArgb, it) } ?: ink(e.colorArgb),
             backgroundArgb = e.backgroundArgb?.let(::fill),
         )
-        is StickyElement -> e.copy(textArgb = onFill(e.textArgb, e.fillArgb), fillArgb = fill(e.fillArgb))
+        is StickyElement -> e.copy(
+            textArgb = onFill(e.textArgb, e.fillArgb),
+            fillArgb = fill(e.fillArgb),
+            ink = if (e.ink.isEmpty()) e.ink else e.ink.map { stickyInk(it, e.fillArgb) },
+        )
         is TableElement -> {
             fun on(argb: Int, fillArgb: Int?) = fillArgb?.let { onFill(argb, it) } ?: ink(argb)
             e.copy(

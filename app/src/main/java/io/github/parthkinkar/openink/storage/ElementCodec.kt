@@ -63,6 +63,8 @@ object ElementCodec {
                 .put("align", e.align).put("valign", e.valign)
                 .apply {
                     if (e.createdAt != 0L) put("created", e.createdAt)
+                    // Handwriting itself, including its reference width, lives only in notes/<id>.ink.
+                    if (e.writeMode) put("writeMode", true)
                     e.link?.let { l ->
                         put("link", JSONObject().put("region", l.region).put("text", l.text).put("boxes", JSONArray(l.boxes.flatMap { b -> listOf(b.left, b.top, b.right, b.bottom).map { it.toDouble() } })))
                     }
@@ -143,6 +145,7 @@ object ElementCodec {
                 align = o.optString("align", "LEFT"), valign = o.optString("valign", "TOP"),
                 createdAt = o.optLong("created"),
                 link = o.optJSONObject("link")?.let(::passage),
+                writeMode = o.optBoolean("writeMode"),
             ).let { if (o.optBoolean("folded")) it.fold() else it }
             "table" -> {
                 fun floats(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } }.orEmpty()

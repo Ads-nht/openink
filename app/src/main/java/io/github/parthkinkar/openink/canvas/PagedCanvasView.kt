@@ -1037,7 +1037,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             }
             state.page.source?.let { PagePainter.drawSource(canvas, it.number, night || paperDark(state.page)) }
             if (notesHidden) { canvas.restoreToCount(save); continue }
-            drawElements(canvas, state.elements, night)
+            drawElements(canvas, state.elements, night, pageToScreen)
             val line = lineOn(state.page.id)
             if (state.strokes.isNotEmpty() || line != null) {
                 val dim = TaskMarks.dimmer(state.elements)
