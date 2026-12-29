@@ -12,7 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.core.content.IntentCompat
-import io.github.parthkinkar.openink.ui.PdfImportFlow
+import io.github.parthkinkar.openink.ui.PdfOpenFlow
 import io.github.parthkinkar.openink.ui.PdfImportRequest
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         (application as OpeninkApp).lock.session.returned()
         io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
+        (application as OpeninkApp).originals.setAway(false)
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).todoist.onForeground()
         (application as OpeninkApp).focus.repost()
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
         (application as OpeninkApp).lock.session.left()
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).notesFolder.request(0)
+        (application as OpeninkApp).originals.setAway(true)
         (application as OpeninkApp).todoist.onBackground()
     }
 
@@ -239,10 +241,12 @@ class MainActivity : ComponentActivity() {
                 val askedSetting = io.github.parthkinkar.openink.ui.FeatureJump.setting
                 LaunchedEffect(askedSetting) {
                     val entry = io.github.parthkinkar.openink.ui.settingsSearchIndex().firstOrNull { it.id == askedSetting } ?: return@LaunchedEffect
+                    // Over a notebook its panel has most settings; the full page only for the others, or if it's open already.
+                    val full = showSettings && fullSettings || entry.category !in io.github.parthkinkar.openink.ui.InNotebookCategories
                     showSettings = false // opened anew, so it takes the row
                     androidx.compose.runtime.withFrameNanos { }
                     settingsPage = SettingsPage.MAIN; settingsAt = entry.category
-                    fullSettings = openNotebookId != null; showSettings = true
+                    fullSettings = openNotebookId != null && full; showSettings = true
                 }
                 val askedPage = io.github.parthkinkar.openink.ui.FeatureJump.libraryPage
                 LaunchedEffect(askedPage) {
@@ -315,7 +319,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     importRequest?.let { request ->
-                        PdfImportFlow(request) { result ->
+                        PdfOpenFlow(request) { result ->
                             importRequest = null
                             when {
                                 result == null -> {}

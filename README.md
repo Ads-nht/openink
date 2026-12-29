@@ -75,7 +75,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Audio recordings linked to your writing**: record a lecture while you take notes, then play it back
   and tap any word to hear what was said when you wrote it. Writing from later moments is pale and
   appears as the recording gets there. Recording goes on with the screen off, with a notification to
-  stop it. Skip 10 seconds, play at 0.75× to 2×, share the sound as an .m4a file. All on the tablet
+  stop, pause or bookmark it. **Bookmark** a moment while recording or playing, and find it again in a
+  list with names. **Skip silence** jumps over quiet parts without changing the sound. Skip 10 seconds,
+  play at 0.75× to 2×, share the sound as an .m4a file. All on the tablet
 - **Laser pointer** for presenting or explaining: a glowing dot, a trail that follows the pen, or
   lines that fade out a moment after you lift the pen. Shows while the pen hovers too. Nothing is
   saved. Pick colour, size, trail length and fade-out delay from its settings card
@@ -83,7 +85,7 @@ is about 47 MB; AI models are separate, optional downloads.
   and type; bold, italic, underline, strikethrough, horizontal and vertical alignment, font size,
   fill and text colour. The note grows with its text; move, resize and rotate it with the lasso.
   **Fold** a note into a small marker with the button in its corner and tap the marker to open it;
-  hold the pen above a marker to peek. Fold or open all notes at once from the page menu. Exports
+  drag it to move it, hold the pen above it to peek. An open note has a delete button. Fold or open all notes at once from the page menu. Exports
   show folded notes open
 - **Notes linked to a passage**: select text, or circle part of a page with the lasso, and add a note
   about it. The passage gets a thin line under it in the note's colour, and the note shows its page
@@ -133,6 +135,9 @@ is about 47 MB; AI models are separate, optional downloads.
   back at once, with its undo steps. Two notes side by side share a tab with both names. Up to 10, still
   there after a restart. Drag to reorder, or hold a tab to close the others, open it beside this one or
   find it in the library. Can be turned off in Settings.
+- **Edit a PDF in its original file** (optional, off by default): open a PDF and choose "Edit this file". What you
+  write is saved into that PDF when you leave, so there's no importing and exporting. Its text stays selectable and its
+  links keep working, pages you add, move or delete change in it too, and one button restores the file as it was
 - **PDF and notes side by side**: one button puts notes beside a PDF (above and below in portrait).
   Each PDF page has its own notes page, made when you first write on it, and the notes follow as you
   scroll; or pick any other notebook or canvas. Drag the divider, swap the sides, and use one toolbar
@@ -249,11 +254,11 @@ is about 47 MB; AI models are separate, optional downloads.
   Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
 - Autosave, undo/redo, full-screen mode, app dark mode (dark grey or pure black), view-only mode, an option to keep the
   screen awake while writing, and a movable, customisable toolbar that remembers your pen
-- **Settings** sorted into categories (Appearance, Notebooks, Handwriting & search, AI, Google
-  Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
+- **Settings** sorted into categories (Appearance, Toolbar, Pen and eraser, Hover and taps, Tabs and scrolling,
+  Handwriting & search, AI, Google Drive, To-do, Focus, Storage & privacy, About) with a list beside them in landscape, a search that
   jumps to any setting, and a **Storage & privacy** page: how much space notes, PDFs, AI models
   and sounds take, Clear cache, which services can receive data and whether they're on, and the notes folder.
-  A notebook keeps a short panel with the writing settings and a link to all of them
+  Inside a notebook, a panel shows the first six over the page, with the same search
 - **Updates from inside the app**: Settings → About → Check for updates. **What's new** there lists what
   changed in each version
 - **Find a feature**: search what Openink can do in everyday words ("black paper", "remove a page"),

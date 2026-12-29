@@ -43,6 +43,10 @@ class OpeninkApp : Application() {
     lateinit var notesFolder: io.github.parthkinkar.openink.folder.NotesFolderManager
         private set
 
+    /** Notebooks whose writing is saved into the PDF they were opened from (opt in). */
+    lateinit var originals: io.github.parthkinkar.openink.original.OriginalPdfs
+        private set
+
     /** Optional Todoist sync of the to-do list. */
     lateinit var todoist: io.github.parthkinkar.openink.tasks.TodoistManager
         private set
@@ -133,11 +137,13 @@ class OpeninkApp : Application() {
         recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
         recordings.recover()
         notesFolder = io.github.parthkinkar.openink.folder.NotesFolderManager(this, appScope)
+        originals = io.github.parthkinkar.openink.original.OriginalPdfs(this, appScope)
         library.onItemsDeleted = { ids -> sync.itemsDeleted(ids) }
         library.onNotebooksDeleted = { ids ->
             sync.notebooksDeleted(ids)
             tasks.unlinkNotebooks(ids)
             recordings.notebooksDeleted(ids)
+            ids.forEach(originals::disconnect)
             tabs.update { it.closed(ids) }
             appScope.launch(io.github.parthkinkar.openink.storage.DiskDispatcher) { viewStates.remove(ids); splitStates.remove(ids); splitStates.save(); tabs.save() }
         }

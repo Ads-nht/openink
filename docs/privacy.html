@@ -11,7 +11,7 @@
 <body>
 <main>
 <h1>Openink privacy policy</h1>
-<p>Last updated: 28 December 2026</p>
+<p>Last updated: 29 December 2026</p>
 <p>Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.</p>
 <h2>Your notes</h2>
@@ -21,6 +21,9 @@ device. They leave it only in these cases:</p>
 <li><strong>You export, share or copy something.</strong> It goes where you send it.</li>
 <li><strong>You switch on Google Drive sync</strong> (see below).</li>
 <li><strong>You choose a notes folder</strong> (see below): a copy of your notes is then kept outside the app's private storage.</li>
+<li><strong>You edit a PDF in its original file</strong> (off by default): what you write in that notebook is saved into the PDF you
+chose, with the notebook's internal random number, and anyone who gets the file can see it. Openink can open only the
+files you chose. "Restore original" takes your writing out again.</li>
 <li><strong>You use cloud AI with your own key</strong> (see below): only what you summarise or explain.</li>
 <li><strong>You open a link</strong> from your notes: the address goes to the browser or mail app that opens it.</li>
 <li><strong>Android's own device backup is on.</strong> Android may then include app data in the
@@ -34,8 +37,9 @@ Google Drive sync.</p>
 <p>Audio recordings are made only when you tap Record in a notebook, and Android shows its microphone
 sign while one runs, also when you leave the app or the screen is off. The sound is stored with the
 notebook on your device. It leaves the device only if you share it, or if you connect Google Drive
-and also switch on <strong>Sync recordings</strong> (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text or
-analyse it. Ask the people you record; the law may require it.</p>
+and also switch on <strong>Sync recordings</strong> (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text. To
+skip silence, it measures on your device how loud a recording is when you play it; the result stays on
+the device. Bookmarks are saved with the notebook. Ask the people you record; the law may require it.</p>
 <p>Notebooks you lock (⋮ → Lock) open only after Android's own fingerprint, face, PIN, pattern or password check. Openink
 learns only whether it succeeded. The lock doesn't encrypt anything: copies in Google Drive, a notes folder, Android's
 backup or exported files can be read there. It applies to this tablet only.</p>
@@ -59,7 +63,7 @@ uninstall Openink; delete them yourself if you don't want them any more.</li>
 files it created itself, not the rest of your Drive.</li>
 <li>It stores your notebooks, your to-do list, your own page templates, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
 <strong>your own</strong> Drive, and reads them back to sync your devices.
-Recordings: their names, dates and lengths are part of the notebook; the sound itself is stored
+Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
 there only with <strong>Sync recordings</strong> on.</li>
 <li>On the device it remembers the connected account's email address and which files are synced.</li>
 <li>Data goes directly between your device and Google. The developer cannot see it, and it is not

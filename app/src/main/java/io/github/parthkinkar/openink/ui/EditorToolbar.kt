@@ -276,6 +276,9 @@ internal fun RightCluster(
     viewOnly: Boolean, onViewOnly: (Boolean) -> Unit,
     night: Boolean, onNight: (Boolean) -> Unit,
     onExport: () -> Unit,
+    /** The PDF file the writing is saved into, or what to say instead; null = no row. */
+    original: String? = null,
+    onOriginal: () -> Unit = {},
     /** The panel's last part: [PageActions] of the page on screen, or of the canvas. */
     pageActions: @Composable (close: () -> Unit) -> Unit,
     compact: Boolean = false,
@@ -350,7 +353,7 @@ internal fun RightCluster(
                         PanelRow(Sym.Timer, "Focus timer", fSub, chevron = true) { panel = false; onFocus() }
                     }
                     if (record != null) {
-                        PanelRow(Sym.Mic, "Audio recording", if (record.live != null) "Recording now" else "Linked to your writing", chevron = true) { panel = false; record.onClick() }
+                        PanelRow(Sym.Mic, "Audio recording", if (record.live?.paused == true) "Paused" else if (record.live != null) "Recording now" else "Linked to your writing", chevron = true) { panel = false; record.onClick() }
                     }
                     PanelSwitchRow(Sym.DarkMode, "Night mode", "Dark paper & ink", night, onNight)
                     PanelSwitchRow(Sym.Visibility, "View only", "Lock edits & tools", viewOnly, onViewOnly)
@@ -365,6 +368,7 @@ internal fun RightCluster(
                 // The page actions change the notebook, so view-only has none.
                 if (!viewOnly) {
                     PanelRow(Sym.IosShare, "Export", "PDF or pictures", chevron = true) { panel = false; onExport() }
+                    if (original != null) PanelRow(Sym.PictureAsPdf, "Original PDF", original, chevron = true) { panel = false; onOriginal() }
                     CardDivider()
                     pageActions { panel = false }
                 }

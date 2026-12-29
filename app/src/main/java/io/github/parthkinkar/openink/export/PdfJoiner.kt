@@ -134,7 +134,7 @@ object PdfJoiner {
     }
 
     /** Where each object of a part starts; an object ends where the next one (or the table) starts. */
-    private class Table(val offsets: LongArray, val root: Int, tableStart: Long) {
+    internal class Table(val offsets: LongArray, val root: Int, tableStart: Long) {
         private val starts = (offsets.filter { it > 0 } + tableStart).sorted()
         val size get() = offsets.size
         fun span(id: Int): Pair<Long, Long> {
@@ -143,7 +143,7 @@ object PdfJoiner {
         }
     }
 
-    private fun readTable(file: RandomAccessFile): Table {
+    internal fun readTable(file: RandomAccessFile): Table {
         val tail = String(file.bytes(maxOf(0L, file.length() - 1024) to file.length()), Charsets.ISO_8859_1)
         val start = Regex("startxref\\s+(\\d+)").findAll(tail).last().groupValues[1].toLong()
         val text = String(file.bytes(start to file.length()), Charsets.ISO_8859_1)
@@ -202,13 +202,13 @@ object PdfJoiner {
     private fun addParent(tree: ByteArray): ByteArray = withEntry(tree, "/Parent 2 0 R")
 
     /** An object's dictionary with one more entry at its start. */
-    private fun withEntry(obj: ByteArray, entry: String): ByteArray {
+    internal fun withEntry(obj: ByteArray, entry: String): ByteArray {
         val text = String(obj, Charsets.ISO_8859_1)
         val at = text.indexOf("<<") + 2
         return (text.substring(0, at) + entry + "\n" + text.substring(at)).toByteArray(Charsets.ISO_8859_1)
     }
 
-    private fun RandomAccessFile.bytes(span: Pair<Long, Long>): ByteArray {
+    internal fun RandomAccessFile.bytes(span: Pair<Long, Long>): ByteArray {
         seek(span.first)
         return ByteArray((span.second - span.first).toInt()).also { readFully(it) }
     }

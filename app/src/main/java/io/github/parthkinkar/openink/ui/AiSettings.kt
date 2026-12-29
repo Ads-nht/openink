@@ -74,7 +74,7 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
     SettingsGroup {
         SettingsSwitchRow(
             "Handwriting recognition and search",
-            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text. Typed text boxes work without it."
+            if (settings.handwritingOn) "Find notes by what you wrote and turn writing into text."
             else "Find notes by what you wrote and turn writing into text. $AI_CONSENT Typed text boxes can be searched without it.",
             settings.handwritingOn, app.ai::setHandwriting, vertical = 16.dp,
         )
@@ -82,14 +82,14 @@ internal fun HandwritingSettingsCard(settings: AppSettings) {
             SettingsInsetRule()
             SettingsValueChevronRow(
                 title = "Language",
-                hint = "On-device ML Kit recognition model (~20 MB)",
+                hint = "Its model is about 20 MB.",
                 value = RecognitionModels.nameOf(settings.handwritingLanguage),
                 onClick = { picking = true },
             )
             SettingsInsetRule()
             SettingsSwitchRow(
                 "Search text in imported PDFs",
-                "Reads the printed text on PDF pages (Latin alphabet). Google Play services downloads a second model.",
+                "Reads printed Latin text. Google Play services downloads a second model.",
                 settings.pdfTextOn, app.ai::setPdfText,
             )
             SettingsInsetRule()

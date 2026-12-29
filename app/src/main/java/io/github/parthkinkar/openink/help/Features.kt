@@ -100,6 +100,7 @@ object Features {
         Feature("Picture border, corners and opacity", Topic.OBJECTS, "Hold a finger on the picture and use the bar.", "transparent image, rounded corners, frame, fade picture"),
         Feature("Sticky notes", Topic.OBJECTS, "Tap to place one and type.", "post it, postit, memo, comment, annotation, note on page", tool(ToolId.STICKY)),
         Feature("Fold sticky notes", Topic.OBJECTS, "The button in a note's corner folds it into a small marker. The ⋯ menu folds all.", "collapse notes, minimize, hide sticky, shrink", at(Spot.FOLD)),
+        Feature("Move or delete a sticky note", Topic.OBJECTS, "Drag a folded note to move it. An open note has a delete button (×) beside the fold button.", "drag note, remove sticky, delete memo, move marker, reposition"),
         Feature("Notes linked to a passage", Topic.OBJECTS, "Select text, or circle part of a page, and tap Add linked note.", "comment on text, annotate, linked note, margin note, footnote, remark"),
         Feature("Tables", Topic.OBJECTS, "Tap or drag to place one. Tap a cell to type.", "grid, spreadsheet, rows, columns, cells", tool(ToolId.TABLE)),
 
@@ -120,6 +121,7 @@ object Features {
         Feature("Import a folder", Topic.PDF, "In the library: New, then Import folder. Its subfolders come along.", "many pdfs, bulk import, whole folder, move from another app", lib("HOME")),
         Feature("Export as PDF", Topic.PDF, "The whole notebook, this page or chosen pages. A PDF with side notes can take them along, beside its pages or after them.", "share notes, save as pdf, print, export with notes, append notes, send notebook, download, export page, single page, page range", at(Spot.EXPORT)),
         Feature("Export as pictures", Topic.PDF, "PNG pictures, also with a transparent background.", "png, image export, jpg, save as image, transparent", at(Spot.EXPORT)),
+        Feature("Edit a PDF in its original file", Topic.PDF, "Switch it on in Settings, then open a PDF and choose Edit this file. Your writing is saved into it when you leave.", "write into pdf, save back to pdf, original file, same file, without importing, without exporting, annotate in place, overwrite pdf, source file", set("original_pdfs")),
         Feature("PDF outline", Topic.PDF, "The PDF's own chapters, in the page manager.", "table of contents, chapters, toc, sections, contents", at(Spot.PAGES)),
         Feature("Links in PDFs", Topic.PDF, "A quick tap on a link opens it, or jumps to its place in the PDF.", "hyperlink, url, table of contents link, clickable", set("notebooks_pdf_links")),
         Feature("PDF and notes side by side", Topic.PDF, "Notes beside a PDF, or any two notebooks.", "split screen, two notes, split view, multi window, dual, notes next to pdf", at(Spot.SIDE_BY_SIDE)),
@@ -154,6 +156,9 @@ object Features {
         // ---- Recording, tasks and focus
         Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it. Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
         Feature("Audio recording", Topic.STUDY, "Record while you write, then tap a word to hear that moment.", "record lecture, microphone, voice, sound, audio notes, mic, playback", at(Spot.RECORD)),
+        Feature("Pause a recording", Topic.STUDY, "Pause in the recording card or the notification, and go on in the same recording.", "pause recording, resume, break, stop for a moment", at(Spot.RECORD)),
+        Feature("Bookmarks in a recording", Topic.STUDY, "While recording, tap the bookmark beside the red time; while playing, the one in the player. Its list jumps to them.", "mark a moment, timestamp, important moment, exam hint, flag, chapter", at(Spot.RECORD)),
+        Feature("Skip silence", Topic.STUDY, "The double arrow in the player jumps over quiet parts of a recording. The sound itself isn't changed.", "silent parts, quiet, faster playback, remove pauses, trim silence", at(Spot.RECORD)),
         Feature("To-do list", Topic.STUDY, "Tasks with due dates, reminders, repeats and lists.", "tasks, todo, reminder, checklist, due date, planner, homework", lib("TASKS")),
         Feature("Tasks of this notebook", Topic.STUDY, "A panel with this notebook's to-dos.", "todo panel, notebook tasks", at(Spot.TASKS)),
         Feature("Make a task from handwriting", Topic.STUDY, "Circle writing with the lasso, then Writing → Make task.", "handwritten todo, tick handwriting, reminder from note", tool(ToolId.LASSO)),

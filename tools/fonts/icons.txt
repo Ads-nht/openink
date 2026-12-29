@@ -174,3 +174,6 @@ layers
 layers_clear
 move_item
 ink_highlighter
+bookmark_add
+bookmarks
+fast_forward

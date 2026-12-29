@@ -323,7 +323,7 @@ object PdfExporter {
     }
 
     /** Draws a page [left] points from the sheet's left edge, [scale] times its size. */
-    private fun drawPage(
+    internal fun drawPage(
         canvas: Canvas, left: Float, scale: Float, store: NotebookStore, id: String, page: Page,
         options: Options, renderer: CanvasStrokeRenderer, pictures: AssetSource, pdfPages: PdfPageSource?, linked: Passages?,
         backTo: Boolean = false,

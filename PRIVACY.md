@@ -1,6 +1,6 @@
 # Openink privacy policy
 
-Last updated: 28 December 2026
+Last updated: 29 December 2026
 
 Openink is a note-taking app for Android tablets. Its developer runs no server and receives no
 data from the app. It has no ads, and no analytics, tracking or crash reporting of its own.
@@ -13,6 +13,9 @@ device. They leave it only in these cases:
 - **You export, share or copy something.** It goes where you send it.
 - **You switch on Google Drive sync** (see below).
 - **You choose a notes folder** (see below): a copy of your notes is then kept outside the app's private storage.
+- **You edit a PDF in its original file** (off by default): what you write in that notebook is saved into the PDF you
+  chose, with the notebook's internal random number, and anyone who gets the file can see it. Openink can open only the
+  files you chose. "Restore original" takes your writing out again.
 - **You use cloud AI with your own key** (see below): only what you summarise or explain.
 - **You open a link** from your notes: the address goes to the browser or mail app that opens it.
 - **Android's own device backup is on.** Android may then include app data in the backup in your
@@ -28,8 +31,9 @@ Google Drive sync.
 Audio recordings are made only when you tap Record in a notebook, and Android shows its microphone
 sign while one runs, also when you leave the app or the screen is off. The sound is stored with the
 notebook on your device. It leaves the device only if you share it, or if you connect Google Drive
-and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text or
-analyse it. Ask the people you record; the law may require it.
+and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text. To
+skip silence, it measures on your device how loud a recording is when you play it; the result stays on
+the device. Bookmarks are saved with the notebook. Ask the people you record; the law may require it.
 
 Notebooks you lock (⋮ → Lock) open only after Android's own fingerprint, face, PIN, pattern or password check. Openink
 learns only whether it succeeded. The lock doesn't encrypt anything: copies in Google Drive, a notes folder, Android's
@@ -57,7 +61,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
   created itself, not the rest of your Drive.
 - It stores your notebooks, your to-do list, your own page templates, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
-  Recordings: their names, dates and lengths are part of the notebook; the sound itself is stored
+  Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.
 - On the device it remembers the connected account's email address and which files are synced.
 - Data goes directly between your device and Google. The developer cannot see it, and it is not

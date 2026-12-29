@@ -139,6 +139,8 @@ internal fun OiSlider(
     steps: Int = 0,
     onDone: () -> Unit = {},
     activeColor: Color = Oi.colors.primary,
+    /** Drawn on the track, under the knob: gets the track's left end, its width and its middle height. */
+    marks: (androidx.compose.ui.graphics.drawscope.DrawScope.(left: Float, width: Float, y: Float) -> Unit)? = null,
 ) {
     val c = Oi.colors
     val change by rememberUpdatedState(onChange)
@@ -166,6 +168,7 @@ internal fun OiSlider(
         val h = 4.dp.toPx()
         drawRoundRect(c.field, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
         drawRoundRect(activeColor, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+        marks?.invoke(this, r, w, y)
         drawCircle(c.card, r + 2.dp.toPx(), Offset(x, y))
         drawCircle(activeColor, r, Offset(x, y))
     }
