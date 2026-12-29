@@ -98,9 +98,9 @@ object Features {
         Feature("Pictures", Topic.OBJECTS, "Insert from the gallery or the clipboard.", "image, photo, insert picture, gallery, camera, add image", tool(ToolId.IMAGE)),
         Feature("Crop a picture", Topic.OBJECTS, "Hold a finger on the picture, then Crop in the bar.", "cut image, trim photo, resize picture"),
         Feature("Picture border, corners and opacity", Topic.OBJECTS, "Hold a finger on the picture and use the bar.", "transparent image, rounded corners, frame, fade picture"),
-        Feature("Sticky notes", Topic.OBJECTS, "Tap to place one and type.", "post it, postit, memo, comment, annotation, note on page", tool(ToolId.STICKY)),
+        Feature("Sticky notes", Topic.OBJECTS, "Tap to place one and type. With Stylus only on, a finger tap on a note edits it again, and a tap beside it finishes.", "post it, postit, memo, comment, annotation, note on page", tool(ToolId.STICKY)),
         Feature("Fold sticky notes", Topic.OBJECTS, "The button in a note's corner folds it into a small marker. The ⋯ menu folds all.", "collapse notes, minimize, hide sticky, shrink", at(Spot.FOLD)),
-        Feature("Move or delete a sticky note", Topic.OBJECTS, "Drag a folded note to move it. An open note has a delete button (×) beside the fold button.", "drag note, remove sticky, delete memo, move marker, reposition"),
+        Feature("Move or delete a sticky note", Topic.OBJECTS, "Drag a folded note to move it, or hold it to select it. With the sticky note tool you can drag open notes too. Delete is on the bar of a selected note.", "drag note, remove sticky, delete memo, move marker, reposition"),
         Feature("Notes linked to a passage", Topic.OBJECTS, "Select text, or circle part of a page, and tap Add linked note.", "comment on text, annotate, linked note, margin note, footnote, remark"),
         Feature("Tables", Topic.OBJECTS, "Tap or drag to place one. Tap a cell to type.", "grid, spreadsheet, rows, columns, cells", tool(ToolId.TABLE)),
 

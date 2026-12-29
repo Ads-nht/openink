@@ -22,42 +22,27 @@ class StickyControlsTest {
         assertTrue(StickyFold.isDrag(true, 0f, 0f, 5f))
     }
 
-    @Test fun foldAndDeleteAreSeparateAndHaveADeadGap() {
+    @Test fun anOpenNoteHasOnlyTheFoldButton() {
         val e = note()
-        // Default 180-point note: 13.5-point buttons; fold and delete differ by 1.6 sizes.
         val y = e.cy - e.height / 2 + 13.5f * .7f
         val right = e.cx + e.width / 2
-        assertEquals(StickyFold.Control.FOLD, StickyFold.hit(e, right - 13.5f * .7f, y, 0f, true))
-        assertEquals(StickyFold.Control.DELETE, StickyFold.hit(e, right - 13.5f * 2.3f, y, 0f, true))
-        assertEquals(StickyFold.Control.FOLD, StickyFold.hit(e, right - 13.5f * .7f, y, 15f, true))
-        assertNull(StickyFold.hit(e, right - 13.5f * 1.55f, y, 15f, true))
-        assertNull(StickyFold.hit(e, right - 13.5f * 2.3f, y, 0f, false)) // view-only
-        assertNull(StickyFold.hit(e, e.cx, e.cy, 3f, true))
+        assertEquals(StickyFold.Control.FOLD, StickyFold.hit(e, right - 13.5f * .7f, y, 0f))
+        assertNull(StickyFold.hit(e, right - 13.5f * 2.3f, y, 8f))
+        assertNull(StickyFold.hit(e, e.cx, e.cy, 3f))
+        val marker = e.fold()
+        assertEquals(StickyFold.Control.MARKER, StickyFold.hit(marker, marker.cx, marker.cy, 0f))
     }
 
-    @Test fun tinyNotesOnlyHaveFoldAndFoldedNotesOnlyHaveMarker() {
-        val small = note().copy(width = 60f, height = 50f)
-        assertFalse(StickyFold.hasDelete(small))
-        val right = small.cx + small.width / 2
-        val y = small.cy - small.height / 2 + 9f * .7f
-        assertEquals(StickyFold.Control.FOLD, StickyFold.hit(small, right - 9f * .7f, y, 0f, true))
-        assertNull(StickyFold.hit(small, right - 9f * 2.3f, y, 0f, true))
-        val marker = note().fold()
-        assertFalse(StickyFold.hasDelete(marker))
-        assertEquals(StickyFold.Control.MARKER, StickyFold.hit(marker, marker.cx, marker.cy, 0f, true))
-    }
-
-    @Test fun rotatedControlsFollowTheNote() {
+    @Test fun theFoldButtonFollowsATurnedNote() {
         val e = note().copy(rotation = 90f)
-        val x = e.width / 2 - 13.5f * 2.3f
+        val x = e.width / 2 - 13.5f * .7f
         val y = -e.height / 2 + 13.5f * .7f
-        // Rotate the local delete target by +90 degrees.
-        assertEquals(StickyFold.Control.DELETE, StickyFold.hit(e, e.cx - y, e.cy + x, 0f, true))
+        assertEquals(StickyFold.Control.FOLD, StickyFold.hit(e, e.cx - y, e.cy + x, 0f))
     }
 
-    @Test fun movedMarkerKeepsLinkTextStyleSizeAndOpensAtNewLocation() {
+    @Test fun movingKeepsLinkTextStyleSizeAndOpensAtNewLocation() {
         val original = note().fold()
-        val moved = StickyFold.movedMarker(original, 44f, -31f, null, null)
+        val moved = StickyFold.moved(original, 44f, -31f, null, null)
         assertEquals(original.copy(cx = original.cx + 44f, cy = original.cy - 31f), moved)
         assertSame(linked, moved.link)
         assertTrue(moved.folded)
@@ -73,15 +58,38 @@ class StickyControlsTest {
     @Test fun markerClampsAtAllPageEdgesEvenWhenRotated() {
         val marker = note().copy(rotation = 45f).fold()
         val extent = marker.width / kotlin.math.sqrt(2f)
-        val topLeft = StickyFold.movedMarker(marker, -10000f, -10000f, 400f, 500f)
+        val topLeft = StickyFold.moved(marker, -10000f, -10000f, 400f, 500f)
         assertEquals(extent, topLeft.cx, 0.001f)
         assertEquals(extent, topLeft.cy, 0.001f)
-        val bottomRight = StickyFold.movedMarker(marker, 10000f, 10000f, 400f, 500f)
+        val bottomRight = StickyFold.moved(marker, 10000f, 10000f, 400f, 500f)
         assertEquals(400f - extent, bottomRight.cx, 0.001f)
         assertEquals(500f - extent, bottomRight.cy, 0.001f)
         assertEquals(marker.copy(cx = bottomRight.cx, cy = bottomRight.cy), bottomRight)
         assertEquals(linked, bottomRight.link)
         // Infinite canvas deliberately has no paper edge.
-        assertTrue(StickyFold.movedMarker(marker, -10000f, 10000f, null, null).cx < 0f)
+        assertTrue(StickyFold.moved(marker, -10000f, 10000f, null, null).cx < 0f)
+    }
+
+    @Test fun anOpenNoteMovesWithoutChangingAnythingElse() {
+        val e = note()
+        assertEquals(e.copy(cx = 230f, cy = 280f), StickyFold.moved(e, 30f, -20f, 595f, 842f))
+        val corner = StickyFold.moved(e, 10000f, 10000f, 595f, 842f)
+        assertEquals(595f - e.width / 2, corner.cx, 0.001f)
+        assertEquals(842f - e.height / 2, corner.cy, 0.001f)
+    }
+
+    @Test fun aNoteTallerThanThePageDoesNotJump() {
+        val e = note().copy(height = 900f, cy = 400f)
+        assertEquals(410f, StickyFold.moved(e, 0f, 10f, 595f, 842f).cy, 0.001f)
+        assertEquals(842f, StickyFold.moved(e, 0f, 10000f, 595f, 842f).cy, 0.001f)
+    }
+
+    @Test fun paperIsTheWholeNoteAlsoWhenTurned() {
+        val e = note()
+        assertTrue(StickyFold.onPaper(e, 111f, 191f))
+        assertFalse(StickyFold.onPaper(e, 109f, 300f))
+        val turned = e.copy(rotation = 90f) // now 220 wide, 180 high
+        assertTrue(StickyFold.onPaper(turned, 95f, 300f))
+        assertFalse(StickyFold.onPaper(turned, 200f, 195f))
     }
 }

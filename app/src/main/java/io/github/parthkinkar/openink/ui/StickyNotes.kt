@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -142,7 +143,9 @@ fun StickyEditOverlay(
     val e = editing.element
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
-    LaunchedEffect(e.id) { focus.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Going from one note straight to the next: finishing the first has just put the keyboard away.
+    LaunchedEffect(e.id) { focus.requestFocus(); keyboard?.show() }
     viewportTick.let { } // re-place when the page scrolls or zooms
     val night = surface.showsNight(e.cx, e.cy)
     val scale = surface.pxPerPt
