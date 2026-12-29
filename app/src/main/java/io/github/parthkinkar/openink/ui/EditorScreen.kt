@@ -1330,7 +1330,8 @@ fun EditorScreen(
             val dir = InkClipboard.assetDir
             val w = InkClipboard.width
             val h = InkClipboard.height
-            app.appScope.launch(DiskDispatcher) { app.clipboard.add(strokes, elements, dir, w, h) }
+            // The panel is there in every notebook, so what's copied from a locked one stays out of it.
+            if (!app.library.state.value.isLocked(notebookId)) app.appScope.launch(DiskDispatcher) { app.clipboard.add(strokes, elements, dir, w, h) }
         }
     }
 

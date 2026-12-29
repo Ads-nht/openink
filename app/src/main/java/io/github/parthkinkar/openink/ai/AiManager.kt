@@ -92,7 +92,7 @@ class AiManager(
             }
         }
         scope.launch {
-            library.state.map { s -> s.notebooks.map { it.id to it.modifiedAt } }.distinctUntilChanged().collect { requestIndex() }
+            library.state.map { s -> s.notebooks.map { Triple(it.id, it.modifiedAt, it.locked) } }.distinctUntilChanged().collect { requestIndex() }
         }
         if (config.handwritingOn) scope.launch { prepareModels() }
     }
@@ -172,8 +172,10 @@ class AiManager(
     // ---- Indexing ----------------------------------------------------------------------------
 
     private suspend fun indexAll() {
-        val all = library.state.value.notebooks
-        withContext(worker) { store.keepOnly(all.map { it.id }.toSet()) }
+        // Locked notebooks aren't searched. While one is open its text may be needed (search in the
+        // notebook, summaries); it's dropped the next time after it's closed.
+        val all = library.state.value.let { s -> s.notebooks.filterNot { s.isLocked(it.id) } }
+        withContext(worker) { store.keepOnly(all.map { it.id }.toSet() + OpenNotebooks.ids) }
         val waiting = all.filter { it.id !in OpenNotebooks.ids }
         var changed = 0
         Readers().use { readers ->

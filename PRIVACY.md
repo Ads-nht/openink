@@ -31,6 +31,10 @@ notebook on your device. It leaves the device only if you share it, or if you co
 and also switch on **Sync recordings** (off by default). If you choose a notes folder, the sound is copied there too. Openink doesn't turn the sound into text or
 analyse it. Ask the people you record; the law may require it.
 
+Notebooks you lock (⋮ → Lock) open only after Android's own fingerprint, face, PIN, pattern or password check. Openink
+learns only whether it succeeded. The lock doesn't encrypt anything: copies in Google Drive, a notes folder, Android's
+backup or exported files can be read there. It applies to this tablet only.
+
 ## Notes folder (optional, off by default)
 
 If you choose a folder in Settings → Storage & privacy or on the empty library, Openink keeps a copy

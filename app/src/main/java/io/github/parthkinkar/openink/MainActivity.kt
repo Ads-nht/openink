@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     // Drive sync (if switched on): fetch other devices' changes on return, send ours on leaving.
     override fun onStart() {
         super.onStart()
+        (application as OpeninkApp).lock.session.returned()
         io.github.parthkinkar.openink.tasks.TaskFormat.use24h = android.text.format.DateFormat.is24HourFormat(this)
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).todoist.onForeground()
@@ -76,8 +77,22 @@ class MainActivity : ComponentActivity() {
         (application as OpeninkApp).updates.autoCheckIfDue()
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as OpeninkApp).lock.session.resumed()
+    }
+
+    /** Pickers (a picture, a PDF, where to save) come through here: locked notebooks wait for their answer. */
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        if (requestCode >= 0) (application as OpeninkApp).lock.session.awaitResult() // -1: a plain startActivity
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
     override fun onStop() {
-        super.onStop()
+        super.onStop() // the open notebook saves itself here
+        (application as OpeninkApp).lock.session.left()
         (application as OpeninkApp).sync.requestSync(0)
         (application as OpeninkApp).notesFolder.request(0)
         (application as OpeninkApp).todoist.onBackground()

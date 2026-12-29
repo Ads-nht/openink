@@ -62,7 +62,7 @@ class GraphManager(
 
     /** Reads what changed since the last time. */
     suspend fun refresh() = refreshing.withLock {
-        val all = library.state.value.notebooks
+        val all = library.state.value.let { s -> s.notebooks.filterNot { s.isLocked(it.id) } }
         val ids = all.map { it.id }.toSet()
         _snapshot.value = withContext(Dispatchers.IO) {
             terms.keys.retainAll(ids)

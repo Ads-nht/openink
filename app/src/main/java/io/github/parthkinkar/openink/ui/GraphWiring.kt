@@ -120,7 +120,7 @@ internal fun GraphPageWired(
         if (asked != null) { focusId = asked; selectedId = null; selectedLine = null; GraphMemory.focusNext = null }
     }
 
-    LaunchedEffect(lib.notebooks.map { it.id to it.modifiedAt }, ai.indexVersion) { app.graph.refresh() }
+    LaunchedEffect(lib.notebooks.map { Triple(it.id, it.modifiedAt, it.locked) }, ai.indexVersion) { app.graph.refresh() }
 
     class Drawn(val content: GraphBuilder.Content, val places: Map<String, GraphLayout.Point>, val fit: Int)
     var drawn by remember { mutableStateOf<Drawn?>(null) }

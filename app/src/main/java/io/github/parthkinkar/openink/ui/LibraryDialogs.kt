@@ -65,6 +65,8 @@ internal sealed interface DialogState {
     data class Move(val target: Target) : DialogState
     data class Delete(val target: Target) : DialogState
     data class Export(val notebook: NotebookMeta) : DialogState
+    data class Lock(val notebook: NotebookMeta) : DialogState
+    data class RemoveLock(val notebook: NotebookMeta) : DialogState
     data class FolderColor(val folder: Folder) : DialogState
     data object MoveMany : DialogState
     data object DeleteMany : DialogState
@@ -131,6 +133,10 @@ internal fun ItemMenuButton(state: LibraryRepository.State, library: LibraryRepo
             if (target is Target.NotebookItem) OiMenuDivider()
             OiMenuItem("Rename", Sym.Edit, { act(DialogState.Rename(target)) })
             OiMenuItem("Move to…", Sym.DriveFileMove, { act(DialogState.Move(target)) })
+            if (target is Target.NotebookItem) {
+                if (state.isLocked(target.id)) OiMenuItem("Remove lock", Sym.LockOpen, { act(DialogState.RemoveLock(target.notebook)) })
+                else OiMenuItem("Lock…", Sym.Lock, { act(DialogState.Lock(target.notebook)) })
+            }
             if (target is Target.NotebookItem) OiMenuItem("Export…", Sym.IosShare, { act(DialogState.Export(target.notebook)) })
             OiMenuDivider()
             OiMenuItem(if (folder) "Delete folder" else "Delete", Sym.Delete, { act(DialogState.Delete(target)) }, danger = true)
