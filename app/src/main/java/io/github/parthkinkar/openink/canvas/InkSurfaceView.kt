@@ -111,9 +111,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var assets: AssetCache? = null
 
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
-    protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean) {
+    protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean, regionToScreen: Matrix) {
+        val transform = if (contentSlide == 0f) regionToScreen else Matrix(regionToScreen).apply { postTranslate(0f, -contentSlide) }
         NightMode.drawElements(canvas, elements.filter { it !is TapeElement && !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }.map(::stickyDragPreview).map(::numbered), night, nightInvertsPictures) { e ->
-            if (e is StickyElement) drawSticky(canvas, e)
+            if (e is StickyElement) drawSticky(canvas, e, transform)
             else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
     }
@@ -221,6 +222,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     var tool: Tool = Tool.PEN
         set(value) {
+            if (value != field && stickyStrokeTargets.isNotEmpty()) landInk()
             field = value
             if (value != Tool.LASER) laserLayer.clear()
             if (value != Tool.TABLE && tableKey != null) clearTableSelection()
@@ -251,6 +253,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** View-only mode: nothing can be drawn, erased or selected; pen and fingers only scroll and zoom. */
     var viewOnly: Boolean = false
         set(value) {
+            val changed = field != value
+            if (changed && value) {
+                cancelStickyInkGesture()
+                if (stickyStrokeTargets.isNotEmpty()) landInk()
+            }
             field = value
             if (value) {
                 clearSelection()
@@ -699,6 +706,32 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val pacer = InkPacer(this, inProgressLayer) { predictor.predict() }
     /** Which region each in-progress stroke belongs to. */
     private val strokeRegions = mutableMapOf<InProgressStrokeId, String>()
+    private val stickyStrokeTargets = mutableMapOf<InProgressStrokeId, StickyInkTarget>()
+    private var stickyInkGesture: StickyInkTarget? = null
+    private var stickyInkMoved = false
+
+    private data class StickyInkTarget(
+        val key: String, val note: StickyElement, val baseWidth: Float,
+        val localToDoc: Matrix, val screenToLocal: Matrix, val localToScreen: Matrix,
+        val bounds: RectF, val diagonalLimit: Float,
+    ) {
+        fun point(x: Float, y: Float): Pair<Float, Float> {
+            val pt = floatArrayOf(x, y)
+            screenToLocal.mapPoints(pt)
+            return pt[0] to pt[1]
+        }
+
+        // Constrain live samples to a convex inset (including brush radius and folded-away
+        // corner), in rotated note coordinates. Prediction is disabled outside the paper.
+        fun constrain(c: MotionEvent.PointerCoords) {
+            val (x, y) = point(c.x, c.y)
+            val clampedX = x.coerceIn(bounds.left, bounds.right).coerceAtMost(diagonalLimit - bounds.top)
+            val clampedY = y.coerceIn(bounds.top, bounds.bottom).coerceAtMost(diagonalLimit - clampedX)
+            val pt = floatArrayOf(clampedX, clampedY)
+            localToScreen.mapPoints(pt)
+            c.x = pt[0]; c.y = pt[1]
+        }
+    }
     /** Strokes being drawn in night colours → the real brush to store them with. */
     private val strokeBrushes = mutableMapOf<InProgressStrokeId, Brush>()
     /** When strokes being drawn were begun, while recording. */
@@ -745,6 +778,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     override fun onDetachedFromWindow() {
         cancelStickyMarker()
+        cancelStickyInkGesture()
+        landInk()
         clearTapeReveals()
         super.onDetachedFromWindow()
         pacer.release()
@@ -755,7 +790,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * too late when the notebook is left at once. Also ends a stroke still being drawn, so not for autosave.
      */
     fun landInk() {
-        if (strokeRegions.isEmpty()) return
+        if (strokeRegions.isEmpty() && stickyStrokeTargets.isEmpty()) return
         pacer.flush()
         inProgressLayer.flush(LAND_INK_MS, java.util.concurrent.TimeUnit.MILLISECONDS, false)
     }
@@ -763,8 +798,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
         for ((id, drawn) in strokes) {
             val real = strokeBrushes.remove(id)
-            val key = strokeRegions.remove(id) ?: continue
             val stroke = if (real != null) drawn.copy(real) else drawn
+            val target = stickyStrokeTargets.remove(id)
+            if (target != null) {
+                // The active gesture is canceled on entering View only; already-finished
+                // callbacks still belong to the note and must not silently lose their ink.
+                currentSticky(target)?.let { current ->
+                    val before = if (current.inkBaseWidth > 0f) current else current.copy(inkBaseWidth = target.baseWidth)
+                    changeSticky(target.key, current, before.copy(ink = before.ink + stroke, writeMode = true), undoOld = before, relocate = false)
+                }
+                continue
+            }
+            val key = strokeRegions.remove(id) ?: continue
             InkMarks.set(stroke, strokeMarks.remove(id))
             if (InkOrder.isHighlighter(stroke)) InkMarks.setDate(stroke, System.currentTimeMillis())
             // A still tap on writing of the recording being played: go there, no dot of ink.
@@ -927,8 +972,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (crop != null) { handleCropTouch(event); return true }
         if (watchFingerTaps(event)) return true
         if (markerDrag != null && moveStickyMarker(event)) return true
-        if (handleRulerTouch(event)) return true
-        val tapeInput = tapeTarget != null || (tool == Tool.TAPE && !viewOnly) || drawingTape != null
+        // Sticky paper owns a gesture before underlying links, rulers or tape. Its own controls
+        // still get the ordinary down/up hit handling, not ink.
+        val stylus = isStylus(event.getToolType(0))
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && !viewOnly &&
+            (stylus || !stylusOnly) &&
+            stickyControlAt(event.x, event.y, if (stylus) 3f else 8f) == null &&
+            startStickyInk(event, 0, stylus)) return true
+        if (stickyInkGesture == null && handleRulerTouch(event)) return true
+        val stickyTap = event.actionMasked == MotionEvent.ACTION_DOWN &&
+            stickyControlAt(event.x, event.y, if (stylus) 3f else 8f) != null
+        val tapeInput = stickyInkGesture != null || (!stickyTap && markTap == null && !markGone &&
+            (tapeTarget != null || (tool == Tool.TAPE && !viewOnly) || drawingTape != null))
         if (!tapeInput) {
             if (handleTaskMarkTouch(event)) return true
             if (handlePdfLinkTouch(event)) return true
@@ -949,6 +1004,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         tapeTap?.sample(event.getX(i), event.getY(i))
                     }
                 }
+            }
+        }
+        if (stickyInkGesture != null && penEndedTyping && !stickyInkMoved &&
+            (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_POINTER_UP)) {
+            val i = event.findPointerIndex(activePointerId)
+            if (i >= 0) {
+                val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+                for (h in 0 until event.historySize)
+                    stickyInkMoved = StickyFold.isDrag(stickyInkMoved, event.getHistoricalX(i, h) - fingerDownX, event.getHistoricalY(i, h) - fingerDownY, slop)
+                stickyInkMoved = StickyFold.isDrag(stickyInkMoved, event.getX(i) - fingerDownX, event.getY(i) - fingerDownY, slop)
             }
         }
         when (event.actionMasked) {
@@ -1002,11 +1067,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         startPan(event, remaining)
                     }
                 } else if (event.getPointerId(event.actionIndex) == activePointerId) {
-                    finishCurrent(event)
+                    if (penEndedTyping && stickyInkGesture != null && !stickyInkMoved) abortCurrent(event) else finishCurrent(event)
                 }
             }
 
-            MotionEvent.ACTION_UP -> if (penEndedTyping && !tapeInput && !panMoved) abortCurrent(event) else finishCurrent(event)
+            MotionEvent.ACTION_UP -> if (penEndedTyping && ((!tapeInput && !panMoved) || (stickyInkGesture != null && !stickyInkMoved))) abortCurrent(event) else finishCurrent(event)
 
             MotionEvent.ACTION_CANCEL -> {
                 abortCurrent(event)
@@ -1094,6 +1159,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
             !stylus && stylusOnly -> { startPan(event, index); startLongPress(event, index) }
             gutterPan -> startPan(event, index, gutter = true)
+            stickyControlAt(event.getX(index), event.getY(index), if (stylus) 3f else 8f) == null &&
+                startStickyInk(event, index, stylus) -> Unit
             erase -> startErase(event, index, stylus)
             tool == Tool.LASSO -> startSelectGesture(event, index, stylus)
             tapeTarget != null && tool != Tool.TAPE -> startPan(event, index)
@@ -1780,6 +1847,83 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return shape.contains(x, y) || rulerSnapAt(shape, x, y) != null
     }
 
+    /** Hit-test exactly inside the actual rotated note, not the ordinary forgiving object bounds. */
+    private fun openNoteAt(sx: Float, sy: Float): Pair<RegionAccess, StickyElement>? {
+        val hit = stickyPaperAt(sx, sy) ?: return null
+        val r = region(hit.key, create = false) ?: return null
+        return r to hit.note
+    }
+
+    private fun currentSticky(target: StickyInkTarget): StickyElement? =
+        region(target.key, create = false)?.elements?.firstOrNull { it.id == target.note.id } as? StickyElement
+
+    /**
+     * The pen on an open note writes in the note, whichever mode it's in. Every other tool works on
+     * the page as it does elsewhere; the eraser takes a note's ink along ([eraseNoteInk]).
+     */
+    private fun startStickyInk(event: MotionEvent, index: Int, stylus: Boolean): Boolean {
+        if (viewOnly || (!stylus && stylusOnly) || tool != Tool.PEN) return false
+        if (event.getToolType(index) == MotionEvent.TOOL_TYPE_ERASER ||
+            (stylus && (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0)) return false
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val (r, e) = openNoteAt(x, y) ?: return false
+        // What lies on the note comes first: a tape, the ruler, ticks, link badges, checklist boxes.
+        if (tapeTarget != null || atRuler(x, y) || referenceAt(x, y, 0f) != null) return false
+        if (taskMarkAt(x, y) != null || linkMarkAt(x, y) != null || checklistAt(x, y) != null) return false
+        stopFling()
+        if (stylus) { onPenSeen(); lastStylusTime = event.eventTime }
+        removeCallbacks(longPress)
+        clearTextSelection()
+        tapeTarget = null
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        val base = e.inkBaseWidth.takeIf { it > 0f } ?: e.width
+        val ratio = StickyInkGeometry.scale(e.width, base)
+        val (left, top) = e.topLeft()
+        val localToDoc = Matrix().apply {
+            setScale(ratio, ratio)
+            postRotate(e.rotation)
+            postTranslate(r.originX + left, r.originY + top)
+        }
+        val localToScreen = Matrix().apply { setConcat(docToScreen, localToDoc) }
+        val screenToLocal = Matrix()
+        if (!localToScreen.invert(screenToLocal)) { mode = Mode.BLOCKED; return true }
+        val localBrush = brush.copy(size = (brush.size / ratio).coerceIn(0.05f, 400f))
+        // Inset by the brush size, not half, to contain pressure/tilt nib extents. A
+        // note too small for the chosen nib doesn't draw until the user reduces it.
+        val margin = localBrush.size * 1.5f
+        val bounds = RectF(margin, margin, base - margin, e.height / ratio - margin)
+        val diagonalLimit = base + e.height / ratio - StickyMeasure.fold(e) / ratio - margin * 1.414214f
+        val target = StickyInkTarget(r.key, e, base, localToDoc, screenToLocal, localToScreen, bounds, diagonalLimit)
+        stickyInkGesture = target
+        stickyInkMoved = false
+        if ((!stylus && (event.getTouchMajor(index) > PALM_DP * density || penElsewhere())) ||
+            bounds.isEmpty || diagonalLimit <= bounds.left + bounds.top) {
+            mode = Mode.BLOCKED
+            return true
+        }
+        requestUnbufferedDispatch(event)
+        val screenToDoc = Matrix().also { docToScreen.invert(it) }
+        val night = showsNight(toDocX(event.getX(index)), toDocY(event.getY(index)))
+        val live = if (night) localBrush.copyWithColorIntArgb(NightMode.onFill(localBrush.colorIntArgb, e.fillArgb)) else localBrush
+        val mapped = mappedEvent(event, index, MotionEvent.ACTION_DOWN) { c, _ -> target.constrain(c) }
+        val id = try { inProgressLayer.startStroke(mapped, activePointerId, live, screenToDoc, localToDoc) }
+        finally { mapped.recycle() }
+        stickyStrokeTargets[id] = target
+        if (night) strokeBrushes[id] = localBrush
+        activeStrokeId = id
+        mode = Mode.DRAW
+        return true
+    }
+
+    private fun cancelStickyInkGesture() {
+        if (stickyInkGesture == null) return
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        try { abortCurrent(cancel) } finally { cancel.recycle() }
+    }
+
     private fun startDraw(event: MotionEvent, index: Int, stylus: Boolean) {
         // With the ruler out, the pen and highlighter follow an edge they start near, and draw
         // nothing on the ruler itself.
@@ -1845,6 +1989,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val id = activeStrokeId ?: return
         val index = event.findPointerIndex(activePointerId)
         if (index < 0) return
+        stickyStrokeTargets[id]?.let { target ->
+            val ev = mappedEvent(event, index, MotionEvent.ACTION_MOVE) { c, _ -> target.constrain(c) }
+            try { pacer.add(ev, activePointerId, id, predicts = false) } finally { ev.recycle() }
+            return
+        }
         rulerSnap?.let { snap ->
             // Along the ruler: no prediction (it would be bent off the edge's line anyway).
             val ev = snappedEvent(event, index, MotionEvent.ACTION_MOVE, snap)
@@ -2251,6 +2400,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val eraseAdded = mutableMapOf<String, MutableList<Stroke>>()
     private val eraseRemovedElements = mutableMapOf<String, MutableList<Element>>()
     private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
+    /** Where notes losing ink in the current swipe lie among their region's objects: key → id → index. */
+    private val eraseNotesAt = mutableMapOf<String, MutableMap<String, Int>>()
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
@@ -2268,6 +2419,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onPenErasing: (Boolean) -> Unit = {}
 
     private fun startErase(event: MotionEvent, index: Int, stylus: Boolean) {
+        if (stickyStrokeTargets.isNotEmpty()) landInk() // a stroke just written can be erased too
         if (!eraseWithTool) onPenErasing(true)
         activePointerId = event.getPointerId(index)
         activeIsStylus = stylus
@@ -2276,6 +2428,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
+        eraseNotesAt.clear()
         val x = event.getX(index)
         val y = event.getY(index)
         eraseLastX = toDocX(x)
@@ -2330,6 +2483,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 eraseAdded.clear()
                 eraseRemovedElements.clear()
                 eraseAddedElements.clear()
+                eraseNotesAt.clear()
                 erasingWords.clear()
             }
             return
@@ -2366,6 +2520,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     }
                 }
             }
+            if (eraseNoteInk(region, lax, lay, lbx, lby, r)) changed = true
             // Objects: text loses the touched words (either mode). Shapes go whole with the
             // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Link badges go whole.
             val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement || it is io.github.parthkinkar.openink.model.LinkMarkElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
@@ -2403,6 +2558,24 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             if (changed) markModified(region.key)
         }
+    }
+
+    /** Handwriting of open notes goes stroke by stroke, with either eraser. */
+    private fun eraseNoteInk(region: RegionAccess, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
+        var changed = false
+        for (i in region.elements.indices) {
+            val e = region.elements[i] as? StickyElement ?: continue
+            if (e.folded || e.ink.isEmpty() || isHidden(e) || e.id == editingElementId) continue
+            val hit = StickyInkGeometry.touched(e, ax, ay, bx, by, r)
+            if (hit.isEmpty()) continue
+            tapeErase.snapshot("objects:" + region.key, region.elements)
+            val left = e.copy(ink = e.ink.filterNot { it in hit })
+            region.elements[i] = left
+            trackElementChange(region.key, e, left)
+            eraseNotesAt.getOrPut(region.key) { mutableMapOf() }.putIfAbsent(e.id, i)
+            changed = true
+        }
+        return changed
     }
 
     /**
@@ -2449,6 +2622,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             RegionChange(
                 key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList(),
                 eraseRemovedElements[key].orEmpty().toList(), eraseAddedElements[key].orEmpty().toList(),
+                eraseNotesAt[key].orEmpty().toMap(), eraseNotesAt[key].orEmpty().toMap(),
             )
         }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
         if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
@@ -2456,6 +2630,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
+        eraseNotesAt.clear()
         eraserCursorX = Float.NaN
         redraw()
     }
@@ -2579,7 +2754,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         pacer.drop()
                         inProgressLayer.cancelStroke(id, event)
                         strokeRegions.remove(id)
+                        stickyStrokeTargets.remove(id)
                         strokeBrushes.remove(id)
+                    } else if (stickyStrokeTargets.containsKey(id) && event.findPointerIndex(activePointerId) >= 0) {
+                        val target = stickyStrokeTargets.getValue(id)
+                        val ev = mappedEvent(event, event.findPointerIndex(activePointerId), MotionEvent.ACTION_UP) { c, _ -> target.constrain(c) }
+                        pacer.flush()
+                        try { inProgressLayer.finishStroke(ev, activePointerId, id) } finally { ev.recycle() }
                     } else if (rulerSnap != null && event.findPointerIndex(activePointerId) >= 0) {
                         val ev = snappedEvent(event, event.findPointerIndex(activePointerId), MotionEvent.ACTION_UP, rulerSnap!!)
                         pacer.flush()
@@ -2654,6 +2835,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 pacer.drop()
                 inProgressLayer.cancelStroke(it, event)
                 strokeRegions.remove(it)
+                stickyStrokeTargets.remove(it)
                 strokeBrushes.remove(it)
             }
             Mode.ERASE -> endErase(cancelled = true)
@@ -2672,6 +2854,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun resetPointer() {
+        stickyInkGesture = null
         tapeTarget = null
         tapeTap = null
         removeCallbacks(holdStill)
@@ -3841,7 +4024,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 canvas.concat(m)
                 val night = showsNight(region.originX + 1f, region.originY + 1f)
                 if (pass == 0 || pass == 3) item.element?.let { e ->
-                    NightMode.drawElements(canvas, listOf(numbered(e)), night, nightInvertsPictures) { ElementPainter.draw(canvas, it, assets) }
+                    NightMode.drawElements(canvas, listOf(numbered(e)), night, nightInvertsPictures) {
+                        ElementPainter.draw(canvas, it, assets, regionToCanvas = m, inkRenderer = renderer)
+                    }
                 }
                 if (pass in 1..2) item.stroke?.let { if (tidy != null) tidyPreviewStroke(index, it) else it }?.let { renderer.draw(canvas, if (night) NightMode.ink(it) else it, m) }
                 canvas.restoreToCount(save)
@@ -4199,7 +4384,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (e !is StickyElement || isHidden(e) || e.id == editingElementId) continue
                 val lx = x - region.originX
                 val ly = y - region.originY
-                val control = StickyFold.hit(e, lx, ly, slop)
+                val control = StickyFold.hit(e, lx, ly, slop, showMode = !viewOnly)
                 if (control != null) return StickyControlHit(region.key, e, control)
                 if (!e.folded && ElementGeometry.bounds(e, 0f, 0f, RectF()).contains(lx, ly)) return null
             }
@@ -4208,12 +4393,23 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun stickyFoldAt(sx: Float, sy: Float, slopDp: Float): Pair<String, StickyElement>? =
-        stickyControlAt(sx, sy, slopDp)?.let { it.key to it.note }
+        stickyControlAt(sx, sy, slopDp)?.takeIf { it.control == StickyFold.Control.FOLD || it.control == StickyFold.Control.MARKER }?.let { it.key to it.note }
+
+    private fun sameStickyControl(a: StickyControlHit?, b: StickyControlHit?): Boolean =
+        a != null && b != null && a.key == b.key && a.note.id == b.note.id && a.control == b.control
 
     private fun activateSticky(hit: StickyControlHit) {
+        if (stickyStrokeTargets.isNotEmpty()) landInk()
+        val note = region(hit.key, create = false)?.elements?.firstOrNull { it.id == hit.note.id } as? StickyElement ?: return
         when (hit.control) {
-            StickyFold.Control.PAPER -> onStickyBox(0f, 0f, null, null, hit.note, hit.key) // type in it
-            else -> toggleSticky(hit.key, hit.note)
+            StickyFold.Control.PAPER -> if (!viewOnly) onStickyBox(0f, 0f, null, null, note, hit.key)
+            StickyFold.Control.WRITE, StickyFold.Control.TYPE -> if (!viewOnly) {
+                if (hit.control == StickyFold.Control.WRITE) {
+                    if (!note.writeMode) changeSticky(hit.key, note, note.copy(writeMode = true), relocate = false)
+                    onStickyWriteMode()
+                } else onStickyBox(0f, 0f, null, null, note, hit.key) // the mode is saved with the text
+            }
+            StickyFold.Control.FOLD, StickyFold.Control.MARKER -> toggleSticky(hit.key, note)
         }
     }
 
@@ -4245,6 +4441,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var onPenAfterNote: () -> Boolean = { false }
     /** That touch: if it stays still it only finished the typing, and leaves no dot. */
     private var penEndedTyping = false
+    private var panModeDown: StickyControlHit? = null
 
     private fun onTypedNote(sx: Float, sy: Float): Boolean =
         noteInTyping()?.let { StickyFold.onPaper(it, toDocX(sx), toDocY(sy)) } == true
@@ -4270,7 +4467,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun stickyDragPreview(e: Element): Element =
         markerDrag?.takeIf { it.hit.note.id == e.id && it.moved }?.preview ?: e
 
-    private fun beginStickyMarker(hit: StickyControlHit, event: MotionEvent, stylus: Boolean, scrolls: Boolean): Boolean {
+    private fun beginStickyMarker(originalHit: StickyControlHit, event: MotionEvent, stylus: Boolean, scrolls: Boolean): Boolean {
+        if (stickyStrokeTargets.isNotEmpty()) landInk()
+        val fresh = region(originalHit.key, create = false)?.elements?.firstOrNull { it.id == originalHit.note.id } as? StickyElement ?: return false
+        val hit = originalHit.copy(note = fresh)
         scroller.forceFinished(true)
         removeCallbacks(longPress)
         endStickyPeek()
@@ -4350,17 +4550,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * Page notebooks stay in their original region. Infinite canvas markers may move to another
      * tile; region origins and the passage's original coordinates must not change its link.
      */
-    private fun changeSticky(key: String, old: StickyElement, new: StickyElement) {
+    private fun changeSticky(key: String, old: StickyElement, new: StickyElement, undoOld: StickyElement = old, relocate: Boolean = true) {
         val source = region(key, create = false) ?: return
         val index = source.elements.indexOfFirst { it == old }
         if (index < 0 || new == old) return
-        val target = if (regionWidth(key) == null)
+        val target = if (relocate && regionWidth(key) == null)
             regionForNewStroke(source.originX + new.cx, source.originY + new.cy) ?: return
         else source
         clearSelection()
         endStickyPeek()
         val changes = ChangeSet()
-        changes.removeElement(key, old, index)
+        changes.removeElement(key, undoOld, index)
         if (source.key == target.key) {
             source.elements[index] = new
             changes.addElement(key, new, index)
@@ -4374,16 +4574,28 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         changes.commit()
     }
 
+    fun foldStickyById(id: String) {
+        if (viewOnly) return
+        landInk()
+        val pair = allElements().firstNotNullOfOrNull { (key, list) ->
+            (list.firstOrNull { it.id == id } as? StickyElement)?.let { key to it }
+        } ?: return
+        if (!pair.second.folded) toggleSticky(pair.first, pair.second)
+    }
+
     private var foldAnim: ValueAnimator? = null
     /** The note being folded or opened, and how open it looks now (0–1). */
     private var foldId: String? = null
     private var foldOpenness = 1f
 
     /** Folds an open note, or opens a folded one. One undo step. */
-    fun toggleSticky(regionKey: String, note: StickyElement) {
+    fun toggleSticky(regionKey: String, previous: StickyElement) {
+        if (stickyStrokeTargets.isNotEmpty()) landInk()
+        val note = region(regionKey, create = false)?.elements?.firstOrNull { it.id == previous.id } as? StickyElement ?: return
         endStickyPeek()
         val new = if (note.folded) note.opened() else note.fold()
         replaceObject(regionKey, note, new)
+        if (!new.folded && new.writeMode && !viewOnly && tool == Tool.STICKY) onStickyWriteMode()
         foldAnim?.cancel()
         // With Android's "Remove animations" on, the note just switches.
         if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -4409,6 +4621,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Folds every sticky note of the notebook, or opens them all. One undo step. */
     fun foldAllStickies(fold: Boolean) {
+        landInk()
         clearSelection()
         endStickyPeek()
         val changes = ChangeSet()
@@ -4426,10 +4639,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** A note on the page, already in the colours it's shown in. */
-    private fun drawSticky(canvas: Canvas, e: StickyElement) {
-        if (e.id == foldId) { StickyFold.drawBetween(canvas, e.opened(), foldOpenness); return }
-        ElementPainter.draw(canvas, e, null)
-        if (!e.folded) StickyFold.drawButton(canvas, e)
+    private fun drawSticky(canvas: Canvas, e: StickyElement, regionToScreen: Matrix) {
+        if (e.id == foldId) { StickyFold.drawBetween(canvas, e.opened(), foldOpenness, regionToScreen, renderer); return }
+        ElementPainter.draw(canvas, e, null, regionToCanvas = regionToScreen, inkRenderer = renderer)
+        if (!e.folded) StickyFold.drawButton(canvas, e, showMode = !viewOnly)
     }
 
     /** The folded note the pen hovers over, and whether it's shown yet (after a moment). */
@@ -4439,7 +4652,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun watchStickyPeek(event: MotionEvent) {
         val at = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null
-        else stickyFoldAt(event.x, event.y, 3f)?.takeIf { it.second.folded && it.second.text.isNotBlank() }
+        else stickyFoldAt(event.x, event.y, 3f)?.takeIf { it.second.folded && (it.second.text.isNotBlank() || it.second.ink.isNotEmpty()) }
         if (at == peek) return
         endStickyPeek()
         peek = at
@@ -4468,7 +4681,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         canvas.translate(dx, dy)
         canvas.concat(docToScreen)
         canvas.translate(region.originX, region.originY)
-        ElementPainter.draw(canvas, shown, null)
+        val transform = Matrix(docToScreen).apply {
+            preTranslate(region.originX, region.originY)
+            postTranslate(dx, dy - contentSlide)
+        }
+        ElementPainter.draw(canvas, shown, null, regionToCanvas = transform, inkRenderer = renderer)
         canvas.restore()
     }
 
@@ -4987,6 +5204,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val mark = taskMarkAt(event.x, event.y)
                 val link = if (mark == null && !erases) linkMarkAt(event.x, event.y) else null
                 val (tapX, tapY) = event.x to event.y
+                val tapPointer = event.getPointerId(0)
+                markModeControl = sticky?.control?.let(StickyFold::isExplicitAction) == true
                 if (mark == null && link == null && sticky != null && sticky.control == StickyFold.Control.MARKER)
                     return beginStickyMarker(sticky, event, stylus, scrolls = false)
                 // The sticky note tool on an open note: a drag moves it, a tap types in it. Never a second note on top.
@@ -4996,7 +5215,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 markTap = when {
                     mark != null -> ({ _: MotionEvent -> onTaskMarkTap(mark.first, mark.second) })
                     link != null -> ({ _: MotionEvent -> onLinkMarkTap(link.first, link.second, tapX, tapY) })
-                    sticky != null -> ({ _: MotionEvent -> activateSticky(sticky) })
+                    sticky != null -> ({ up: MotionEvent ->
+                        // Deliberate mode tap must lift on the same target.
+                        if (!StickyFold.isExplicitAction(sticky.control) ||
+                            (up.getPointerId(up.actionIndex) == tapPointer &&
+                                sameStickyControl(sticky, stickyControlAt(up.x, up.y, controlSlop)))) activateSticky(sticky)
+                    })
                     reference != null -> ({ _: MotionEvent -> onReferenceTap(reference.first, reference.second) })
                     !viewOnly -> checklistAt(event.x, event.y)?.let { (key, box, start) -> { _: MotionEvent -> flipChecklist(key, box, start) } }
                     else -> null
@@ -5006,27 +5230,38 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             MotionEvent.ACTION_MOVE -> {
                 if (markTap == null) return markGone
-                if (hypot(event.x - markDownX, event.y - markDownY) > ViewConfiguration.get(context).scaledTouchSlop * 2) markTap = null.also { markGone = true }
+                val slop = ViewConfiguration.get(context).scaledTouchSlop * 2f
+                val excursion = markModeControl && (0 until event.historySize).any { h ->
+                    hypot(event.getHistoricalX(0, h) - markDownX, event.getHistoricalY(0, h) - markDownY) > slop
+                }
+                if (excursion || hypot(event.x - markDownX, event.y - markDownY) > slop) markTap = null.also { markGone = true }
                 return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (markTap != null && markModeControl) { markTap = null; markGone = true }
+                return markTap != null || markGone
             }
             MotionEvent.ACTION_UP -> {
                 val hit = markTap
                 markTap = null
+                markModeControl = false
                 if (markGone) { markGone = false; return true }
                 if (hit == null) return false
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                     (event.flags and MotionEvent.FLAG_CANCELED) == 0) hit(event)
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> { val was = markTap != null || markGone; markTap = null; markGone = false; return was }
+            MotionEvent.ACTION_CANCEL -> { val was = markTap != null || markGone; markTap = null; markModeControl = false; markGone = false; return was }
             else -> return markTap != null || markGone
         }
     }
     /** The pen moved off a tick it started on: the rest of that touch does nothing. */
     private var markGone = false
+    private var markModeControl = false
 
     /** Selects one object (the tool must be the lasso). */
     fun selectObject(regionKey: String, element: Element) {
+        if (element is StickyElement && stickyStrokeTargets.isNotEmpty()) landInk()
         val region = region(regionKey, create = false) ?: return
         val e = region.elements.firstOrNull { it.id == element.id } ?: return
         clearTextSelection()
@@ -5098,6 +5333,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 panMoved = false
                 // Touching the page to stop it scrolling isn't a tap on what lies there; neither is a resting hand.
                 panTapEdits = scroller.isFinished && event.eventTime - lastStylusTime >= PEN_NEARBY_MS && event.touchMajor <= PALM_DP * density
+                panModeDown = if (panTapEdits && !viewOnly)
+                    stickyControlAt(event.x, event.y, 8f)?.takeIf { StickyFold.isExplicitAction(it.control) } else null
             }
             MotionEvent.ACTION_MOVE -> {
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -5128,11 +5365,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         onNoteTypingDone()
                     }
                     val hit = stickyControlAt(event.x, event.y, 8f)
-                    if (!canceled && !panMoved && hit != null) { activateSticky(hit); return }
+                    if (!canceled && !panMoved && hit != null) {
+                        if (!StickyFold.isExplicitAction(hit.control) || (edits && sameStickyControl(panModeDown, hit))) activateSticky(hit)
+                        return
+                    }
                     if (viewOnly || tool != Tool.LASSO) referenceAt(event.x, event.y, 6f)?.let { (key, note) -> onReferenceTap(key, note); return }
                     // On an open note: type in it, whatever the tool is.
-                    if (edits && tool != Tool.LASSO && taskMarkAt(event.x, event.y) == null && linkMarkAt(event.x, event.y) == null)
+                    if (edits && tool != Tool.LASSO && taskMarkAt(event.x, event.y) == null && linkMarkAt(event.x, event.y) == null) {
+                        if (stickyStrokeTargets.isNotEmpty()) landInk()
                         stickyPaperAt(event.x, event.y)?.let { onFingerOnNote(it.key, it.note); return }
+                    }
                     if (typing && edits) return // the tap away from the note only finished typing
                 }
                 // A finger tap with the table tool (fingers scroll): pick a table, or type in a cell of the picked one.
@@ -5152,6 +5394,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
                 panMoved = true
+                panModeDown = null
                 removeCallbacks(longPress)
             }
         }
@@ -5927,6 +6170,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * The sticky-note tool was tapped or dragged. A tap on a note edits it; a tap elsewhere places
      * a default-size note there (its top-left corner at the tap); a drag sets the note's size.
      */
+    var onStickyWriteMode: () -> Unit = {}
+
     var onStickyBox: (docLeft: Float, docTop: Float, docWidth: Float?, docHeight: Float?, existing: StickyElement?, regionKey: String?) -> Unit =
         { _, _, _, _, _, _ -> }
 
@@ -5983,6 +6228,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private val undoStack = ArrayDeque<Edit>()
     private val redoStack = ArrayDeque<Edit>()
+    private val stickyInkHistory = StickyInkHistory()
 
     protected fun record(changes: List<RegionChange>, structure: StructureUndo? = null) {
         undoStack.addLast(Edit(changes, structure))
@@ -6001,9 +6247,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     protected fun clearHistory() {
         cancelStickyMarker()
+        cancelStickyInkGesture()
+        landInk()
         clearTapeReveals()
         undoStack.clear()
         redoStack.clear()
+        stickyInkHistory.clear()
         notifyHistory()
     }
 
@@ -6013,6 +6262,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun step(from: ArrayDeque<Edit>, to: ArrayDeque<Edit>, reverse: Boolean) {
         cancelStickyMarker()
+        cancelStickyInkGesture()
+        landInk()
         clearSelection() // first: a slider still open adds its change as a step of its own
         val edit = from.removeLastOrNull() ?: return
         if (edit.structure != null) clearTapeReveals()
@@ -6025,13 +6276,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             region.strokes.addAll(add)
             val (removeE, addE) = if (reverse) change.addedElements to change.removedElements else change.removedElements to change.addedElements
             removeE.filterIsInstance<TapeElement>().forEach { forgetTapeReveal(it.id) }
-            region.elements.removeAll(removeE.toSet())
             val positions = if (reverse) change.removedAt else change.addedAt
-            for (e in addE) {
-                val at = positions[e.id]
-                if (at == null) region.elements.add(e)
-                else region.elements.add(at.coerceIn(0, region.elements.size), e)
-            }
+            stickyInkHistory.apply(region.elements, removeE, addE, positions)
             markModified(change.key)
         }
         to.addLast(edit)

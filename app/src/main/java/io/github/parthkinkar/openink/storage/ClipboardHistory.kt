@@ -31,7 +31,7 @@ class ClipContent(val strokes: List<Stroke>, val elements: List<Element>, val as
 
 /**
  * The last [MAX] selections copied in Openink (lasso Copy / Cut), kept on this tablet across
- * notebooks and restarts: `files/clipboard/<id>/` holds `ink`, `objects.json`, `assets/` (copies of
+ * notebooks and restarts: `files/clipboard/<id>/` holds `ink`, `objects.json`, `notes/` (own-note ink), `assets/` (copies of
  * its pictures, so it can still be pasted after its notebook is deleted) and `thumb.png`; the order
  * is in `index.json`. Never synced. Every disk call runs on [DiskDispatcher].
  */
@@ -72,6 +72,7 @@ class ClipboardHistory(private val root: File) {
             }
         }
         writeAtomically(File(dir, "ink")) { StrokeCodec.write(strokes, it) }
+        StickyInkSidecar.save(dir, elements)
         writeAtomically(File(dir, "objects.json")) { it.write(ElementCodec.encode(elements).toByteArray()) }
         runCatching {
             val thumb = render(strokes, elements, assets, width, height)
@@ -88,7 +89,7 @@ class ClipboardHistory(private val root: File) {
         val e = _entries.value.firstOrNull { it.id == id } ?: return null
         val dir = File(root, id)
         val strokes = File(dir, "ink").inputStream().use { StrokeCodec.read(it) }
-        val elements = ElementCodec.decode(File(dir, "objects.json").readText())
+        val elements = StickyInkSidecar.merge(dir, ElementCodec.decode(File(dir, "objects.json").readText()))
         ClipContent(strokes, elements, File(dir, "assets"), e.width, e.height)
     }.getOrNull()
 

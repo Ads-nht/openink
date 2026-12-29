@@ -2,6 +2,8 @@ package io.github.parthkinkar.openink.canvas
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import android.graphics.Paint
 import android.graphics.Path
 import io.github.parthkinkar.openink.model.Element
@@ -26,14 +28,21 @@ object StickyFold {
     private fun buttonSize(e: StickyElement) = StickyMeasure.pad(e).coerceIn(9f, 18f)
 
     /** PAPER is an open note away from its buttons; only the sticky note tool asks for it ([onPaper]). */
-    enum class Control { MARKER, FOLD, PAPER }
+    enum class Control { MARKER, FOLD, PAPER, WRITE, TYPE }
+
+    fun isExplicitAction(control: Control) = control == Control.WRITE || control == Control.TYPE
 
     /** The same corner geometry is shared by drawing and hit-testing. */
     private fun foldX(e: StickyElement) = e.width / 2 - buttonSize(e) * 0.7f
     private fun buttonY(e: StickyElement) = -e.height / 2 + buttonSize(e) * 0.7f
 
-    /** The marker, or an open note's fold button, under a point in the note's region (turned with it). */
-    fun hit(e: StickyElement, x: Float, y: Float, slop: Float): Control? {
+    /** The switch stays above the first line of the note's text. */
+    private fun modeY(e: StickyElement) = -e.height / 2 + buttonSize(e) * 0.5f
+    private fun modeWidth(e: StickyElement) = minOf(e.width * 0.45f, buttonSize(e) * 4.5f)
+    private fun modeX(e: StickyElement) = -e.width / 2 + buttonSize(e) * 0.25f + modeWidth(e) / 2
+
+    /** Hit an on-screen control in region coordinates, including rotation. */
+    fun hit(e: StickyElement, x: Float, y: Float, slop: Float, showMode: Boolean = false): Control? {
         val a = Math.toRadians(-e.rotation.toDouble())
         val dx = x - e.cx
         val dy = y - e.cy
@@ -43,9 +52,17 @@ object StickyFold {
         val s = buttonSize(e)
         val right = e.width / 2
         val top = -e.height / 2
-        return Control.FOLD.takeIf {
-            lx >= right - s * 1.2f - slop && lx <= right + slop && ly >= top - slop && ly <= top + s * 1.2f + slop
-        }
+        // Keep the original forgiving Fold target, except towards the new mode switch.
+        // The two targets stay distinct even at a low display zoom.
+        val foldSlop = if (showMode) minOf(slop, s * 0.2f) else slop
+        if (lx >= right - s * 1.2f - foldSlop && lx <= right + slop &&
+            ly >= top - slop && ly <= top + s * 1.2f + slop) return Control.FOLD
+        if (showMode && abs(lx - modeX(e)) <= modeWidth(e) / 2 + minOf(slop, s * 0.1f) &&
+            abs(ly - modeY(e)) <= s * 0.45f + minOf(slop, s * 0.1f))
+            return if (e.width < 112f) {
+                if (e.writeMode) Control.TYPE else Control.WRITE
+            } else if (lx < modeX(e)) Control.WRITE else Control.TYPE
+        return null
     }
 
     /** Whether a point in the note's region lies on the note, turned or not. */
@@ -88,8 +105,8 @@ object StickyFold {
         return if (light > 110) 0x99000000.toInt() else 0xB3FFFFFF.toInt()
     }
 
-    /** The fold button in an open note's corner. Only on screen, never part of the note. */
-    fun drawButton(canvas: Canvas, e: StickyElement) {
+    /** On-screen fold and handwriting mode controls. Never part of the paper raster. */
+    fun drawButton(canvas: Canvas, e: StickyElement, showMode: Boolean = false) {
         val s = buttonSize(e)
         canvas.save()
         canvas.translate(e.cx, e.cy)
@@ -101,6 +118,28 @@ object StickyFold {
         val cx = foldX(e)
         val cy = buttonY(e)
         canvas.drawLine(cx - s * 0.3f, cy, cx + s * 0.3f, cy, paint)
+        if (showMode) {
+            val mw = modeWidth(e)
+            val x = modeX(e)
+            val my = modeY(e)
+            paint.style = Paint.Style.FILL
+            paint.color = (markOn(e.fillArgb) and 0x00FFFFFF) or 0x18000000
+            canvas.drawRoundRect(x - mw / 2, my - s * .44f, x + mw / 2, my + s * .44f, s * .25f, s * .25f, paint)
+            if (e.width >= 112f) {
+                paint.color = (markOn(e.fillArgb) and 0x00FFFFFF) or 0x35000000
+                val selected = if (e.writeMode) x - mw / 2 else x
+                canvas.drawRoundRect(selected + s * .08f, my - s * .38f, selected + mw / 2 - s * .08f, my + s * .38f, s * .18f, s * .18f, paint)
+            }
+            paint.color = markOn(e.fillArgb)
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = s * 0.64f
+            val baseline = my - (paint.ascent() + paint.descent()) / 2
+            if (e.width < 112f) canvas.drawText(if (e.writeMode) "Type" else "Write", x, baseline, paint)
+            else {
+                canvas.drawText("Write", x - mw / 4, baseline, paint)
+                canvas.drawText("Type", x + mw / 4, baseline, paint)
+            }
+        }
         canvas.restore()
     }
 
@@ -130,7 +169,7 @@ object StickyFold {
         // A thin edge, so a white or pale marker still shows on white paper.
         paint.strokeWidth = s * 0.035f
         canvas.drawPath(paper, paint)
-        if (e.text.isNotBlank()) {
+        if (e.text.isNotBlank() || e.ink.isNotEmpty()) {
             paint.color = mark
             paint.strokeWidth = s * 0.07f
             for ((i, end) in floatArrayOf(0.76f, 0.76f, 0.54f).withIndex()) {
@@ -142,19 +181,28 @@ object StickyFold {
     }
 
     /** Between folded ([openness] 0) and open (1): the open note, shrunk towards its top-left corner. */
-    fun drawBetween(canvas: Canvas, open: StickyElement, openness: Float) {
+    fun drawBetween(
+        canvas: Canvas, open: StickyElement, openness: Float,
+        regionToCanvas: Matrix? = null, renderer: CanvasStrokeRenderer? = null,
+    ) {
         val marker = open.fold()
         val (x, y) = open.topLeft()
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(open.rotation)
-        canvas.scale(
-            marker.width / open.width + (1 - marker.width / open.width) * openness,
-            marker.height / open.height + (1 - marker.height / open.height) * openness,
-        )
+        val sx = marker.width / open.width + (1 - marker.width / open.width) * openness
+        val sy = marker.height / open.height + (1 - marker.height / open.height) * openness
+        canvas.scale(sx, sy)
         canvas.rotate(-open.rotation)
         canvas.translate(-x, -y)
-        ElementPainter.draw(canvas, open, null)
+        val transform = regionToCanvas?.let { Matrix(it).apply {
+            preTranslate(x, y)
+            preRotate(open.rotation)
+            preScale(sx, sy)
+            preRotate(-open.rotation)
+            preTranslate(-x, -y)
+        } }
+        ElementPainter.draw(canvas, open, null, regionToCanvas = transform, inkRenderer = renderer)
         canvas.restore()
     }
 }

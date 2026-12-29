@@ -139,6 +139,8 @@ fun StickyEditOverlay(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     viewportTick: Int,
+    onWrite: () -> Unit,
+    onFold: () -> Unit,
 ) {
     val e = editing.element
     val density = LocalDensity.current
@@ -149,6 +151,7 @@ fun StickyEditOverlay(
     viewportTick.let { } // re-place when the page scrolls or zooms
     val night = surface.showsNight(e.cx, e.cy)
     val scale = surface.pxPerPt
+    // Touches beside the text go on to the canvas: the pen writes on the note, a finger keeps typing.
     val left = surface.screenX(e.cx - e.width / 2)
     val top = surface.screenY(e.cy - e.height / 2)
     val style = TextStyle(
@@ -170,18 +173,21 @@ fun StickyEditOverlay(
         Modifier
             .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
             .width(with(density) { (e.width * scale).toDp() })
-            .heightIn(min = with(density) { (e.baseHeight * scale).toDp() })
+            .heightIn(min = with(density) { (maxOf(e.baseHeight, StickyMeasure.inkHeight(e)) * scale).toDp() })
             .graphicsLayer { rotationZ = e.rotation; transformOrigin = TransformOrigin(0.5f, 0f) }
             .background(Color(e.fillArgb).fillAt(night))
             .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
             .drawBehind {
-                if (e.link != null) drawIntoCanvas { c ->
+                if (e.link != null || e.ink.isNotEmpty()) drawIntoCanvas { c ->
                     val canvas = c.nativeCanvas
                     val save = canvas.save()
-                    canvas.scale(scale, scale)
-                    val shown = surface.numberedNote(e)
-                    PassageLinks.drawReference(canvas, if (night) NightMode.nightElement(shown) as? StickyElement ?: shown else shown)
-                    canvas.restoreToCount(save)
+                    try {
+                        canvas.scale(scale, scale)
+                        val shown = surface.numberedNote(e)
+                        val paper = if (night) NightMode.nightElement(shown) as? StickyElement ?: shown else shown
+                        if (e.link != null) PassageLinks.drawReference(canvas, paper)
+                        ElementPainter.drawStickyInkOverlay(canvas, paper, size.height / scale, scale)
+                    } finally { canvas.restoreToCount(save) }
                 }
             }
             .padding(with(density) { (StickyMeasure.pad(e) * scale).toDp() })
@@ -199,6 +205,25 @@ fun StickyEditOverlay(
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+    }
+    // One compact attached header rather than a separate mode button; controls survive typing.
+    Row(
+        Modifier.offset { IntOffset(left.roundToInt(), (top - with(density) { 33.dp.toPx() }).roundToInt().coerceAtLeast(0)) }
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 3.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Box(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onWrite).padding(horizontal = 11.dp, vertical = 7.dp)) {
+            Text("Write", style = MaterialTheme.typography.labelMedium)
+        }
+        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 11.dp, vertical = 7.dp)) {
+            Text("Type", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Box(Modifier.size(29.dp).clip(RoundedCornerShape(5.dp)).clickable(onClick = onFold), contentAlignment = Alignment.Center) {
+            Text("−", style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 

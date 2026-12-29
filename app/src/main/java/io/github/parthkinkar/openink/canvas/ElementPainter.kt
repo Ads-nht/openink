@@ -19,6 +19,7 @@ import android.graphics.Typeface
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
+import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import io.github.parthkinkar.openink.model.Element
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.PdfPageElement
@@ -109,8 +110,16 @@ object ElementPainter {
         strokeWidth = 1f
     }
 
-    /** [hiddenWords]: character ranges of a text box drawn invisible (being erased). */
-    fun draw(canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList()) {
+    /**
+     * [hiddenWords]: character ranges of a text box drawn invisible (being erased).
+     * [regionToCanvas] is the region's already-applied canvas transform, when the caller knows it
+     * (required for the most accurate ink anti-aliasing on hardware canvases). The actual geometry
+     * is always transformed by Canvas, not by the renderer's transform hint.
+     */
+    fun draw(
+        canvas: Canvas, e: Element, assets: AssetSource?, hiddenWords: Collection<IntRange> = emptyList(),
+        regionToCanvas: Matrix? = null, inkRenderer: CanvasStrokeRenderer? = null,
+    ) {
         if (e is StickyElement && e.folded) { StickyFold.drawMarker(canvas, e); return }
         val save = canvas.save()
         canvas.translate(e.cx, e.cy)
@@ -122,7 +131,7 @@ object ElementPainter {
             is PdfPageElement -> drawBitmapOrPlaceholder(canvas, box, assets?.bitmap(e.asset, e.pageIndex))
             is TextElement -> drawText(canvas, box, e, hiddenWords)
             is ShapeElement -> drawShape(canvas, box, e)
-            is StickyElement -> drawSticky(canvas, box, e)
+            is StickyElement -> drawSticky(canvas, box, e, regionToCanvas, inkRenderer)
             is io.github.parthkinkar.openink.model.TableElement -> Tables.draw(canvas, box, e)
             is io.github.parthkinkar.openink.model.TaskMarkElement -> TaskMarks.draw(canvas, e)
             is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkMarks.draw(canvas, e)
@@ -217,10 +226,15 @@ object ElementPainter {
         canvas.restore()
     }
 
-    private val stickyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // A renderer is not shared by the editor, thumbnail and export threads. Force paths on the
+    // fallback renderer: a PDF/bitmap Canvas cannot draw the GPU meshes used by the screen.
+    private val stickyInkRenderer = ThreadLocal.withInitial { Brushes.createOffscreenRenderer() }
 
-    /** A sticky note: soft shadow, the paper with its bottom-right corner folded up, then the text. */
-    private fun drawSticky(canvas: Canvas, box: RectF, e: StickyElement) {
+    /** A sticky note: paper, text, then the note's own handwriting, all in its local frame. */
+    private fun drawSticky(
+        canvas: Canvas, box: RectF, e: StickyElement, regionToCanvas: Matrix?, inkRenderer: CanvasStrokeRenderer?,
+    ) {
+        val stickyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val f = StickyMeasure.fold(e)
         val paper = Path().apply {
             moveTo(box.left, box.top); lineTo(box.right, box.top); lineTo(box.right, box.bottom - f)
@@ -255,7 +269,61 @@ object ElementPainter {
         canvas.translate(pad, pad + ref + shift)
         layout.draw(canvas)
         canvas.restore()
+        if (e.ink.isNotEmpty()) drawStickyInk(canvas, box, paper, e, regionToCanvas, inkRenderer)
     }
+
+    /**
+     * Handwriting belongs to the note rather than the page. Clip the whole stroke (including its
+     * brush width and the cutout at the lower-right corner), then scale both axes by the width
+     * ratio only. Text auto-fit may extend or shrink the clip but must never stretch the writing.
+     */
+    private fun drawStickyInk(
+        canvas: Canvas, box: RectF, paper: Path, e: StickyElement,
+        regionToCanvas: Matrix?, inkRenderer: CanvasStrokeRenderer?,
+    ) {
+        val k = StickyInkGeometry.scale(e)
+        val save = canvas.save()
+        try {
+            canvas.clipPath(paper)
+            canvas.translate(box.left, box.top)
+            canvas.scale(k, k)
+            val m = if (regionToCanvas != null) Matrix(regionToCanvas).apply {
+                preTranslate(e.cx, e.cy)
+                preRotate(e.rotation)
+                preTranslate(box.left, box.top)
+                preScale(k, k)
+            } else currentMatrix(canvas)
+            val renderer = inkRenderer ?: stickyInkRenderer.get()
+            InkOrder.draw(canvas, e.ink, dark = NightMode.isDarkPaper(e.fillArgb)) { stroke ->
+                renderer.draw(canvas, stroke, m)
+            }
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    /** Compose's Type editor already owns the paper, text and rotation. Paint only the
+     * persisted handwriting, measured from that editor's top-left corner. */
+    fun drawStickyInkOverlay(canvas: Canvas, e: StickyElement, height: Float, pxPerPt: Float) {
+        if (e.ink.isEmpty() || height <= 0f || pxPerPt <= 0f) return
+        val open = e.opened().copy(cx = e.width / 2, cy = height / 2, height = height, rotation = 0f)
+        val box = RectF(-open.width / 2, -height / 2, open.width / 2, height / 2)
+        val f = StickyMeasure.fold(open)
+        val paper = Path().apply {
+            moveTo(box.left, box.top); lineTo(box.right, box.top); lineTo(box.right, box.bottom - f)
+            lineTo(box.right - f, box.bottom); lineTo(box.left, box.bottom); close()
+        }
+        val save = canvas.save()
+        try {
+            canvas.translate(open.cx, open.cy)
+            drawStickyInk(canvas, box, paper, open, Matrix().apply { setScale(pxPerPt, pxPerPt) }, null)
+        } finally { canvas.restoreToCount(save) }
+    }
+
+    // The fallback is needed for legacy call sites. Bitmap/PDF canvases give an exact matrix;
+    // screen call sites can pass the known explicit transform rather than depending on this API.
+    @Suppress("DEPRECATION")
+    private fun currentMatrix(canvas: Canvas): Matrix = canvas.matrix
 
     private fun darker(argb: Int, k: Float): Int {
         val a = argb ushr 24
@@ -458,7 +526,14 @@ object StickyMeasure {
     fun reference(e: StickyElement): Float = if (e.link == null) 0f else e.width * REFERENCE_FONT * 1.9f
 
     /** Height the note needs: its own size, or taller when the text needs it. */
-    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + reference(e) + 2 * pad(e))
+    /** A text edit cannot cut away handwriting that was added on a taller note. */
+    fun inkHeight(e: StickyElement): Float = e.ink.maxOfOrNull { stroke ->
+        stroke.shape.computeBoundingBox()?.let { box ->
+            StickyInkGeometry.requiredHeightForInkBounds(e, box.xMax, box.yMax)
+        } ?: 0f
+    } ?: 0f
+
+    fun height(e: StickyElement): Float = maxOf(e.baseHeight, layout(e).height + reference(e) + 2 * pad(e), inkHeight(e))
 
     /** The note as tall as it needs to be, its top edge staying where it is. */
     fun fitted(e: StickyElement): StickyElement {

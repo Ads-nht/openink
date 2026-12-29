@@ -88,7 +88,9 @@ is about 47 MB; AI models are separate, optional downloads.
   drag it to move it, hold it to select it, hover the pen above it to peek. With the sticky note tool
   you can drag open notes too. With "Stylus only" on, tap a note with a finger to type in it again,
   in any tool, and tap beside it when you're done. Fold or open all notes at once from the page menu. Exports
-  show folded notes open
+  show folded notes open. **Write on a note** with the pen: the ink belongs to the note, so it moves,
+  turns, resizes and folds with it, next to typed text. **Write** and **Type** at the top of an open
+  note switch between the two
 - **Notes linked to a passage**: select text, or circle part of a page with the lasso, and add a note
   about it. The passage gets a thin line under it in the note's colour, and the note shows its page
   and first words. Tap those to jump to the passage, or tap the passage to go to its note; hold the

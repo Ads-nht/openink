@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink
 
 import io.github.parthkinkar.openink.canvas.StickyFold
+import io.github.parthkinkar.openink.canvas.StickyMeasure
 import io.github.parthkinkar.openink.model.LinkBox
 import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
@@ -92,4 +93,35 @@ class StickyControlsTest {
         assertTrue(StickyFold.onPaper(turned, 95f, 300f))
         assertFalse(StickyFold.onPaper(turned, 200f, 195f))
     }
+    @Test fun writeAndTypeAreSeparateTargetsAndRespectViewOnly() {
+        val e = note()
+        val s = 13.5f
+        val width = minOf(e.width * .45f, s * 4.5f)
+        val center = e.cx - e.width / 2 + s * .25f + width / 2
+        val y = e.cy - e.height / 2 + s * .5f
+        assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center - width / 4, y, 0f, true))
+        assertEquals(StickyFold.Control.TYPE, StickyFold.hit(e, center + width / 4, y, 0f, true))
+        assertNull(StickyFold.hit(e, center - width / 4, y, 0f, false))
+        assertNull(StickyFold.hit(e, e.cx + e.width / 2 - s * 2.3f, y, 0f, true))
+    }
+
+    @Test fun theSwitchLeavesTheFirstLineOfTextFree() {
+        val e = note()
+        assertNull(StickyFold.hit(e, e.cx - e.width / 2 + 20f, e.cy - e.height / 2 + StickyMeasure.pad(e) + 2f, 3f, true))
+    }
+
+    @Test fun smallNotesCanSwitchModesWithoutAddingADeleteButton() {
+        val e = note().copy(width = 48f, height = 48f)
+        val s = 9f
+        val width = minOf(e.width * .45f, s * 4.5f)
+        val center = e.cx - e.width / 2 + s * .25f + width / 2
+        val y = e.cy - e.height / 2 + s * .5f
+        assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center, y, 0f, true))
+        assertEquals(StickyFold.Control.TYPE, StickyFold.hit(e.copy(writeMode = true), center, y, 0f, true))
+        assertEquals(StickyFold.Control.WRITE, StickyFold.hit(e, center, y, 80f, true))
+        val turned = e.copy(rotation = 90f)
+        assertEquals(StickyFold.Control.WRITE, StickyFold.hit(turned, e.cx - (y - e.cy), e.cy + (center - e.cx), 80f, true))
+        assertNull(StickyFold.hit(e, center, y, 0f, false))
+    }
+
 }

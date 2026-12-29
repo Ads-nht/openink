@@ -439,7 +439,7 @@ object PdfExporter {
     ) {
         val save = canvas.save()
         canvas.concat(m)
-        for (e in StickyFold.opened(elements)) if (e !is TapeElement) ElementPainter.draw(canvas, linked?.numbered(e) ?: e, pictures) // folded notes show their text
+        for (e in StickyFold.opened(elements)) if (e !is TapeElement) ElementPainter.draw(canvas, linked?.numbered(e) ?: e, pictures, regionToCanvas = m, inkRenderer = renderer) // folded notes are opened for export
         canvas.restoreToCount(save)
         val dim = io.github.parthkinkar.openink.canvas.TaskMarks.dimmer(elements)
         InkOrder.draw(canvas, strokes, dark) { stroke ->
@@ -456,7 +456,7 @@ object PdfExporter {
         }
         val overlay = canvas.save()
         canvas.concat(m)
-        for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures)
+        for (e in elements) if (e is TapeElement) ElementPainter.draw(canvas, e, pictures, regionToCanvas = m, inkRenderer = renderer)
         canvas.restoreToCount(overlay)
     }
 
