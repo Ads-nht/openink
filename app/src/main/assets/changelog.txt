@@ -1,3 +1,11 @@
+# 2.25.0
+- Edit a PDF in its original file: turn it on in Settings -> Storage & privacy, then open a PDF and choose Edit this file. What you write is saved into that PDF when you leave, without importing and exporting. The three dots -> Original PDF -> Restore original brings the old file back
+- Fly through long notebooks: scroll a little and a handle shows at the edge. Drag it to see the page number, the PDF's chapter and your bookmarks, and go back with one tap. Settings -> Tabs and scrolling turns it off or moves it to the other side
+- Export a PDF followed by its notes: all at the end or after each page, with links between the two
+- Recordings: pause and resume, skip the silence when you listen, and set bookmarks to find a moment again
+- Sticky notes: drag a folded note to move it, and tap the x on an open note to delete it. Made by ankitchanki on GitHub, thank you!
+- Settings inside a notebook are sorted into short sections, the same as in the library
+
 # 2.24.0
 - Tape for revising: cover an answer with a strip, then tap it to see the answer and tap again to cover it. Hold the pen above a strip to peek. Works in View only too, and every strip is covered again when you reopen the notebook. Made by ankitchanki on GitHub, thank you!
 - Scroll with the pen: drag beside the page with the pen, highlighter or sticky notes, and the page moves instead of being drawn on. Also made by ankitchanki
