@@ -98,7 +98,7 @@ object Features {
         Feature("Clear page", Topic.SELECT, "Removes everything on the page. You can undo it.", "delete everything, erase all, empty page, clean page, clear canvas", at(Spot.CLEAR)),
 
         // ---- Text, notes and pictures
-        Feature("Text box", Topic.OBJECTS, "Draw a box on the page and type.", "type, typing, keyboard, font, bigger text, font size, bold, italic, underline, write text, narrower, wider, wrap, resize text box", tool(ToolId.TEXT)),
+        Feature("Text box", Topic.OBJECTS, "Draw a box on the page and type. Tap a box with a finger to go on typing in it.", "type, typing, keyboard, font, bigger text, font size, bold, italic, underline, write text, narrower, wider, wrap, resize text box", tool(ToolId.TEXT)),
         Feature("Google Fonts", Topic.OBJECTS, "Settings → Fonts, or More fonts in the text tool's font menu: almost 2,000 free fonts, previewed with your own words before you download one.", "download font, more fonts, handwriting font, typeface, font preview, lettering, calligraphy font", set("fonts_google")),
         Feature("Your own fonts", Topic.OBJECTS, "Settings → Fonts, or More fonts in the text tool's font menu. Add a .ttf or .otf file. Works in tables too.", "import font, custom font, install font, typeface, ttf, otf, lettering", set("fonts_file")),
         Feature("Line, word and letter spacing", Topic.OBJECTS, "On the text tool's ⚙ card, while typing or for new text boxes.", "line height, leading, kerning, tracking, double spaced, space between lines, space between words, space between letters", tool(ToolId.TEXT)),

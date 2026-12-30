@@ -991,6 +991,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!::brush.isInitialized) return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && onTypedText(event.x, event.y)) return false
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             if (reveal.hover(null)) redraw()
             penEndedTyping = isStylus(event.getToolType(0)) && !viewOnly && crop == null && onPenAfterNote()
@@ -4885,6 +4886,28 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
      * that tool back at once (true), so this very touch already writes with it.
      */
     var onPenAfterNote: () -> Boolean = { false }
+
+    /** The text box being typed in on the page, in document coordinates. */
+    var textInTyping: () -> TextElement? = { null }
+
+    /** A touch on it belongs to the text field over it (Compose hands touches on its border to the page as well). */
+    private fun onTypedText(sx: Float, sy: Float): Boolean {
+        val e = textInTyping() ?: return false
+        val a = Math.toRadians(-e.rotation.toDouble())
+        val dx = toDocX(sx) - e.cx
+        val dy = toDocY(sy) - e.cy
+        return abs(dx * cos(a) - dy * sin(a)) <= e.width / 2 && abs(dx * sin(a) + dy * cos(a)) <= e.height / 2
+    }
+    /** A finger that scrolls tapped away from the text box being typed in. */
+    var onTextTypingDone: () -> Unit = {}
+    /** A finger that scrolls tapped a text box: it's opened for typing, whatever the tool is. */
+    var onFingerOnText: (regionKey: String, box: TextElement) -> Unit = { _, _ -> }
+
+    /** The text box a finger tapped, unless something hides it there. */
+    private fun textUnderFinger(sx: Float, sy: Float): Pair<String, TextElement>? =
+        if (notesHidden || hasSelection() || tapeAt(sx, sy) != null) null
+        else textBoxAt(toDocX(sx), toDocY(sy))?.takeIf { !isHidden(it.second) && it.second.id != editingElementId }
+
     /** That touch: if it stays still it only finished the typing, and leaves no dot. */
     private var penEndedTyping = false
     private var panModeDown: StickyControlHit? = null
@@ -5881,6 +5904,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 val quick = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+                val hadTextSelection = textSelection != null // this tap only puts it away
                 if (mode == Mode.PAN && quick && !longPressMoved && hypot(event.x - longPressX, event.y - longPressY) <= ViewConfiguration.get(context).scaledTouchSlop) {
                     clearTextSelection()
                 }
@@ -5905,6 +5929,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                         stickyPaperAt(event.x, event.y)?.let { onFingerOnNote(it.key, it.note); return }
                     }
                     if (typing && edits) return // the tap away from the note only finished typing
+                    // Typing in a text box: a tap on another one goes on there, any other only finishes.
+                    if (edits && textInTyping() != null) {
+                        val other = textUnderFinger(event.x, event.y)
+                        if (other != null) onFingerOnText(other.first, other.second) else onTextTypingDone()
+                        return
+                    }
                 }
                 // A finger tap with the table tool (fingers scroll): pick a table, or type in a cell of the picked one.
                 if (mode == Mode.PAN && quick && tool == Tool.TABLE && !viewOnly &&
@@ -5923,6 +5953,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     if (linksOpenAnywhere() && !panMoved && (viewOnly || panTapEdits)) linkedAt(event.x, event.y)?.let { (key, mark) ->
                         endShapeEdit()
                         onLinkMarkTap(key, mark, event.x, event.y)
+                        return
+                    }
+                    // A text box: type in it.
+                    if (!viewOnly && !panMoved && panTapEdits && !hadTextSelection) textUnderFinger(event.x, event.y)?.let { (key, box) ->
+                        val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                        if (canceled) return
+                        endShapeEdit()
+                        if (stickyStrokeTargets.isNotEmpty()) landInk()
+                        onFingerOnText(key, box)
                         return
                     }
                     // A shape: its dots and bar. A tap elsewhere puts it down.

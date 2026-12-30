@@ -76,7 +76,7 @@ is about 47 MB; AI models are separate, optional downloads.
   lines show when it lines up with something else, or is exactly as wide as high
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
-  background. Pull a side to make the box wider or narrower and the words wrap again. Set the space
+  background. Tap a box with a finger to go on typing, whatever tool you hold. Pull a side to make it wider or narrower and the words wrap again. Set the space
   between lines, words and letters, let the text stand on the paper's lines, grid or dots, and add
   your own fonts (`.ttf`, `.otf`), which work in tables too. **Google Fonts** has almost 2,000 free ones: search
   them, see your own words in each, and download the ones you like for use offline (Settings → Fonts)

@@ -693,6 +693,22 @@ fun EditorScreen(
     /** The box that was typed in when the app went to the background (to pick a font file, for example). */
     var typedBefore by remember { mutableStateOf<String?>(null) }
 
+    // A finger tap on a text box borrows the text tool; the tool before it comes back after typing.
+    var textReturn by remember { mutableStateOf<Tool?>(null) }
+    LaunchedEffect(textEditing == null, typedBefore == null, tool) {
+        if (tool != Tool.TEXT) textReturn = null
+        else if (textEditing == null && typedBefore == null) textReturn?.let { tool = it }
+    }
+
+    /** The box as it is typed now, in document coordinates: its top edge stays, the height follows the text. */
+    fun typedBox(ed: TextEditing, text: String): TextElement {
+        val typed = ed.element.copy(text = text)
+        val h = TextMeasure.height(typed)
+        val shift = (h - typed.height) / 2
+        val a = Math.toRadians(typed.rotation.toDouble())
+        return typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+    }
+
     /** Ends typing: saves the box (an emptied box is removed), as one undo step. */
     fun commitText() {
         val ed = textEditing ?: return
@@ -700,12 +716,7 @@ fun EditorScreen(
         surface.editingElementId = null
         keyboard?.hide()
         val text = textValue.text.trimEnd()
-        val typed = ed.element.copy(text = text)
-        // Keep the top edge where it is; the height follows the text.
-        val h = TextMeasure.height(typed)
-        val shift = (h - typed.height) / 2
-        val a = Math.toRadians(typed.rotation.toDouble())
-        val doc = typed.copy(height = h, cx = typed.cx - shift * kotlin.math.sin(a).toFloat(), cy = typed.cy + shift * kotlin.math.cos(a).toFloat())
+        val doc = typedBox(ed, text)
         val key = ed.regionKey
         if (ed.original != null && key != null) {
             val (ox, oy) = surface.regionOrigin(key) ?: return
@@ -921,8 +932,15 @@ fun EditorScreen(
         surface.onNoteTypingDone = { commitSticky() }
         surface.onFingerOnNote = { key, note ->
             commitTyping()
-            if (tool != Tool.STICKY) { stickyReturn = tool; tool = Tool.STICKY }
+            if (tool != Tool.STICKY) { stickyReturn = textReturn ?: tool; tool = Tool.STICKY }
             editExistingSticky(key, note)
+        }
+        surface.textInTyping = { textEditing?.let { typedBox(it, textValue.text) } }
+        surface.onTextTypingDone = { commitText() }
+        surface.onFingerOnText = { key, box ->
+            commitTyping()
+            if (tool != Tool.TEXT) { textReturn = stickyReturn ?: tool; tool = Tool.TEXT }
+            editExistingText(key, box)
         }
     }
 
@@ -1360,8 +1378,9 @@ fun EditorScreen(
     }
     SideEffect {
         surface.onPenAfterNote = {
-            val back = stickyReturn
-            if (stickyEditing == null || back == null) false else {
+            val back = if (tool == Tool.TEXT) textReturn else stickyReturn.takeIf { stickyEditing != null }
+            if (back == null) false else {
+                commitText()
                 commitSticky()
                 tool = back
                 // The canvas needs them for this touch already; the effect above comes after it.
@@ -1675,7 +1694,7 @@ fun EditorScreen(
         .let { now -> favouritePens.firstOrNull { now == it.copy(colorArgb = Color(it.colorArgb).inPalette(light, dark, palette).toArgb()) } ?: now }
     /** The toolbar's state with [shown] as the tool: the one in use, or the one the pen hovers over. */
     fun toolbarStateFor(shown: Tool, rulerBar: Boolean) = ToolbarState(
-        tool = shown, onTool = { tool = it }, penErasing = penErasing,
+        tool = shown, onTool = { if (it == Tool.TEXT) textReturn = null; tool = it }, penErasing = penErasing,
         color = colors.getValue(colorKindOf(shown)), onColor = { colors = colors + (colorKindOf(shown) to it) }, palette = palette, paletteId = paletteId,
         widths = widths, onWidths = { kind, p -> widths = widths + (kind to p) },
         penType = penType, onPenType = { penType = it }, penColor = { colors.getValue(it.kind) },
