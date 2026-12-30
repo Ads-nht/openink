@@ -1,6 +1,7 @@
 package io.github.parthkinkar.openink.model
 
 import androidx.ink.strokes.Stroke
+import io.github.parthkinkar.openink.audio.InkMark
 
 /**
  * Objects on a page that aren't pen strokes: pictures, text boxes, shapes, imported PDF pages.
@@ -105,6 +106,8 @@ enum class ShapeKind(val label: String) {
  * of the box (0 = centre, ±0.5 = edge), for some a few numbers of their own (see ShapeOutlines). Empty
  * = the kind's usual look. They don't depend on the size, so resizing leaves them as they are.
  * [mirrored] = drawn flipped left to right. [cornerRadius] rounds a RECTANGLE, in points.
+ * [byPen] = drawn with the pen, which was held still at the end: the eraser and the lasso count it
+ * as handwriting.
  */
 data class ShapeElement(
     override val id: String,
@@ -119,6 +122,9 @@ data class ShapeElement(
     val points: List<Float> = emptyList(),
     val mirrored: Boolean = false,
     val cornerRadius: Float = 0f,
+    val byPen: Boolean = false,
+    /** When the pen drew it, if that was during an audio recording (like the writing's [InkMark]). */
+    val moment: InkMark? = null,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
         copy(
