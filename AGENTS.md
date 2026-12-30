@@ -56,11 +56,13 @@ C derleyicisi isteyen kütüphane ekleme: GNU zincirinde ayrı bir C derleyicisi
 | `src/gpu.rs` | Çizgileri OpenGL ile çizme | yalnız `ink.rs`'in ürettiği şekli çizer |
 | `src/canvas.rs` | Kâğıt, kaydırma, yakınlaştırma, araçlar, geri al, halka imleç | arayüz düğmesi içermez |
 | `src/theme.rs` | Openink'in renkleri, yazı stilleri, simgeleri | renkler yalnız burada |
-| `src/library_ui.rs` | Kütüphane ekranı | motoru değiştirmez |
-| `src/editor_ui.rs` | Defter ekranının çubukları ve kartları | motoru `canvas.rs` üzerinden kullanır |
+| `src/pdf.rs` | PDF sayfalarını Windows'un kendi okuyucusuyla resme çevirme | arka planda çalışır |
+| `src/dialogs.rs` | Windows dosya seçme pencereleri | |
+| `src/library_ui.rs`, `library_ui/` | Kütüphane ekranı | motoru değiştirmez |
+| `src/editor_ui.rs`, `editor_ui/` | Defter ekranının çubukları ve kartları | motoru `canvas.rs` üzerinden kullanır |
 | `src/main.rs` | Pencere, ekranlar arası geçiş, girdi dağıtımı | |
 
-Hangi dosyanın yazılıp hangisinin henüz boş olduğu `docs/DURUM.md` içindedir.
+Neyin denendiği `docs/DURUM.md` içindedir.
 
 ## Neden böyle
 

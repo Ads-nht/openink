@@ -34,8 +34,8 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 
 ## 3. PDF
 
-- [ ] PDF'i defter olarak açma, üstüne yazma, her yakınlıkta net görüntü
-- [ ] Var olan deftere PDF sayfası ekleme
+- [~] PDF'i defter olarak açma, üstüne yazma, her yakınlıkta net görüntü
+- [~] Var olan deftere PDF sayfası ekleme (menüden ya da pencereye bırakarak)
 - [ ] PDF içindekiler listesi, PDF'teki bağlantılar, metin seçme
 - [ ] PDF ve notlar yan yana, alıntıyı notlara gönderme
 - [ ] Özgün PDF dosyasının içine kaydetme
@@ -57,7 +57,7 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 
 ## 5. Kütüphane
 
-- [ ] Openink görünüşünde kütüphane: klasör, etiket, favori, sıralama, ızgara/liste
+- [~] Openink görünüşünde kütüphane: klasör, etiket, favori, sıralama, ızgara/liste
 - [ ] Görevler ve yapılacaklar, Todoist
 - [ ] Not grafiği, ilgili notlar
 - [ ] Odak sayacı, sesleri ve istatistiği
