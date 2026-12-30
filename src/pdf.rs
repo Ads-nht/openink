@@ -22,6 +22,8 @@ const LARGEST: u32 = 2560;
 const POINTS: f32 = 0.75;
 
 fn open(path: &Path) -> windows::core::Result<PdfDocument> {
+    #[cfg(test)]
+    crate::quick_exit::install();
     // Windows wants a full path with backslashes here.
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))?.join()?;

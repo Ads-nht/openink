@@ -14,6 +14,8 @@ mod library_ui;
 mod model;
 mod pdf;
 mod pen;
+#[cfg(test)]
+mod quick_exit;
 mod sym;
 mod tasks;
 mod tasks_ui;

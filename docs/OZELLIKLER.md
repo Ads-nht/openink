@@ -58,8 +58,8 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 ## 5. Kütüphane
 
 - [~] Openink görünüşünde kütüphane: klasör, etiket, favori, sıralama, ızgara/liste
-- [ ] Görevler ve yapılacaklar, Todoist
-- [ ] Not grafiği, ilgili notlar
+- [~] Görevler: listeler, tekrar, alt görev, bugün, defterde panel · [ ] kementten görev, Todoist
+- [~] Not grafiği (klasör ve etiketlerle) · [ ] bağlantılar ve anahtar sözcükler, ilgili notlar
 - [ ] Odak sayacı, sesleri ve istatistiği
 - [ ] Vurgular ve notlar listesi, özellik arama
 

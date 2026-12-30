@@ -1,9 +1,9 @@
 # Görevler ve not grafiği
 
-- **Durum:** sürüyor
+- **Durum:** bitti
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
-- **Dal:** yerelde `tasks`, bitince `windows`'a birleşecek
-- **Başladı / son güncelleme:** 2026-12-31 00:35 / 2026-12-31 01:20
+- **Dal:** `windows`'a birleşti (`0dd4e42`)
+- **Başladı / son güncelleme:** 2026-12-31 00:35 / 2026-12-31 01:35
 
 ## Ne yapılıyor
 
@@ -24,6 +24,10 @@ Kütüphanede görevler sayfası ve ana sayfada "Today", defterde görev paneli,
 
 ## Ne değişti
 
-Henüz bitmedi.
+- Kullanıcı açısından: kenar menüde "Tasks" ve "Graph", ana sayfada "Today", defterde More > Tasks.
+- Kodda başlangıç: `tasks.rs` (kayıt ve tekrar), `tasks_ui.rs` (ortak ekran parçaları), `graph.rs`.
+- Eksik: kementten görev, sayfadaki onay kutuları, grafikte defterler arası bağlantı ve anahtar sözcükler.
+  Bunlar nesne altyapısını bekliyor. Saati olmayan görev hatırlatılmaz.
+- Denendi: sınamalar ve ekran görüntüleri; 500 defterde yerleşim 64 ms. Tıklama ve yazma denenmedi.
 
 ## Sorular ve cevaplar
