@@ -25,7 +25,10 @@ birebir alıp motoru yeniden yazıyoruz. Baktığımız sürüm: `36e070a` (31 A
 4. Dokunma yok: kaydırma ve yakınlaştırma fare tekeri, `Ctrl`+teker, `Boşluk`+sürükleme ve klavyeyle.
 5. Kullanıcıya tek kurulum dosyası gider, başka bir şey kurması gerekmez.
 
-İstenmeyenler: Android tabletle ortak `.openink` dosyası gerekmiyor.
+6. **Bütün özellikler isteniyor**; yalnız yapay zekâ özeti, açıklaması ve modelleri istenmiyor. Liste ve durum: `docs/OZELLIKLER.md`. Öncelik PDF
+   ekleme. Çalışmayan özelliğin düğmesini koyma; özellik bitince düğmesi Openink'teki yerine gelir.
+
+İstenmeyenler: yapay zekâ özeti ve açıklaması. Android tabletle ortak `.openink` dosyası gerekmiyor.
 
 ## Kurulum ve çalıştırma
 
@@ -78,7 +81,10 @@ Hangi dosyanın yazılıp hangisinin henüz boş olduğu `docs/DURUM.md` içinde
   derlendiğini DURUM'da ayrı yaz.
 - Ekran yaparken Openink'in ekran görüntüleriyle yan yana karşılaştır (özgün deponun
   `docs/screenshots` klasörü).
-- Kalem davranışı ancak gerçek tabletle doğrulanır; fareyle deneme basıncı göstermez.
+- Tablet olmadan deneme: `OPENINK_ON_TOP=1` ile uygulamayı, sonra `cargo run --example fake_pen`
+  komutunu çalıştır. Windows'un kendisi basınçlı bir kalem üretir. Son söz yine gerçek tablette.
+- Görüntü alma: `OPENINK_OPEN=<defter adı>` ve `OPENINK_SHOT=<dosya>.png` ile açılan uygulama
+  görüntüsünü kaydedip kapanır. Örnek defter: `cargo test make_demo -- --ignored`.
 - Kayıt biçimini değiştirirsen eski dosyaları okumaya devam et. Dosyaları geçici ada yazıp sonra
   yerine taşı ki elektrik gitse de defter bozulmasın.
 

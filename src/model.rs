@@ -4,6 +4,7 @@
 //! <data>/library.json                    folders, tags and the list of notebooks
 //! <data>/settings.json                   tools and appearance (written by the app)
 //! <data>/notebooks/<id>/notebook.json    kind, page order, look of each page
+//! <data>/notebooks/<id>/assets/<id>.pdf  PDFs whose pages are written on
 //! <data>/notebooks/<id>/<page>.ink       the strokes of one page (or of the whole canvas)
 //! ```
 //!
@@ -171,11 +172,19 @@ impl Library {
     }
 }
 
+/// A page of a PDF in the notebook's assets, shown under the ink.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PdfPage {
+    pub asset: String,
+    pub index: u32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Page {
     pub id: Id,
     pub style: PageStyle,
     pub bookmarked: bool,
+    pub pdf: Option<PdfPage>,
     pub strokes: Vec<Arc<Stroke>>,
     /// Changed since it was last saved.
     pub dirty: bool,
@@ -192,6 +201,8 @@ pub struct Notebook {
     pub id: Id,
     pub kind: Kind,
     pub pages: Vec<Page>,
+    /// Where its PDFs are.
+    pub assets: PathBuf,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -201,6 +212,8 @@ struct PageEntry {
     style: PageStyle,
     #[serde(default)]
     bookmarked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pdf: Option<PdfPage>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -236,6 +249,50 @@ impl Store {
         self.root.join("notebooks").join(id)
     }
 
+    fn assets(&self, id: &str) -> PathBuf {
+        self.dir(id).join("assets")
+    }
+
+    /// Copies a PDF into a notebook and returns a page for each of its pages, not yet added.
+    pub fn add_pdf(&self, id: &str, source: &Path) -> Result<Vec<Page>, String> {
+        let asset = format!("{}.pdf", new_id());
+        let target = self.assets(id).join(&asset);
+        fs::create_dir_all(self.assets(id)).and_then(|_| fs::copy(source, &target)).map_err(|e| e.to_string())?;
+        let sizes = crate::pdf::page_sizes(&target).inspect_err(|_| {
+            let _ = fs::remove_file(&target);
+        })?;
+        let page = |(i, [width, height]): (usize, [f32; 2])| Page {
+            pdf: Some(PdfPage { asset: asset.clone(), index: i as u32 }),
+            ..Page::new(PageStyle { width, height, ..Default::default() })
+        };
+        Ok(sizes.into_iter().enumerate().map(page).collect())
+    }
+
+    /// Makes a notebook out of a PDF, named after the file.
+    pub fn import_pdf(&self, library: &mut Library, folder: Option<Id>, source: &Path) -> Result<Id, String> {
+        let id = new_id();
+        let pages = self.add_pdf(&id, source).inspect_err(|_| {
+            // Only the empty folder just made; remove_dir leaves anything with files in it alone.
+            let _ = fs::remove_dir(self.assets(&id));
+            let _ = fs::remove_dir(self.dir(&id));
+        })?;
+        let now = now_ms();
+        let meta = NotebookMeta {
+            id: id.clone(),
+            title: source.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
+            folder,
+            created: now,
+            modified: now,
+            pages: pages.len(),
+            ..Default::default()
+        };
+        let mut book = Notebook { id: id.clone(), kind: Kind::Pages, pages, assets: self.assets(&id) };
+        self.save_notebook(&mut book).map_err(|e| e.to_string())?;
+        library.notebooks.push(meta);
+        self.save("library.json", library).map_err(|e| e.to_string())?;
+        Ok(id)
+    }
+
     /// Reads a JSON file. A damaged file is kept beside it as `.damaged`, never overwritten.
     pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T {
         let path = self.root.join(name);
@@ -253,7 +310,7 @@ impl Store {
     /// Makes a notebook with one empty page and adds it to the library.
     pub fn create(&self, library: &mut Library, title: &str, folder: Option<Id>, kind: Kind, style: PageStyle) -> io::Result<Id> {
         let id = new_id();
-        let mut book = Notebook { id: id.clone(), kind, pages: vec![Page::new(style)] };
+        let mut book = Notebook { id: id.clone(), kind, pages: vec![Page::new(style)], assets: self.assets(&id) };
         self.save_notebook(&mut book)?;
         let now = now_ms();
         library.notebooks.push(NotebookMeta {
@@ -280,9 +337,9 @@ impl Store {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
                 Err(e) => return Err(e),
             };
-            pages.push(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, strokes, dirty: false });
+            pages.push(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false });
         }
-        Ok(Notebook { id: id.into(), kind: file.kind, pages })
+        Ok(Notebook { id: id.into(), kind: file.kind, pages, assets: self.assets(id) })
     }
 
     /// Writes changed pages first and the page list last, so the list never names missing ink.
@@ -293,7 +350,7 @@ impl Store {
             write_atomically(&dir.join(format!("{}.ink", p.id)), &encode(&p.strokes))?;
             p.dirty = false;
         }
-        let pages = book.pages.iter().map(|p| PageEntry { id: p.id.clone(), style: p.style, bookmarked: p.bookmarked }).collect();
+        let pages = book.pages.iter().map(|p| PageEntry { id: p.id.clone(), style: p.style, bookmarked: p.bookmarked, pdf: p.pdf.clone() }).collect();
         write_atomically(&dir.join("notebook.json"), &serde_json::to_vec_pretty(&NotebookFile { version: 1, kind: book.kind, pages })?)
     }
 
@@ -464,6 +521,27 @@ mod tests {
         assert_eq!(lib.notebooks[0].folder.as_deref(), Some("a"));
     }
 
+    #[test]
+    fn a_pdf_becomes_a_notebook() {
+        let s = store("pdf");
+        let source = s.root().join("Ders 1.pdf");
+        fs::write(&source, crate::pdf::tests::sample(&[[595, 842], [400, 200]])).unwrap();
+        let mut lib = Library::default();
+        let id = s.import_pdf(&mut lib, None, &source).unwrap();
+        assert_eq!((lib.notebooks[0].title.as_str(), lib.notebooks[0].pages), ("Ders 1", 2));
+        let book = s.open(&id).unwrap();
+        let pdf = book.pages[1].pdf.as_ref().unwrap();
+        assert_eq!(pdf.index, 1);
+        assert!(book.assets.join(&pdf.asset).exists());
+        assert!((book.pages[1].style.width - 400.0).abs() < 1.0);
+
+        fs::write(&source, b"no pdf").unwrap();
+        assert!(s.import_pdf(&mut lib, None, &source).is_err());
+        assert_eq!(lib.notebooks.len(), 1);
+        assert_eq!(fs::read_dir(s.root().join("notebooks")).unwrap().count(), 1);
+        fs::remove_dir_all(s.root()).unwrap();
+    }
+
     /// Not a check: writes a "Demo" notebook with every pen into OPENINK_DATA.
     /// `cargo test make_demo -- --ignored`
     #[test]
@@ -502,5 +580,8 @@ mod tests {
         book.pages[1].strokes.push(wave(Tip::Pen { kind: PenType::Fountain, line: LineStyle::Solid, pressure: 5, nib: 45 }, light, 2.6, 100.0));
         book.pages[1].strokes.push(wave(Tip::Highlighter, [0xFF, 0xD4, 0x3B, 0x60], 16.0, 104.0));
         s.save_notebook(&mut book).unwrap();
+        let source = s.root().join("Demo PDF.pdf");
+        fs::write(&source, crate::pdf::tests::sample(&[[595, 842], [842, 595]])).unwrap();
+        s.import_pdf(&mut lib, None, &source).unwrap();
     }
 }

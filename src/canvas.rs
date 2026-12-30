@@ -9,6 +9,7 @@
 use crate::gpu::{Batch, Renderer};
 use crate::ink::{self, Bounds, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle, PenType, Pt, Rgba, Stroke, Tip};
 use crate::model::{Kind, Notebook, Page, PageStyle, Template};
+use crate::pdf::Pdfs;
 use crate::pen::{Phase, Sample};
 use crate::theme::Colors;
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
@@ -216,6 +217,8 @@ pub struct Canvas {
     gesture: Option<Gesture>,
     /// The pen went down on a button, not on the paper: leave it alone until it lifts.
     pen_elsewhere: bool,
+    /// The pen is touching. egui then reports a held mouse button too, which is not a mouse.
+    pen_down: bool,
     tool_before_erasing: Option<Tool>,
     clipboard: Vec<Arc<Stroke>>,
 }
@@ -236,6 +239,7 @@ impl Canvas {
             redo: vec![],
             gesture: None,
             pen_elsewhere: false,
+            pen_down: false,
             tool_before_erasing: None,
             clipboard: vec![],
         }
@@ -312,6 +316,17 @@ impl Canvas {
         self.remember_pages();
         let style = self.book.pages[after].style;
         self.book.pages.insert(after + 1, Page::new(style));
+        self.touch();
+        self.go_to_page(after + 1);
+    }
+
+    /// Puts pages (of a PDF, say) behind page `after` and goes to the first of them.
+    pub fn insert_pages(&mut self, after: usize, pages: Vec<Page>) {
+        if self.endless() || pages.is_empty() {
+            return;
+        }
+        self.remember_pages();
+        self.book.pages.splice(after + 1..after + 1, pages);
         self.touch();
         self.go_to_page(after + 1);
     }
@@ -595,7 +610,7 @@ impl Canvas {
 
     /// Handles input and draws. `top`: how much of `rect` the bars cover at the top. `pen` holds the
     /// packets since the last frame. Returns whether the pointer is over the paper area.
-    pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, top: f32, tools: &mut Tools, pen: &[Sample], c: &Colors, gpu: &Renderer) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, top: f32, tools: &mut Tools, pen: &[Sample], c: &Colors, gpu: &Renderer, pdfs: &mut Pdfs) -> bool {
         let new_size = rect.size() != self.size;
         let zoom = self.zoom();
         (self.size, self.top) = (rect.size(), top);
@@ -631,7 +646,7 @@ impl Canvas {
             self.moved_at = ui.input(|i| i.time);
         }
 
-        self.draw(ui, rect, tools, c, gpu);
+        self.draw(ui, rect, tools, c, gpu, pdfs);
         self.add_page_button(ui, rect, c);
         over
     }
@@ -714,7 +729,8 @@ impl Canvas {
     fn inputs(&mut self, ui: &egui::Ui, rect: Rect, response: &egui::Response, pen: &[Sample]) -> Vec<Input> {
         let ppp = ui.ctx().pixels_per_point();
         let now = ui.input(|i| i.time) * 1000.0;
-        if !pen.is_empty() {
+        if let Some(last) = pen.last() {
+            self.pen_down = matches!(last.phase, Phase::Down | Phase::Move);
             return pen
                 .iter()
                 .map(|s| Input {
@@ -738,6 +754,9 @@ impl Canvas {
                     mine
                 })
                 .collect();
+        }
+        if self.pen_down {
+            return vec![];
         }
         let Some(pos) = response.interact_pointer_pos().map(|p| p - rect.min.to_vec2()) else { return vec![] };
         let space = ui.input(|i| i.key_down(Key::Space));
@@ -928,13 +947,18 @@ impl Canvas {
 
     // ---- Drawing ------------------------------------------------------------------------------
 
-    fn draw(&mut self, ui: &egui::Ui, rect: Rect, tools: &Tools, c: &Colors, gpu: &Renderer) {
+    fn draw(&mut self, ui: &egui::Ui, rect: Rect, tools: &Tools, c: &Colors, gpu: &Renderer, pdfs: &mut Pdfs) {
         let v = self.view.unwrap();
         let ppp = ui.ctx().pixels_per_point();
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, if c.dark { c.sidebar } else { c.bg });
         let to_screen = |w: Vec2| rect.min + (w - v.origin) * v.scale;
         let mut batches = vec![];
+        let since_move = ui.input(|i| i.time) - self.moved_at;
+        let resting = since_move > 0.15;
+        if !resting {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(160));
+        }
         for i in 0..self.book.pages.len() {
             let origin = self.page_origin(i);
             let page = &self.book.pages[i];
@@ -947,6 +971,9 @@ impl Canvas {
                 continue;
             }
             draw_paper(&painter, paper, to_screen(origin), v.scale, &page.style, self.endless());
+            if let Some(pdf) = &page.pdf {
+                pdfs.paint(&painter, paper, [page.style.width, page.style.height], &self.book.assets.join(&pdf.asset), pdf.index, resting);
+            }
             if page.bookmarked {
                 ribbon(&painter, paper);
             }
@@ -1112,7 +1139,7 @@ mod tests {
     use super::*;
 
     fn canvas() -> Canvas {
-        let mut c = Canvas::new(Notebook { id: "t".into(), kind: Kind::Pages, pages: vec![Page::new(PageStyle::default())] });
+        let mut c = Canvas::new(Notebook { id: "t".into(), pages: vec![Page::new(PageStyle::default())], ..Default::default() });
         c.size = vec2(1200.0, 800.0);
         c.view = Some(View { scale: 1.0, origin: Vec2::ZERO });
         c
@@ -1173,5 +1200,37 @@ mod tests {
         c.undo();
         assert_eq!(c.book.pages.len(), 1);
         assert!(!c.can_undo());
+    }
+
+    /// Frames without packets come between the pen's; the held button egui reports then is no mouse.
+    #[test]
+    fn a_held_pen_is_not_a_mouse() {
+        let (mut c, mut t, gpu) = (canvas(), Tools::default(), Renderer::default());
+        let ctx = egui::Context::default();
+        let mut pdfs = Pdfs::new(ctx.clone());
+        let rect = Rect::from_min_size(Pos2::ZERO, c.size);
+        let press = |pressed| egui::Event::PointerButton { pos: pos2(100.0, 300.0), button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let sample = |phase, x| Sample { phase, x, y: 300.0, pressure: 0.9, tilt_x: 0.0, tilt_y: 0.0, barrel: false, eraser: false, time_ms: x as u32 };
+        let mut frame = |events: Vec<egui::Event>, pen: Vec<Sample>| {
+            let input = egui::RawInput { screen_rect: Some(rect), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                c.show(ui, rect, 0.0, &mut t, &pen, &crate::theme::LIGHT, &gpu, &mut pdfs);
+            });
+            out.textures_delta.clear();
+        };
+        frame(vec![], vec![]);
+        frame(vec![egui::Event::PointerMoved(pos2(100.0, 300.0))], vec![sample(Phase::Hover, 99.0)]);
+        frame(vec![press(true)], vec![sample(Phase::Down, 100.0)]);
+        for k in 1..6 {
+            let x = 100.0 + 10.0 * k as f32;
+            frame(vec![egui::Event::PointerMoved(pos2(x + 5.0, 300.0))], vec![]);
+            frame(vec![], vec![sample(Phase::Move, x)]);
+        }
+        frame(vec![press(false)], vec![sample(Phase::Up, 150.0)]);
+        frame(vec![], vec![]);
+        let strokes: Vec<_> = c.book.pages.iter().flat_map(|p| &p.strokes).collect();
+        assert_eq!(strokes.len(), 1);
+        assert_eq!(strokes[0].pts.len(), 6);
+        assert!(strokes[0].pts.iter().all(|p| p.pressure == 0.9));
     }
 }

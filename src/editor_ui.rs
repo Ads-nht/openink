@@ -32,6 +32,9 @@ impl EditorUi {
                     if round_button(ui, &c, 40.0, sym::Redo, 20.0, false, canvas.can_redo(), "Redo").clicked() {
                         canvas.redo();
                     }
+                    if round_button(ui, &c, 40.0, sym::PictureAsPdf, 20.0, false, true, "Add PDF pages").clicked() {
+                        action = Some(Action::InsertPdf);
+                    }
                     let tools = &mut cx.settings.tools;
                     for (tool, icon, name) in [
                         (Tool::Pen, sym::Edit, "Pen"),

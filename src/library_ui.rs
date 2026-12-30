@@ -19,6 +19,9 @@ impl LibraryUi {
                 }
             }
         }
+        if ui.button("Import PDF").clicked() {
+            action = Some(Action::ImportPdf(None));
+        }
         for n in &cx.library.notebooks {
             if ui.button(&n.title).clicked() {
                 action = Some(Action::Open(n.id.clone()));

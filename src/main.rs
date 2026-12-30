@@ -3,11 +3,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod canvas;
+mod dialogs;
 mod editor_ui;
 mod gpu;
 mod ink;
 mod library_ui;
 mod model;
+mod pdf;
 mod pen;
 mod sym;
 mod theme;
@@ -16,8 +18,11 @@ use canvas::{Canvas, Tools};
 use eframe::egui::{self, CursorIcon, Event, PointerButton, Rect, ViewportCommand, pos2};
 use model::{Id, Library, Notebook, Store};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 use theme::{Colors, ThemeMode};
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -43,6 +48,10 @@ pub struct Cx<'a> {
 pub enum Action {
     Open(Id),
     BackToLibrary,
+    /// Ask for PDFs and make a notebook of each, in this folder.
+    ImportPdf(Option<Id>),
+    /// Ask for PDFs and put their pages behind the current page.
+    InsertPdf,
 }
 
 /// Writes notebooks on its own thread, so saving never holds up the pen.
@@ -89,12 +98,15 @@ struct App {
     saved_settings: Settings,
     saver: Saver,
     gpu: gpu::Renderer,
+    pdfs: pdf::Pdfs,
+    window: isize,
     canvas: Option<Canvas>,
     library_ui: library_ui::LibraryUi,
     editor_ui: editor_ui::EditorUi,
     /// Pen packets of this frame.
     pen: Vec<pen::Sample>,
     pen_erases: bool,
+    pen_seen: Option<Instant>,
     applied: Option<Colors>,
     unsaved_since: Option<f64>,
     error: Option<String>,
@@ -107,10 +119,12 @@ impl App {
         theme::install(&cc.egui_ctx);
         // Ctrl +/- would zoom the buttons; here they are for the paper.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        let mut window = 0;
         if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(cc)
             && let raw_window_handle::RawWindowHandle::Win32(w) = handle.as_raw()
         {
-            pen::attach(w.hwnd.get(), cc.egui_ctx.clone());
+            window = w.hwnd.get();
+            pen::attach(window, cc.egui_ctx.clone());
         }
         let store = Store::new(Store::default_root())?;
         let settings: Settings = store.load("settings.json");
@@ -121,11 +135,14 @@ impl App {
             saved_settings: settings.clone(),
             settings,
             gpu: Default::default(),
+            pdfs: pdf::Pdfs::new(cc.egui_ctx.clone()),
+            window,
             canvas: None,
             library_ui: Default::default(),
             editor_ui: Default::default(),
             pen: vec![],
             pen_erases: false,
+            pen_seen: None,
             applied: None,
             unsaved_since: None,
             error: None,
@@ -153,6 +170,14 @@ impl App {
         self.save_book();
         match action {
             Action::BackToLibrary => self.canvas = None,
+            Action::ImportPdf(folder) => {
+                let files = dialogs::pick_pdfs(self.window);
+                self.import_pdfs(files, folder);
+            }
+            Action::InsertPdf => {
+                let files = dialogs::pick_pdfs(self.window);
+                self.insert_pdfs(files);
+            }
             Action::Open(id) => {
                 // The file may still be on its way to the disk.
                 self.saver.finish();
@@ -162,6 +187,51 @@ impl App {
                     Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
                 }
             }
+        }
+    }
+
+    /// One PDF opens right away; several stay in the library.
+    fn import_pdfs(&mut self, files: Vec<PathBuf>, folder: Option<Id>) {
+        let mut made = vec![];
+        for f in &files {
+            match self.store.import_pdf(&mut self.library, folder.clone(), f) {
+                Ok(id) => made.push(id),
+                Err(e) => self.pdf_error(f, e),
+            }
+        }
+        if let ([id], 1) = (made.as_slice(), files.len()) {
+            self.act(Action::Open(id.clone()));
+        }
+    }
+
+    fn insert_pdfs(&mut self, files: Vec<PathBuf>) {
+        for f in files {
+            let Some(canvas) = &mut self.canvas else { return };
+            match self.store.add_pdf(&canvas.book.id, &f) {
+                Ok(pages) => {
+                    let last = canvas.current_page();
+                    canvas.insert_pages(last, pages);
+                }
+                Err(e) => self.pdf_error(&f, e),
+            }
+        }
+    }
+
+    fn pdf_error(&mut self, file: &Path, message: String) {
+        self.error = Some(format!("{}: {message}", file.file_name().unwrap_or_default().to_string_lossy()));
+    }
+
+    /// PDFs dropped on the window: new notebooks in the library, new pages in an open notebook.
+    fn dropped(&mut self, ctx: &egui::Context) {
+        let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
+        let pdfs: Vec<PathBuf> = files.into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))).collect();
+        if pdfs.is_empty() {
+            return;
+        }
+        match &self.canvas {
+            Some(c) if c.book.kind == model::Kind::Pages => self.insert_pdfs(pdfs),
+            Some(_) => self.error = Some("PDF pages can't go on an endless canvas. Drop the file on the library instead.".into()),
+            None => self.import_pdfs(pdfs, None),
         }
     }
 
@@ -198,7 +268,7 @@ impl App {
             if self.unsaved_since.is_some_and(|t| now - t > 1.0) && !canvas.is_busy() {
                 self.save_book();
             } else if self.unsaved_since.is_some() {
-                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+                ctx.request_repaint_after(Duration::from_millis(300));
             }
         }
         if self.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
@@ -273,8 +343,14 @@ impl eframe::App for App {
     /// Replaces egui's rough idea of the pen with our packets, hovering included.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.pen = pen::drain();
-        let Some(last) = self.pen.last() else { return };
-        self.pen_erases = last.barrel || last.eraser;
+        if let Some(last) = self.pen.last() {
+            self.pen_erases = last.barrel || last.eraser;
+            self.pen_seen = Some(Instant::now());
+        }
+        // egui's own version of the pen may come a frame later than our packets.
+        if self.pen_seen.is_none_or(|t| t.elapsed() > Duration::from_millis(100)) {
+            return;
+        }
         raw.events.retain(|e| !matches!(e, Event::Touch { .. } | Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone));
         let (ppp, modifiers) = (ctx.pixels_per_point(), ctx.input(|i| i.modifiers));
         for s in &self.pen {
@@ -296,6 +372,8 @@ impl eframe::App for App {
             theme::apply(&ctx, &c);
             self.applied = Some(c);
         }
+        self.pdfs.tick();
+        self.dropped(&ctx);
         let rect = ctx.content_rect();
         ui.painter().rect_filled(rect, 0.0, c.bg);
         let mut library_changed = false;
@@ -311,7 +389,7 @@ impl eframe::App for App {
         let action = if let Some(canvas) = &mut self.canvas {
             let r = self.editor_ui.paper_rect(rect);
             paper = Some(r);
-            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, &self.gpu);
+            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, &self.gpu, &mut self.pdfs);
             self.editor_ui.show(ui, rect, canvas, &mut cx)
         } else {
             self.library_ui.show(ui, rect, &mut cx)
@@ -336,14 +414,24 @@ impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&glow::Context>) {
         self.save_book();
         self.saver.finish();
+        self.pdfs.finish();
     }
 }
 
-fn main() -> eframe::Result {
+fn main() {
     let mut viewport = egui::ViewportBuilder::default().with_title("Openink").with_inner_size([1280.0, 800.0]).with_min_inner_size([720.0, 480.0]);
     if std::env::var_os("OPENINK_ON_TOP").is_some() {
         viewport = viewport.with_always_on_top();
     }
     let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
-    eframe::run_native("Openink", options, Box::new(|cc| Ok(Box::new(App::new(cc)?))))
+    let result = eframe::run_native("Openink", options, Box::new(|cc| Ok(Box::new(App::new(cc)?))));
+    if let Err(e) = result {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+    // Everything is saved by now. An ordinary exit would unload Windows' PDF reader, which hangs
+    // once it has drawn a page, and the app would stay behind as a dead process.
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
+    }
 }
