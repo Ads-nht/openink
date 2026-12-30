@@ -686,7 +686,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             if (slide != 0f) canvas.translate(0f, -slide)
             inkCache.begin(scale, offsetX, offsetY)
             drawContent(canvas)
-            inkCache.end()
+            inkCache.end()?.let { wait -> removeCallbacks(moreInk); if (wait == 0L) postInvalidateOnAnimation() else postDelayed(moreInk, wait) }
             drawPassages(canvas)
             drawSearch(canvas)
             drawTextSelection(canvas)
@@ -707,8 +707,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         }
     }
 
+    /** Pictures of very full pages aren't all sharp yet (see [InkTiles]). */
+    private val moreInk: Runnable = Runnable { redraw() }
+
     /** Redraws the content layer (after any change to strokes or layout). */
-    protected fun redraw() = contentLayer.invalidate()
+    protected fun redraw(): Unit = contentLayer.invalidate()
 
     /** Redraw request from outside, e.g. when a picture finished loading. */
     fun refresh() = redraw()
@@ -2239,11 +2242,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val lineMarks = line != null && InkOrder.isHighlighter(line)
         val (marks, pen) = regions.map { r -> r.key to r.shown.partition(InkOrder::isHighlighter) }
             .let { parts -> parts.map { it.first to it.second.first } to parts.map { it.first to it.second.second } }
+        val total = regions.sumOf { it.shown.size }
         if (lineMarks || marks.any { it.second.isNotEmpty() }) InkOrder.highlights(canvas, dark) {
-            for ((key, strokes) in marks) inkCache.draw(canvas, "h|$key", strokes, scale, toScreen)
+            for ((key, strokes) in marks) inkCache.draw(canvas, "h|$key", strokes, scale, toScreen, total)
             if (lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
         }
-        for ((key, strokes) in pen) inkCache.draw(canvas, key, strokes, scale, toScreen)
+        for ((key, strokes) in pen) inkCache.draw(canvas, key, strokes, scale, toScreen, total)
         if (line != null && !lineMarks) renderer.draw(canvas, lineShown!!, toScreen)
     }
 
