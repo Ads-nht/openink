@@ -1,0 +1,506 @@
+//! The library and its notebooks, and how they are kept on disk.
+//!
+//! ```text
+//! <data>/library.json                    folders, tags and the list of notebooks
+//! <data>/settings.json                   tools and appearance (written by the app)
+//! <data>/notebooks/<id>/notebook.json    kind, page order, look of each page
+//! <data>/notebooks/<id>/<page>.ink       the strokes of one page (or of the whole canvas)
+//! ```
+//!
+//! Every file is written under a temporary name and then moved into place, so a crash can't leave
+//! half a file behind.
+
+use crate::ink::{LineStyle, PenType, Pt, Rgba, Stroke, Tip};
+use std::sync::Arc;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub type Id = String;
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+pub fn new_id() -> Id {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    format!("{nanos:016x}{:04x}", COUNT.fetch_add(1, Ordering::Relaxed) & 0xffff)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Template {
+    #[default]
+    Blank,
+    Ruled,
+    Grid,
+    Dotted,
+}
+
+impl Template {
+    pub const ALL: [Template; 4] = [Template::Blank, Template::Ruled, Template::Grid, Template::Dotted];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Template::Blank => "Blank",
+            Template::Ruled => "Ruled",
+            Template::Grid => "Grid",
+            Template::Dotted => "Dotted",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Kind {
+    /// A stack of fixed-size pages.
+    #[default]
+    Pages,
+    /// One endless canvas. It is stored as a notebook with a single page.
+    Canvas,
+}
+
+/// Paper sizes in points, portrait.
+pub const PAPER_SIZES: [(&str, f32, f32); 7] = [
+    ("A3", 842.0, 1191.0),
+    ("A4", 595.0, 842.0),
+    ("A5", 420.0, 595.0),
+    ("A6", 298.0, 420.0),
+    ("A7", 210.0, 298.0),
+    ("B5", 499.0, 709.0),
+    ("Letter", 612.0, 792.0),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageStyle {
+    pub template: Template,
+    pub width: f32,
+    pub height: f32,
+    pub paper: Rgba,
+    /// 1 = lines far apart .. 10 = close together; 5 is the normal look.
+    pub density: u8,
+    /// 1 = hairline .. 10 = bold; 3 is the normal look.
+    pub line_width: u8,
+}
+
+impl Default for PageStyle {
+    fn default() -> Self {
+        PageStyle { template: Template::Blank, width: 595.0, height: 842.0, paper: [255; 4], density: 5, line_width: 3 }
+    }
+}
+
+impl PageStyle {
+    pub fn is_dark(&self) -> bool {
+        let [r, g, b, _] = self.paper;
+        0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 <= 127.9
+    }
+
+    /// Distance between the lines of a pattern whose normal spacing is `base` points.
+    pub fn spacing(&self, base: f32) -> f32 {
+        const FACTORS: [f32; 10] = [1.7, 1.45, 1.25, 1.1, 1.0, 0.88, 0.76, 0.64, 0.52, 0.42];
+        base * FACTORS[self.density.clamp(1, 10) as usize - 1]
+    }
+
+    pub fn stroke(&self, base: f32) -> f32 {
+        base * self.line_width.clamp(1, 10) as f32 / 3.0
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tag {
+    pub id: Id,
+    pub name: String,
+    pub color: Option<Rgba>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Folder {
+    pub id: Id,
+    pub name: String,
+    pub parent: Option<Id>,
+    pub created: u64,
+    /// None = the default blue.
+    pub color: Option<Rgba>,
+    pub tags: Vec<Id>,
+}
+
+/// A notebook as the library lists it. Its pages are loaded with [`Store::open`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotebookMeta {
+    pub id: Id,
+    pub title: String,
+    pub folder: Option<Id>,
+    pub created: u64,
+    pub modified: u64,
+    pub kind: Kind,
+    pub favorite: bool,
+    pub night: bool,
+    pub tags: Vec<Id>,
+    pub pages: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Library {
+    pub folders: Vec<Folder>,
+    pub notebooks: Vec<NotebookMeta>,
+    pub tags: Vec<Tag>,
+}
+
+impl Library {
+    pub fn notebook_mut(&mut self, id: &str) -> Option<&mut NotebookMeta> {
+        self.notebooks.iter_mut().find(|n| n.id == id)
+    }
+
+    /// Deletes a folder. What was in it moves up to the folder around it; no notebook is lost.
+    pub fn remove_folder(&mut self, id: &str) {
+        let parent = self.folders.iter().find(|f| f.id == id).and_then(|f| f.parent.clone());
+        for f in self.folders.iter_mut().filter(|f| f.parent.as_deref() == Some(id)) {
+            f.parent = parent.clone();
+        }
+        for n in self.notebooks.iter_mut().filter(|n| n.folder.as_deref() == Some(id)) {
+            n.folder = parent.clone();
+        }
+        self.folders.retain(|f| f.id != id);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Page {
+    pub id: Id,
+    pub style: PageStyle,
+    pub bookmarked: bool,
+    pub strokes: Vec<Arc<Stroke>>,
+    /// Changed since it was last saved.
+    pub dirty: bool,
+}
+
+impl Page {
+    pub fn new(style: PageStyle) -> Page {
+        Page { id: new_id(), style, dirty: true, ..Default::default() }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Notebook {
+    pub id: Id,
+    pub kind: Kind,
+    pub pages: Vec<Page>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PageEntry {
+    id: Id,
+    #[serde(default)]
+    style: PageStyle,
+    #[serde(default)]
+    bookmarked: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct NotebookFile {
+    version: u32,
+    kind: Kind,
+    pages: Vec<PageEntry>,
+}
+
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    /// The folder in `OPENINK_DATA`, or `%LOCALAPPDATA%\Openink`.
+    pub fn default_root() -> PathBuf {
+        if let Some(dir) = std::env::var_os("OPENINK_DATA") {
+            return dir.into();
+        }
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| ".".into()).join("Openink")
+    }
+
+    pub fn new(root: PathBuf) -> io::Result<Store> {
+        fs::create_dir_all(root.join("notebooks"))?;
+        Ok(Store { root })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn dir(&self, id: &str) -> PathBuf {
+        self.root.join("notebooks").join(id)
+    }
+
+    /// Reads a JSON file. A damaged file is kept beside it as `.damaged`, never overwritten.
+    pub fn load<T: DeserializeOwned + Default>(&self, name: &str) -> T {
+        let path = self.root.join(name);
+        let Ok(text) = fs::read(&path) else { return T::default() };
+        serde_json::from_slice(&text).unwrap_or_else(|_| {
+            let _ = fs::copy(&path, self.root.join(format!("{name}.{}.damaged", now_ms())));
+            T::default()
+        })
+    }
+
+    pub fn save<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
+        write_atomically(&self.root.join(name), &serde_json::to_vec_pretty(value)?)
+    }
+
+    /// Makes a notebook with one empty page and adds it to the library.
+    pub fn create(&self, library: &mut Library, title: &str, folder: Option<Id>, kind: Kind, style: PageStyle) -> io::Result<Id> {
+        let id = new_id();
+        let mut book = Notebook { id: id.clone(), kind, pages: vec![Page::new(style)] };
+        self.save_notebook(&mut book)?;
+        let now = now_ms();
+        library.notebooks.push(NotebookMeta {
+            id: id.clone(),
+            title: title.into(),
+            folder,
+            created: now,
+            modified: now,
+            kind,
+            pages: 1,
+            ..Default::default()
+        });
+        self.save("library.json", library)?;
+        Ok(id)
+    }
+
+    pub fn open(&self, id: &str) -> io::Result<Notebook> {
+        let dir = self.dir(id);
+        let file: NotebookFile = serde_json::from_slice(&fs::read(dir.join("notebook.json"))?)?;
+        let mut pages = vec![];
+        for p in file.pages {
+            let strokes = match fs::read(dir.join(format!("{}.ink", p.id))) {
+                Ok(bytes) => decode(&bytes)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
+                Err(e) => return Err(e),
+            };
+            pages.push(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, strokes, dirty: false });
+        }
+        Ok(Notebook { id: id.into(), kind: file.kind, pages })
+    }
+
+    /// Writes changed pages first and the page list last, so the list never names missing ink.
+    pub fn save_notebook(&self, book: &mut Notebook) -> io::Result<()> {
+        let dir = self.dir(&book.id);
+        fs::create_dir_all(&dir)?;
+        for p in book.pages.iter_mut().filter(|p| p.dirty) {
+            write_atomically(&dir.join(format!("{}.ink", p.id)), &encode(&p.strokes))?;
+            p.dirty = false;
+        }
+        let pages = book.pages.iter().map(|p| PageEntry { id: p.id.clone(), style: p.style, bookmarked: p.bookmarked }).collect();
+        write_atomically(&dir.join("notebook.json"), &serde_json::to_vec_pretty(&NotebookFile { version: 1, kind: book.kind, pages })?)
+    }
+
+    /// Moves a notebook's files to `<data>/trash`; they are not destroyed.
+    pub fn trash(&self, library: &mut Library, id: &str) -> io::Result<()> {
+        let trash = self.root.join("trash");
+        fs::create_dir_all(&trash)?;
+        if self.dir(id).exists() {
+            fs::rename(self.dir(id), trash.join(id))?;
+        }
+        library.notebooks.retain(|n| n.id != id);
+        self.save("library.json", library)
+    }
+}
+
+fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(&tmp, path)
+}
+
+// ---- Ink files: "OIW1", stroke count, strokes. Little endian. -----------------------------------
+
+const MAGIC: &[u8; 4] = b"OIW1";
+
+pub fn encode(strokes: &[Arc<Stroke>]) -> Vec<u8> {
+    let mut out = MAGIC.to_vec();
+    out.extend((strokes.len() as u32).to_le_bytes());
+    for s in strokes {
+        // kind (255 = highlighter), line style, pressure level, one spare byte, nib angle
+        let (head, nib) = match s.tip {
+            Tip::Highlighter => ([255, 0, 0, 0], 0),
+            Tip::Pen { kind, line, pressure, nib } => ([kind as u8, line as u8, pressure, 0], nib),
+        };
+        out.extend(head);
+        out.extend(nib.to_le_bytes());
+        out.extend(s.color);
+        out.extend(s.width.to_le_bytes());
+        out.extend((s.pts.len() as u32).to_le_bytes());
+        for p in &s.pts {
+            for v in [p.x, p.y, p.pressure, p.t] {
+                out.extend(v.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+pub fn decode(bytes: &[u8]) -> io::Result<Vec<Arc<Stroke>>> {
+    fn damaged() -> io::Error {
+        io::Error::new(io::ErrorKind::InvalidData, "The ink file is damaged")
+    }
+    struct Reader<'a>(&'a [u8]);
+    impl Reader<'_> {
+        fn four(&mut self) -> io::Result<[u8; 4]> {
+            let (a, rest) = self.0.split_first_chunk::<4>().ok_or_else(damaged)?;
+            self.0 = rest;
+            Ok(*a)
+        }
+        fn float(&mut self) -> io::Result<f32> {
+            let v = f32::from_le_bytes(self.four()?);
+            if v.is_finite() { Ok(v) } else { Err(damaged()) }
+        }
+    }
+    let mut r = Reader(bytes);
+    if &r.four()? != MAGIC {
+        return Err(damaged());
+    }
+    let count = u32::from_le_bytes(r.four()?);
+    let mut strokes = vec![];
+    for _ in 0..count {
+        let [kind, line, pressure, _] = r.four()?;
+        let nib = i32::from_le_bytes(r.four()?);
+        let color = r.four()?;
+        let width = r.float()?;
+        let n = u32::from_le_bytes(r.four()?) as usize;
+        if n > r.0.len() / 16 {
+            return Err(damaged());
+        }
+        let mut pts = Vec::with_capacity(n);
+        for _ in 0..n {
+            pts.push(Pt { x: r.float()?, y: r.float()?, pressure: r.float()?, t: r.float()? });
+        }
+        // Unknown pens (from a newer version) open as the ballpoint.
+        let tip = if kind == 255 {
+            Tip::Highlighter
+        } else {
+            Tip::Pen {
+                kind: *PenType::ALL.get(kind as usize).unwrap_or(&PenType::Ballpoint),
+                line: *LineStyle::ALL.get(line as usize).unwrap_or(&LineStyle::Solid),
+                pressure,
+                nib,
+            }
+        };
+        strokes.push(Arc::new(Stroke::new(tip, color, width, pts)));
+    }
+    Ok(strokes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store(name: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("openink-test-{name}-{}", new_id()));
+        Store::new(dir).unwrap()
+    }
+
+    fn stroke(tip: Tip) -> Arc<Stroke> {
+        let pts = (0..5).map(|i| Pt { x: i as f32, y: 2.5, pressure: 0.25, t: 4.0 * i as f32 }).collect();
+        Arc::new(Stroke::new(tip, [1, 2, 3, 255], 1.35, pts))
+    }
+
+    #[test]
+    fn a_notebook_comes_back_as_it_was() {
+        let s = store("round");
+        let mut lib = Library::default();
+        let id = s.create(&mut lib, "Maths", None, Kind::Pages, PageStyle { template: Template::Grid, ..Default::default() }).unwrap();
+        let mut book = s.open(&id).unwrap();
+        let pen = Tip::Pen { kind: PenType::Brush, line: LineStyle::Dotted, pressure: 7, nib: 30 };
+        book.pages[0].strokes = vec![stroke(pen), stroke(Tip::Highlighter)];
+        book.pages[0].dirty = true;
+        book.pages.push(Page::new(PageStyle::default()));
+        s.save_notebook(&mut book).unwrap();
+
+        let again = s.open(&id).unwrap();
+        assert_eq!(again.pages.len(), 2);
+        assert_eq!(again.pages[0].style.template, Template::Grid);
+        assert_eq!(again.pages[0].strokes[0].tip, pen);
+        assert_eq!(again.pages[0].strokes[0].pts, book.pages[0].strokes[0].pts);
+        assert!(again.pages[0].strokes[1].is_highlighter());
+        assert_eq!(s.load::<Library>("library.json"), lib);
+        fs::remove_dir_all(s.root()).unwrap();
+    }
+
+    #[test]
+    fn damaged_ink_is_an_error_not_a_crash() {
+        let good = encode(&[stroke(Tip::Highlighter)]);
+        for n in 0..good.len() {
+            assert!(decode(&good[..n]).is_err());
+        }
+        let mut huge = good.clone();
+        huge[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(decode(&huge).is_err());
+    }
+
+    #[test]
+    fn a_damaged_library_is_kept() {
+        let s = store("damaged");
+        fs::write(s.root().join("library.json"), b"{oops").unwrap();
+        assert_eq!(s.load::<Library>("library.json"), Library::default());
+        assert!(fs::read_dir(s.root()).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().ends_with(".damaged")));
+        fs::remove_dir_all(s.root()).unwrap();
+    }
+
+    #[test]
+    fn deleting_a_folder_keeps_its_notebooks() {
+        let mut lib = Library::default();
+        lib.folders = vec![
+            Folder { id: "a".into(), ..Default::default() },
+            Folder { id: "b".into(), parent: Some("a".into()), ..Default::default() },
+        ];
+        lib.notebooks = vec![NotebookMeta { id: "n".into(), folder: Some("b".into()), ..Default::default() }];
+        lib.remove_folder("b");
+        assert_eq!(lib.notebooks[0].folder.as_deref(), Some("a"));
+    }
+
+    /// Not a check: writes a "Demo" notebook with every pen into OPENINK_DATA.
+    /// `cargo test make_demo -- --ignored`
+    #[test]
+    #[ignore]
+    fn make_demo() {
+        let root = std::env::var_os("OPENINK_DATA").expect("set OPENINK_DATA to a folder for trying things out");
+        let s = Store::new(root.into()).unwrap();
+        let mut lib = s.load::<Library>("library.json");
+        let id = s.create(&mut lib, "Demo", None, Kind::Pages, PageStyle { template: Template::Ruled, ..Default::default() }).unwrap();
+        let mut book = s.open(&id).unwrap();
+        let wave = |tip: Tip, color: Rgba, width: f32, y: f32| {
+            let pts = (0..=300)
+                .map(|i| {
+                    let k = i as f32 / 300.0;
+                    Pt { x: 60.0 + 470.0 * k, y: y + 12.0 * (k * 40.0).sin(), pressure: (k * std::f32::consts::PI).sin(), t: i as f32 * 5.0 }
+                })
+                .collect();
+            Arc::new(Stroke::new(tip, color, width, pts))
+        };
+        let strokes = &mut book.pages[0].strokes;
+        let mut y = 100.0;
+        for kind in PenType::ALL {
+            let color = [[0x1B, 0x1B, 0x1F, 255], [0x3B, 0x5B, 0xDB, 255], [0xE0, 0x31, 0x31, 255], [0x2F, 0x9E, 0x44, 255]][kind as usize];
+            strokes.push(wave(Tip::Pen { kind, line: LineStyle::Solid, pressure: kind.start_pressure(), nib: 45 }, color, kind.widths().2[1], y));
+            y += 60.0;
+        }
+        for line in &LineStyle::ALL[1..] {
+            strokes.push(wave(Tip::Pen { kind: PenType::Ballpoint, line: *line, pressure: 5, nib: 45 }, [0x1B, 0x1B, 0x1F, 255], 2.2, y));
+            y += 60.0;
+        }
+        // Over the first line, and crossing itself: the line under it must stay black.
+        strokes.push(wave(Tip::Highlighter, [0xF5, 0x9F, 0x00, 0x60], 16.0, 104.0));
+        book.pages[0].dirty = true;
+        book.pages.push(Page::new(PageStyle { template: Template::Grid, paper: [0x16, 0x17, 0x1B, 255], ..Default::default() }));
+        let light = [0xF1, 0xF3, 0xF5, 255];
+        book.pages[1].strokes.push(wave(Tip::Pen { kind: PenType::Fountain, line: LineStyle::Solid, pressure: 5, nib: 45 }, light, 2.6, 100.0));
+        book.pages[1].strokes.push(wave(Tip::Highlighter, [0xFF, 0xD4, 0x3B, 0x60], 16.0, 104.0));
+        s.save_notebook(&mut book).unwrap();
+    }
+}

@@ -1,0 +1,349 @@
+//! Openink for Windows: the window, switching between library and notebook, saving in the background.
+//! Start with AGENTS.md for how the parts fit together.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod canvas;
+mod editor_ui;
+mod gpu;
+mod ink;
+mod library_ui;
+mod model;
+mod pen;
+mod sym;
+mod theme;
+
+use canvas::{Canvas, Tools};
+use eframe::egui::{self, CursorIcon, Event, PointerButton, Rect, ViewportCommand, pos2};
+use model::{Id, Library, Notebook, Store};
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, mpsc};
+use theme::{Colors, ThemeMode};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: ThemeMode,
+    pub pure_black: bool,
+    pub tools: Tools,
+    /// The editor's settings bar under the tools is folded away.
+    pub tool_bar_closed: bool,
+}
+
+/// What the screens may use and change. Set `library_changed` after changing `library`.
+pub struct Cx<'a> {
+    pub store: &'a Store,
+    pub library: &'a mut Library,
+    pub settings: &'a mut Settings,
+    pub colors: Colors,
+    pub gpu: &'a gpu::Renderer,
+    pub library_changed: &'a mut bool,
+}
+
+/// What a screen asks the app to do next.
+pub enum Action {
+    Open(Id),
+    BackToLibrary,
+}
+
+/// Writes notebooks on its own thread, so saving never holds up the pen.
+struct Saver {
+    jobs: Option<mpsc::Sender<Notebook>>,
+    errors: mpsc::Receiver<String>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Saver {
+    fn new(root: std::path::PathBuf) -> Saver {
+        let (jobs, inbox) = mpsc::channel::<Notebook>();
+        let (report, errors) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            for mut book in inbox {
+                if let Err(e) = Store::new(root.clone()).and_then(|s| s.save_notebook(&mut book)) {
+                    let _ = report.send(e.to_string());
+                }
+            }
+        });
+        Saver { jobs: Some(jobs), errors, thread: Some(thread) }
+    }
+
+    fn save(&self, book: &mut Notebook) {
+        // Strokes are shared, so the copy is small.
+        if self.jobs.as_ref().is_some_and(|j| j.send(book.clone()).is_ok()) {
+            book.pages.iter_mut().for_each(|p| p.dirty = false);
+        }
+    }
+
+    /// Waits until everything is on disk.
+    fn finish(&mut self) {
+        self.jobs = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct App {
+    store: Store,
+    library: Library,
+    settings: Settings,
+    saved_settings: Settings,
+    saver: Saver,
+    gpu: gpu::Renderer,
+    canvas: Option<Canvas>,
+    library_ui: library_ui::LibraryUi,
+    editor_ui: editor_ui::EditorUi,
+    /// Pen packets of this frame.
+    pen: Vec<pen::Sample>,
+    pen_erases: bool,
+    applied: Option<Colors>,
+    unsaved_since: Option<f64>,
+    error: Option<String>,
+    /// For checking the look without a person: OPENINK_SHOT=<png path> saves a picture and quits.
+    shot: Option<std::path::PathBuf>,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext) -> std::io::Result<App> {
+        theme::install(&cc.egui_ctx);
+        // Ctrl +/- would zoom the buttons; here they are for the paper.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(cc)
+            && let raw_window_handle::RawWindowHandle::Win32(w) = handle.as_raw()
+        {
+            pen::attach(w.hwnd.get(), cc.egui_ctx.clone());
+        }
+        let store = Store::new(Store::default_root())?;
+        let settings: Settings = store.load("settings.json");
+        let mut app = App {
+            library: store.load("library.json"),
+            saver: Saver::new(store.root().to_owned()),
+            store,
+            saved_settings: settings.clone(),
+            settings,
+            gpu: Default::default(),
+            canvas: None,
+            library_ui: Default::default(),
+            editor_ui: Default::default(),
+            pen: vec![],
+            pen_erases: false,
+            applied: None,
+            unsaved_since: None,
+            error: None,
+            shot: std::env::var_os("OPENINK_SHOT").map(Into::into),
+        };
+        // OPENINK_OPEN=<title>: start in that notebook (for checking).
+        if let Ok(title) = std::env::var("OPENINK_OPEN")
+            && let Some(id) = app.library.notebooks.iter().find(|n| n.title == title).map(|n| n.id.clone())
+        {
+            app.act(Action::Open(id));
+        }
+        Ok(app)
+    }
+
+    fn colors(&self, ctx: &egui::Context) -> Colors {
+        let dark = match self.settings.theme {
+            ThemeMode::System => ctx.system_theme() != Some(egui::Theme::Light),
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+        };
+        if !dark { theme::LIGHT } else if self.settings.pure_black { theme::BLACK } else { theme::DARK }
+    }
+
+    fn act(&mut self, action: Action) {
+        self.save_book();
+        match action {
+            Action::BackToLibrary => self.canvas = None,
+            Action::Open(id) => {
+                // The file may still be on its way to the disk.
+                self.saver.finish();
+                self.saver = Saver::new(self.store.root().to_owned());
+                match self.store.open(&id) {
+                    Ok(book) => self.canvas = Some(Canvas::new(book)),
+                    Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
+                }
+            }
+        }
+    }
+
+    fn save_book(&mut self) {
+        self.unsaved_since = None;
+        let Some(canvas) = &mut self.canvas else { return };
+        if !canvas.book.pages.iter().any(|p| p.dirty) && !canvas.take_changed() {
+            return;
+        }
+        canvas.take_changed();
+        self.saver.save(&mut canvas.book);
+        if let Some(meta) = self.library.notebook_mut(&canvas.book.id) {
+            meta.modified = model::now_ms();
+            meta.pages = canvas.book.pages.len();
+        }
+        self.save_library();
+    }
+
+    fn save_library(&mut self) {
+        if let Err(e) = self.store.save("library.json", &self.library) {
+            self.error = Some(format!("The library couldn't be saved: {e}"));
+        }
+    }
+
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if let Some(canvas) = &mut self.canvas {
+            if canvas.take_changed() {
+                // Remember that there is something to save even if only a bookmark changed.
+                let page = canvas.current_page();
+                canvas.book.pages[page].dirty = true;
+                self.unsaved_since.get_or_insert(now);
+            }
+            if self.unsaved_since.is_some_and(|t| now - t > 1.0) && !canvas.is_busy() {
+                self.save_book();
+            } else if self.unsaved_since.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+            }
+        }
+        if self.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
+            self.saved_settings = self.settings.clone();
+            if let Err(e) = self.store.save("settings.json", &self.settings) {
+                self.error = Some(format!("The settings couldn't be saved: {e}"));
+            }
+        }
+        if let Ok(e) = self.saver.errors.try_recv() {
+            if let Some(c) = &mut self.canvas {
+                c.book.pages.iter_mut().for_each(|p| p.dirty = true);
+            }
+            self.error = Some(format!("Your last changes couldn't be saved: {e}"));
+        }
+    }
+
+    fn error_box(&mut self, ctx: &egui::Context) {
+        let Some(message) = self.error.clone() else { return };
+        egui::Window::new("Something went wrong").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(message);
+            if ui.button("OK").clicked() {
+                self.error = None;
+            }
+        });
+    }
+
+    /// The hollow ring instead of the mouse arrow, over everything else.
+    fn ring(&self, ctx: &egui::Context, canvas_rect: Option<Rect>, c: &Colors) {
+        let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+        let over_paper = canvas_rect.is_some_and(|r| r.contains(pos))
+            && ctx.layer_id_at(pos).is_none_or(|l| l.order == egui::Order::Background);
+        let ring = match (&self.canvas, canvas_rect) {
+            (Some(canvas), Some(r)) if over_paper || canvas.is_busy() => canvas.ring(&self.settings.tools, pos, r, c, self.pen_erases),
+            _ => Some((canvas::RING_RADIUS, c.dark)),
+        };
+        if let Some((radius, dark)) = ring {
+            let layer = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("ring"));
+            canvas::paint_ring(&ctx.layer_painter(layer), pos, radius, dark);
+        }
+    }
+
+    fn take_shot(&mut self, ctx: &egui::Context) {
+        if self.shot.is_none() {
+            return;
+        }
+        ctx.request_repaint();
+        // A few frames for fonts and layout to settle.
+        if ctx.cumulative_frame_nr() == 20 {
+            let path = self.shot.clone().unwrap();
+            let done = ctx.clone();
+            let callback = egui::ScreenshotCallback::new(move |image: Arc<egui::ColorImage>| {
+                let [w, h] = image.resolution();
+                let bytes: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_array()).collect();
+                if let Err(e) = save_png(&path, w as u32, h as u32, &bytes) {
+                    eprintln!("screenshot: {e}");
+                }
+                done.send_viewport_cmd(ViewportCommand::Close);
+            });
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(callback));
+        }
+    }
+}
+
+fn save_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), png::EncodingError> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header()?.write_image_data(rgba)
+}
+
+impl eframe::App for App {
+    /// Replaces egui's rough idea of the pen with our packets, hovering included.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.pen = pen::drain();
+        let Some(last) = self.pen.last() else { return };
+        self.pen_erases = last.barrel || last.eraser;
+        raw.events.retain(|e| !matches!(e, Event::Touch { .. } | Event::PointerMoved(_) | Event::PointerButton { .. } | Event::PointerGone));
+        let (ppp, modifiers) = (ctx.pixels_per_point(), ctx.input(|i| i.modifiers));
+        for s in &self.pen {
+            let pos = pos2(s.x / ppp, s.y / ppp);
+            let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers };
+            match s.phase {
+                pen::Phase::Hover | pen::Phase::Move => raw.events.push(Event::PointerMoved(pos)),
+                pen::Phase::Down => raw.events.extend([Event::PointerMoved(pos), button(true)]),
+                pen::Phase::Up => raw.events.push(button(false)),
+                pen::Phase::Leave => raw.events.push(Event::PointerGone),
+            }
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let c = self.colors(&ctx);
+        if self.applied != Some(c) {
+            theme::apply(&ctx, &c);
+            self.applied = Some(c);
+        }
+        let rect = ctx.content_rect();
+        ui.painter().rect_filled(rect, 0.0, c.bg);
+        let mut library_changed = false;
+        let mut cx = Cx {
+            store: &self.store,
+            library: &mut self.library,
+            settings: &mut self.settings,
+            colors: c,
+            gpu: &self.gpu,
+            library_changed: &mut library_changed,
+        };
+        let mut paper = None;
+        let action = if let Some(canvas) = &mut self.canvas {
+            let r = self.editor_ui.paper_rect(rect);
+            paper = Some(r);
+            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, &self.gpu);
+            self.editor_ui.show(ui, rect, canvas, &mut cx)
+        } else {
+            self.library_ui.show(ui, rect, &mut cx)
+        };
+        if library_changed {
+            self.save_library();
+        }
+        if let Some(a) = action {
+            self.act(a);
+        }
+        self.autosave(&ctx);
+        self.error_box(&ctx);
+        self.ring(&ctx, paper, &c);
+        self.take_shot(&ctx);
+    }
+
+    /// The arrow never shows, whatever a widget asked for.
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        output.platform_output.cursor_icon = CursorIcon::None;
+    }
+
+    fn on_exit(&mut self, _: Option<&glow::Context>) {
+        self.save_book();
+        self.saver.finish();
+    }
+}
+
+fn main() -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default().with_title("Openink").with_inner_size([1280.0, 800.0]).with_min_inner_size([720.0, 480.0]);
+    if std::env::var_os("OPENINK_ON_TOP").is_some() {
+        viewport = viewport.with_always_on_top();
+    }
+    let options = eframe::NativeOptions { viewport, renderer: eframe::Renderer::Glow, ..Default::default() };
+    eframe::run_native("Openink", options, Box::new(|cc| Ok(Box::new(App::new(cc)?))))
+}

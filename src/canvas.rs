@@ -1,0 +1,1177 @@
+//! The open notebook on screen: paper, scrolling and zoom, the drawing tools, undo and the ring.
+//! No buttons here; the bars in `editor_ui.rs` call the public functions.
+//!
+//! Three kinds of coordinates:
+//! - page: points, from a page's top left corner. Strokes are stored in these.
+//! - world: points, all pages stacked (or the endless canvas itself).
+//! - screen: egui's logical pixels. `View` turns world into screen.
+
+use crate::gpu::{Batch, Renderer};
+use crate::ink::{self, Bounds, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle, PenType, Pt, Rgba, Stroke, Tip};
+use crate::model::{Kind, Notebook, Page, PageStyle, Template};
+use crate::pen::{Phase, Sample};
+use crate::theme::Colors;
+use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Tool {
+    #[default]
+    Pen,
+    Highlighter,
+    Eraser,
+    Lasso,
+}
+
+/// Three width circles, which one is picked, and a width outside them (from a favourite pen).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Widths {
+    pub values: [f32; 3],
+    pub selected: usize,
+    pub custom: Option<f32>,
+}
+
+impl Widths {
+    fn new(values: [f32; 3]) -> Widths {
+        Widths { values, selected: 1, custom: None }
+    }
+
+    pub fn current(&self) -> f32 {
+        self.custom.unwrap_or(self.values[self.selected.min(2)])
+    }
+
+    pub fn pick(&mut self, i: usize) {
+        self.selected = i;
+        self.custom = None;
+    }
+
+    /// Changes the picked circle's number.
+    pub fn set_current(&mut self, width: f32) {
+        match &mut self.custom {
+            Some(c) => *c = width,
+            None => self.values[self.selected.min(2)] = width,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PenSettings {
+    pub color: Rgba,
+    pub widths: Widths,
+    pub pressure: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum EraserFilter {
+    #[default]
+    All,
+    InkOnly,
+    HighlighterOnly,
+}
+
+/// Eraser radius on screen (the same at any zoom): small, medium, large.
+pub const ERASER_RADII: [f32; 3] = [5.0, 11.0, 22.0];
+
+pub const INK_LIGHT: [Rgba; 6] = [
+    [0x1B, 0x1B, 0x1F, 255],
+    [0x3B, 0x5B, 0xDB, 255],
+    [0xE0, 0x31, 0x31, 255],
+    [0x2F, 0x9E, 0x44, 255],
+    [0xF5, 0x9F, 0x00, 255],
+    [0x9C, 0x36, 0xB5, 255],
+];
+pub const INK_DARK: [Rgba; 6] = [
+    [0xF1, 0xF3, 0xF5, 255],
+    [0x74, 0xC0, 0xFC, 255],
+    [0xFF, 0x87, 0x87, 255],
+    [0x69, 0xDB, 0x7C, 255],
+    [0xFF, 0xD4, 0x3B, 255],
+    [0xDA, 0x77, 0xF2, 255],
+];
+
+/// What the tools remember; saved with the app's settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub tool: Tool,
+    pub pen: PenType,
+    /// By `PenType as usize`.
+    pub pens: [PenSettings; 4],
+    pub line: LineStyle,
+    /// The calligraphy nib, in degrees.
+    pub nib: i32,
+    pub highlighter_color: Rgba,
+    pub highlighter_widths: Widths,
+    pub eraser_whole: bool,
+    pub eraser_size: usize,
+    pub eraser_filter: EraserFilter,
+    pub back_to_pen_after_erasing: bool,
+    pub lasso_rectangle: bool,
+    pub lasso_touch: bool,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Tools {
+            tool: Tool::Pen,
+            pen: PenType::Ballpoint,
+            pens: PenType::ALL.map(|p| PenSettings { color: INK_LIGHT[0], widths: Widths::new(p.widths().2), pressure: p.start_pressure() }),
+            line: LineStyle::Solid,
+            nib: 45,
+            highlighter_color: INK_LIGHT[4],
+            highlighter_widths: Widths::new(HIGHLIGHTER_WIDTHS.2),
+            eraser_whole: false,
+            eraser_size: 1,
+            eraser_filter: EraserFilter::All,
+            back_to_pen_after_erasing: true,
+            lasso_rectangle: false,
+            lasso_touch: false,
+        }
+    }
+}
+
+impl Tools {
+    pub fn pen_settings(&mut self) -> &mut PenSettings {
+        &mut self.pens[self.pen as usize]
+    }
+
+    fn eraser_radius(&self) -> f32 {
+        ERASER_RADII[self.eraser_size.min(2)]
+    }
+
+    /// Tip, colour and width of the next stroke. A mouse has no pressure: it draws at full width.
+    fn brush(&self, mouse: bool) -> (Tip, Rgba, f32) {
+        if self.tool == Tool::Highlighter {
+            let [r, g, b, _] = self.highlighter_color;
+            return (Tip::Highlighter, [r, g, b, HIGHLIGHTER_ALPHA], self.highlighter_widths.current());
+        }
+        let p = &self.pens[self.pen as usize];
+        let tip = Tip::Pen { kind: self.pen, line: self.line, pressure: if mouse { 0 } else { p.pressure }, nib: self.nib };
+        (tip, p.color, p.widths.current())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct View {
+    /// Screen pixels per point.
+    scale: f32,
+    /// World point at the canvas's top left corner.
+    origin: Vec2,
+}
+
+enum Undo {
+    Strokes { page: String, strokes: Vec<Arc<Stroke>> },
+    /// The whole page list (adding, deleting, new paper). Strokes are shared, so this is small.
+    Pages(Vec<Page>),
+}
+
+enum Gesture {
+    Draw { page: usize, stroke: Stroke, start_ms: f64 },
+    Erase { page: usize, before: Vec<Arc<Stroke>>, last: [f32; 2], from_button: bool },
+    Lasso { page: usize, points: Vec<[f32; 2]> },
+    MoveSelection { last: Pos2 },
+    Pan { last: Pos2 },
+}
+
+pub struct Selection {
+    pub page: usize,
+    pub strokes: Vec<Arc<Stroke>>,
+    bounds: Bounds,
+    /// How far it has been dragged but not yet put down, in points.
+    offset: Vec2,
+}
+
+/// What the pointer did, from the pen or the mouse alike. Screen coordinates.
+struct Input {
+    phase: Phase,
+    pos: Pos2,
+    pressure: f32,
+    erase: bool,
+    mouse: bool,
+    time_ms: f64,
+}
+
+const PAGE_GAP: f32 = 28.0;
+/// Free space beside a page at 100 %, on screen.
+const MARGIN: f32 = 24.0;
+const MIN_ZOOM: f32 = 0.35;
+const MAX_ZOOM: f32 = 6.0;
+const UNDO_STEPS: usize = 200;
+
+pub struct Canvas {
+    pub book: Notebook,
+    pub selection: Option<Selection>,
+    /// Shown dark: light paper turns dark and dark ink light. Stored colours stay as they are.
+    pub view_only: bool,
+    pub zoom_locked: bool,
+    /// When the view last moved (egui time), for the page/zoom chip.
+    pub moved_at: f64,
+    changed: bool,
+    view: Option<View>,
+    size: Vec2,
+    top: f32,
+    undo: Vec<Undo>,
+    redo: Vec<Undo>,
+    gesture: Option<Gesture>,
+    /// The pen went down on a button, not on the paper: leave it alone until it lifts.
+    pen_elsewhere: bool,
+    tool_before_erasing: Option<Tool>,
+    clipboard: Vec<Arc<Stroke>>,
+}
+
+impl Canvas {
+    pub fn new(book: Notebook) -> Canvas {
+        Canvas {
+            book,
+            selection: None,
+            view_only: false,
+            zoom_locked: false,
+            moved_at: f64::NEG_INFINITY,
+            changed: false,
+            view: None,
+            size: Vec2::ZERO,
+            top: 0.0,
+            undo: vec![],
+            redo: vec![],
+            gesture: None,
+            pen_elsewhere: false,
+            tool_before_erasing: None,
+            clipboard: vec![],
+        }
+    }
+
+    // ---- For the bars -------------------------------------------------------------------------
+
+    /// True once after something changed that needs saving.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.gesture.is_some()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(u) = self.undo.pop() {
+            let back = self.swap(u);
+            self.redo.extend(back);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(r) = self.redo.pop() {
+            let back = self.swap(r);
+            self.undo.extend(back);
+        }
+    }
+
+    /// 1.0 = the page fits the width.
+    pub fn zoom(&self) -> f32 {
+        self.view.map_or(1.0, |v| v.scale / self.fit_scale())
+    }
+
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom_at(pos2(self.size.x / 2.0, (self.top + self.size.y) / 2.0), zoom / self.zoom());
+    }
+
+    /// Shows the whole current page.
+    pub fn fit_page(&mut self) {
+        let i = self.current_page();
+        let height = self.book.pages[i].style.height;
+        let scale = ((self.size.y - self.top - 2.0 * MARGIN) / height).min(self.fit_scale());
+        self.set_zoom(scale / self.fit_scale());
+        self.go_to_page(i);
+    }
+
+    pub fn current_page(&self) -> usize {
+        let Some(v) = self.view else { return 0 };
+        let middle = v.origin.y + (self.top + self.size.y) / 2.0 / v.scale;
+        let tops = self.tops();
+        tops.iter().rposition(|t| *t - PAGE_GAP / 2.0 <= middle).unwrap_or(0)
+    }
+
+    pub fn go_to_page(&mut self, i: usize) {
+        let tops = self.tops();
+        if let (Some(v), Some(y)) = (&mut self.view, tops.get(i)) {
+            v.origin.y = y - (self.top + 12.0) / v.scale;
+        }
+        self.keep_in_view();
+    }
+
+    /// Adds a page like page `after` right behind it.
+    pub fn add_page(&mut self, after: usize) {
+        self.remember_pages();
+        let style = self.book.pages[after].style;
+        self.book.pages.insert(after + 1, Page::new(style));
+        self.touch();
+        self.go_to_page(after + 1);
+    }
+
+    pub fn delete_page(&mut self, i: usize) {
+        if self.book.pages.len() < 2 || i >= self.book.pages.len() {
+            return;
+        }
+        self.remember_pages();
+        self.selection = None;
+        self.book.pages.remove(i);
+        self.touch();
+        self.keep_in_view();
+    }
+
+    pub fn clear_page(&mut self, i: usize) {
+        self.selection = None;
+        self.replace_strokes(i, vec![]);
+    }
+
+    pub fn set_page_style(&mut self, i: usize, style: PageStyle) {
+        self.remember_pages();
+        self.book.pages[i].style = style;
+        self.touch();
+    }
+
+    pub fn toggle_bookmark(&mut self, i: usize) {
+        self.book.pages[i].bookmarked ^= true;
+        self.touch();
+    }
+
+    pub fn paper_is_dark(&self) -> bool {
+        self.book.pages.get(self.current_page()).is_some_and(|p| p.style.is_dark())
+    }
+
+    /// Where the selection is on screen, for the bar beside it.
+    pub fn selection_rect(&self, canvas: Rect) -> Option<Rect> {
+        let (s, v) = (self.selection.as_ref()?, self.view?);
+        let at = self.page_origin(s.page) + s.offset;
+        let b = s.bounds;
+        let to = |x: f32, y: f32| canvas.min + (at + vec2(x, y) - v.origin) * v.scale;
+        Some(Rect::from_min_max(to(b.x0, b.y0), to(b.x1, b.y1)))
+    }
+
+    pub fn delete_selection(&mut self) {
+        if let Some(s) = self.selection.take() {
+            let left = self.without(&s);
+            self.replace_strokes(s.page, left);
+        }
+    }
+
+    pub fn copy_selection(&mut self) {
+        if let Some(s) = &self.selection {
+            self.clipboard = s.strokes.clone();
+        }
+    }
+
+    pub fn can_paste(&self) -> bool {
+        !self.clipboard.is_empty()
+    }
+
+    pub fn paste(&mut self) {
+        let copies = self.clipboard.clone();
+        self.insert_selected(self.current_page(), copies, 12.0);
+    }
+
+    pub fn duplicate_selection(&mut self) {
+        if let Some(s) = &self.selection {
+            let (page, copies) = (s.page, s.strokes.clone());
+            self.insert_selected(page, copies, 12.0);
+        }
+    }
+
+    /// Changes every selected stroke, e.g. its colour. The strokes get their shape rebuilt.
+    pub fn edit_selection(&mut self, change: impl Fn(&mut Stroke)) {
+        let Some(s) = self.selection.take() else { return };
+        let mut chosen = vec![];
+        let list = self.book.pages[s.page]
+            .strokes
+            .iter()
+            .map(|old| {
+                if !s.strokes.iter().any(|k| Arc::ptr_eq(k, old)) {
+                    return old.clone();
+                }
+                let mut new = (**old).clone();
+                change(&mut new);
+                new.reshape();
+                let new = Arc::new(new);
+                chosen.push(new.clone());
+                new
+            })
+            .collect();
+        self.replace_strokes(s.page, list);
+        self.select(s.page, chosen);
+    }
+
+    pub fn recolor_selection(&mut self, color: Rgba) {
+        self.edit_selection(|s| {
+            let alpha = s.color[3];
+            s.color = [color[0], color[1], color[2], alpha];
+        });
+    }
+
+    // ---- Changes ------------------------------------------------------------------------------
+
+    fn touch(&mut self) {
+        self.changed = true;
+    }
+
+    fn push_undo(&mut self, u: Undo) {
+        self.undo.push(u);
+        if self.undo.len() > UNDO_STEPS {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    fn remember_pages(&mut self) {
+        self.push_undo(Undo::Pages(self.book.pages.clone()));
+    }
+
+    /// Puts an old state back and returns the one it replaced.
+    fn swap(&mut self, u: Undo) -> Option<Undo> {
+        self.selection = None;
+        self.gesture = None;
+        self.touch();
+        match u {
+            Undo::Strokes { page, strokes } => {
+                let p = self.book.pages.iter_mut().find(|p| p.id == page)?;
+                p.dirty = true;
+                Some(Undo::Strokes { page, strokes: std::mem::replace(&mut p.strokes, strokes) })
+            }
+            Undo::Pages(mut pages) => {
+                // A page that comes back may have lost its file since.
+                pages.iter_mut().for_each(|p| p.dirty = true);
+                Some(Undo::Pages(std::mem::replace(&mut self.book.pages, pages)))
+            }
+        }
+    }
+
+    fn replace_strokes(&mut self, page: usize, strokes: Vec<Arc<Stroke>>) {
+        let Some(p) = self.book.pages.get_mut(page) else { return };
+        let before = std::mem::replace(&mut p.strokes, strokes);
+        p.dirty = true;
+        let page = p.id.clone();
+        self.push_undo(Undo::Strokes { page, strokes: before });
+        self.touch();
+    }
+
+    fn without(&self, s: &Selection) -> Vec<Arc<Stroke>> {
+        let page = &self.book.pages[s.page];
+        page.strokes.iter().filter(|k| !s.strokes.iter().any(|c| Arc::ptr_eq(c, k))).cloned().collect()
+    }
+
+    fn select(&mut self, page: usize, strokes: Vec<Arc<Stroke>>) {
+        let mut bounds = Bounds::EMPTY;
+        strokes.iter().for_each(|s| bounds.union(&s.bounds));
+        self.selection = (!strokes.is_empty()).then_some(Selection { page, strokes, bounds, offset: Vec2::ZERO });
+    }
+
+    fn insert_selected(&mut self, page: usize, strokes: Vec<Arc<Stroke>>, shift: f32) {
+        if strokes.is_empty() {
+            return;
+        }
+        let moved: Vec<_> = strokes
+            .iter()
+            .map(|s| {
+                let mut s = (**s).clone();
+                s.translate(shift, shift);
+                Arc::new(s)
+            })
+            .collect();
+        let mut list = self.book.pages[page].strokes.clone();
+        list.extend(moved.iter().cloned());
+        self.replace_strokes(page, list);
+        self.select(page, moved);
+    }
+
+    /// Puts a dragged selection down where it is now.
+    fn drop_selection(&mut self) {
+        let Some(s) = &self.selection else { return };
+        let by = s.offset;
+        if by != Vec2::ZERO {
+            self.edit_selection(|s| {
+                for p in &mut s.pts {
+                    p.x += by.x;
+                    p.y += by.y;
+                }
+            });
+        }
+    }
+
+    // ---- Layout -------------------------------------------------------------------------------
+
+    fn endless(&self) -> bool {
+        self.book.kind == Kind::Canvas
+    }
+
+    fn fit_scale(&self) -> f32 {
+        if self.endless() {
+            return 1.0;
+        }
+        let widest = self.book.pages.iter().map(|p| p.style.width).fold(1.0, f32::max);
+        ((self.size.x - 2.0 * MARGIN) / widest).max(0.05)
+    }
+
+    /// World y of every page's top edge.
+    fn tops(&self) -> Vec<f32> {
+        let mut y = 0.0;
+        self.book
+            .pages
+            .iter()
+            .map(|p| {
+                let top = y;
+                y += p.style.height + PAGE_GAP;
+                top
+            })
+            .collect()
+    }
+
+    /// Pages are centred on world x = 0.
+    fn page_origin(&self, i: usize) -> Vec2 {
+        if self.endless() {
+            return Vec2::ZERO;
+        }
+        vec2(-self.book.pages[i].style.width / 2.0, self.tops()[i])
+    }
+
+    fn page_at(&self, world: Vec2) -> Option<usize> {
+        if self.endless() {
+            return Some(0);
+        }
+        let tops = self.tops();
+        self.book.pages.iter().enumerate().position(|(i, p)| {
+            world.x.abs() <= p.style.width / 2.0 && world.y >= tops[i] && world.y <= tops[i] + p.style.height
+        })
+    }
+
+    /// Stops the pages from being scrolled off the screen.
+    fn keep_in_view(&mut self) {
+        if self.endless() {
+            return;
+        }
+        let widest = self.book.pages.iter().map(|p| p.style.width).fold(1.0, f32::max);
+        let height = self.tops().last().copied().unwrap_or(0.0) + self.book.pages.last().map_or(0.0, |p| p.style.height);
+        let (size, top) = (self.size, self.top);
+        let Some(v) = &mut self.view else { return };
+        let shown = size / v.scale;
+        let side = MARGIN / v.scale;
+        v.origin.x = if widest + 2.0 * side <= shown.x + 0.5 {
+            -shown.x / 2.0
+        } else {
+            v.origin.x.clamp(-widest / 2.0 - side, widest / 2.0 + side - shown.x)
+        };
+        let first = -(top + 12.0) / v.scale;
+        // Room under the last page for the "Add page" button.
+        let last = (height + 110.0 / v.scale - shown.y).max(first);
+        v.origin.y = v.origin.y.clamp(first, last);
+    }
+
+    fn zoom_at(&mut self, at: Pos2, factor: f32) {
+        if self.zoom_locked {
+            return;
+        }
+        let fit = self.fit_scale();
+        let Some(v) = &mut self.view else { return };
+        let scale = (v.scale * factor).clamp(MIN_ZOOM * fit, MAX_ZOOM * fit);
+        v.origin += at.to_vec2() / v.scale - at.to_vec2() / scale;
+        v.scale = scale;
+        self.keep_in_view();
+    }
+
+    fn pan(&mut self, by: Vec2) {
+        if let Some(v) = &mut self.view {
+            v.origin -= by / v.scale;
+        }
+        self.keep_in_view();
+    }
+
+    // ---- One frame ----------------------------------------------------------------------------
+
+    /// Handles input and draws. `top`: how much of `rect` the bars cover at the top. `pen` holds the
+    /// packets since the last frame. Returns whether the pointer is over the paper area.
+    pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, top: f32, tools: &mut Tools, pen: &[Sample], c: &Colors, gpu: &Renderer) -> bool {
+        let new_size = rect.size() != self.size;
+        let zoom = self.zoom();
+        (self.size, self.top) = (rect.size(), top);
+        match self.view {
+            None => {
+                let scale = self.fit_scale();
+                let origin = if self.endless() { Vec2::ZERO } else { vec2(0.0, -(top + 12.0) / scale) };
+                self.view = Some(View { scale, origin });
+                self.keep_in_view();
+            }
+            // Keep the zoom relative to the window when that is resized.
+            Some(ref mut v) if new_size => {
+                let old = v.scale;
+                let scale = zoom * self.fit_scale();
+                let v = self.view.as_mut().unwrap();
+                v.origin.y = (v.origin.y + top / old) - top / scale;
+                v.scale = scale;
+                self.keep_in_view();
+            }
+            _ => {}
+        }
+
+        let response = ui.interact(rect, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
+        let over = response.contains_pointer();
+        let before = self.view.map(|v| (v.scale, v.origin));
+
+        self.keys(ui, tools);
+        self.wheel(ui, rect, over);
+        for input in self.inputs(ui, rect, &response, pen) {
+            self.handle(input, tools);
+        }
+        if self.view.map(|v| (v.scale, v.origin)) != before {
+            self.moved_at = ui.input(|i| i.time);
+        }
+
+        self.draw(ui, rect, tools, c, gpu);
+        self.add_page_button(ui, rect, c);
+        over
+    }
+
+    fn keys(&mut self, ui: &egui::Ui, tools: &mut Tools) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let pressed = |m: Modifiers, k: Key| ui.input_mut(|i| i.consume_key(m, k));
+        if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Z) || pressed(Modifiers::CTRL, Key::Y) {
+            self.redo();
+        }
+        if pressed(Modifiers::CTRL, Key::Z) {
+            self.undo();
+        }
+        if pressed(Modifiers::CTRL, Key::Num0) {
+            self.set_zoom(1.0);
+        }
+        if pressed(Modifiers::CTRL, Key::D) {
+            self.duplicate_selection();
+        }
+        // Windows sends Ctrl+C/X/V as these events, not as keys.
+        let (mut copy, mut cut, mut paste) = (false, false, false);
+        ui.input(|i| {
+            for e in &i.events {
+                match e {
+                    egui::Event::Copy => copy = true,
+                    egui::Event::Cut => cut = true,
+                    egui::Event::Paste(_) => paste = true,
+                    _ => {}
+                }
+            }
+        });
+        if copy || cut {
+            self.copy_selection();
+        }
+        if (cut || pressed(Modifiers::NONE, Key::Delete)) && !self.view_only {
+            self.delete_selection();
+        }
+        if paste && !self.view_only {
+            self.paste();
+        }
+        if pressed(Modifiers::NONE, Key::Escape) {
+            self.selection = None;
+        }
+        for (key, tool) in [(Key::P, Tool::Pen), (Key::H, Tool::Highlighter), (Key::E, Tool::Eraser), (Key::L, Tool::Lasso)] {
+            if pressed(Modifiers::NONE, key) {
+                tools.tool = tool;
+            }
+        }
+        let page = self.size.y - self.top;
+        for (key, by) in [(Key::PageDown, -0.9 * page), (Key::PageUp, 0.9 * page), (Key::ArrowDown, -60.0), (Key::ArrowUp, 60.0)] {
+            if pressed(Modifiers::NONE, key) {
+                self.pan(vec2(0.0, by));
+            }
+        }
+        if !self.endless() {
+            if pressed(Modifiers::NONE, Key::Home) {
+                self.go_to_page(0);
+            }
+            if pressed(Modifiers::NONE, Key::End) {
+                self.go_to_page(self.book.pages.len() - 1);
+            }
+        }
+    }
+
+    fn wheel(&mut self, ui: &egui::Ui, rect: Rect, over: bool) {
+        if !over || self.gesture.is_some() {
+            return;
+        }
+        let (scroll, zoom, at) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta(), i.pointer.hover_pos()));
+        if zoom != 1.0 {
+            self.zoom_at(at.unwrap_or(rect.center()) - rect.min.to_vec2(), zoom);
+        } else if scroll != Vec2::ZERO {
+            self.pan(scroll);
+        }
+    }
+
+    /// Pen packets if there are any, else what the mouse did.
+    fn inputs(&mut self, ui: &egui::Ui, rect: Rect, response: &egui::Response, pen: &[Sample]) -> Vec<Input> {
+        let ppp = ui.ctx().pixels_per_point();
+        let now = ui.input(|i| i.time) * 1000.0;
+        if !pen.is_empty() {
+            return pen
+                .iter()
+                .map(|s| Input {
+                    phase: s.phase,
+                    pos: pos2(s.x / ppp, s.y / ppp) - rect.min.to_vec2(),
+                    pressure: s.pressure,
+                    erase: s.barrel || s.eraser,
+                    mouse: false,
+                    time_ms: s.time_ms as f64,
+                })
+                .filter(|i| {
+                    // A pen that goes down on a bar or in a menu belongs to that.
+                    if i.phase == Phase::Down {
+                        let layer = ui.ctx().layer_id_at(i.pos + rect.min.to_vec2());
+                        self.pen_elsewhere = layer.is_some_and(|l| l != ui.layer_id()) || !Rect::from_min_size(Pos2::ZERO, rect.size()).contains(i.pos);
+                    }
+                    let mine = !self.pen_elsewhere;
+                    if matches!(i.phase, Phase::Up | Phase::Leave) {
+                        self.pen_elsewhere = false;
+                    }
+                    mine
+                })
+                .collect();
+        }
+        let Some(pos) = response.interact_pointer_pos().map(|p| p - rect.min.to_vec2()) else { return vec![] };
+        let space = ui.input(|i| i.key_down(Key::Space));
+        let input = |phase| Input { phase, pos, pressure: 0.5, erase: false, mouse: true, time_ms: now };
+        if response.dragged_by(PointerButton::Middle) || (space && response.dragged_by(PointerButton::Primary) && !matches!(self.gesture, Some(Gesture::Draw { .. }))) {
+            let by = response.drag_delta();
+            self.pan(by);
+            return vec![];
+        }
+        let (down, held, up) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released()));
+        let mut out = vec![];
+        if down {
+            out.push(input(Phase::Down));
+        } else if held {
+            out.push(input(Phase::Move));
+        }
+        if up {
+            out.push(input(Phase::Up));
+        }
+        out
+    }
+
+    fn handle(&mut self, i: Input, tools: &mut Tools) {
+        let Some(v) = self.view else { return };
+        let world = v.origin + i.pos.to_vec2() / v.scale;
+        match i.phase {
+            Phase::Down => {
+                self.finish(tools);
+                self.start(&i, world, tools);
+            }
+            Phase::Move => self.go_on(&i, world, tools),
+            Phase::Up | Phase::Leave => {
+                if i.phase == Phase::Up {
+                    self.go_on(&i, world, tools);
+                }
+                self.finish(tools);
+            }
+            Phase::Hover => {}
+        }
+    }
+
+    fn start(&mut self, i: &Input, world: Vec2, tools: &mut Tools) {
+        // Dragging beside the page scrolls.
+        let Some(page) = self.page_at(world).filter(|_| !self.view_only) else {
+            self.selection = None;
+            self.gesture = Some(Gesture::Pan { last: i.pos });
+            return;
+        };
+        let at = world - self.page_origin(page);
+        if i.erase && tools.tool != Tool::Eraser {
+            self.tool_before_erasing = Some(tools.tool);
+        }
+        if i.erase || tools.tool == Tool::Eraser {
+            self.selection = None;
+            let before = self.book.pages[page].strokes.clone();
+            self.gesture = Some(Gesture::Erase { page, before, last: [at.x, at.y], from_button: i.erase });
+            self.erase(page, [at.x, at.y], [at.x, at.y], tools);
+            return;
+        }
+        if tools.tool == Tool::Lasso {
+            if let Some(s) = &self.selection {
+                let (b, room) = (s.bounds, 6.0 / self.view.unwrap().scale);
+                if s.page == page && at.x >= b.x0 - room && at.x <= b.x1 + room && at.y >= b.y0 - room && at.y <= b.y1 + room {
+                    self.gesture = Some(Gesture::MoveSelection { last: i.pos });
+                    return;
+                }
+            }
+            self.selection = None;
+            self.gesture = Some(Gesture::Lasso { page, points: vec![[at.x, at.y]] });
+            return;
+        }
+        self.selection = None;
+        let (tip, color, width) = tools.brush(i.mouse);
+        let first = Pt { x: at.x, y: at.y, pressure: i.pressure, t: 0.0 };
+        self.gesture = Some(Gesture::Draw { page, stroke: Stroke::new(tip, color, width, vec![first]), start_ms: i.time_ms });
+    }
+
+    fn go_on(&mut self, i: &Input, world: Vec2, tools: &Tools) {
+        let scale = self.view.map_or(1.0, |v| v.scale);
+        let origin = match &self.gesture {
+            Some(Gesture::Draw { page, .. } | Gesture::Erase { page, .. } | Gesture::Lasso { page, .. }) => self.page_origin(*page),
+            _ => Vec2::ZERO,
+        };
+        let at = world - origin;
+        match &mut self.gesture {
+            Some(Gesture::Draw { stroke, start_ms, .. }) => {
+                let last = *stroke.pts.last().unwrap();
+                // Packets closer than half a pixel only add noise; keep the harder press.
+                if (at.x - last.x).hypot(at.y - last.y) * scale < 0.5 {
+                    let p = stroke.pts.last_mut().unwrap();
+                    p.pressure = p.pressure.max(i.pressure);
+                    return;
+                }
+                stroke.pts.push(Pt { x: at.x, y: at.y, pressure: i.pressure, t: (i.time_ms - *start_ms).max(0.0) as f32 });
+            }
+            Some(Gesture::Erase { page, last, .. }) => {
+                let (page, from) = (*page, *last);
+                *last = [at.x, at.y];
+                self.erase(page, from, [at.x, at.y], tools);
+            }
+            Some(Gesture::Lasso { points, .. }) => {
+                if tools.lasso_rectangle {
+                    let a = points[0];
+                    *points = vec![a, [at.x, a[1]], [at.x, at.y], [a[0], at.y]];
+                } else {
+                    points.push([at.x, at.y]);
+                }
+            }
+            Some(Gesture::MoveSelection { last }) => {
+                let by = (i.pos - *last) / scale;
+                *last = i.pos;
+                if let Some(s) = &mut self.selection {
+                    s.offset += by;
+                }
+            }
+            Some(Gesture::Pan { last }) => {
+                let by = i.pos - *last;
+                *last = i.pos;
+                self.pan(by);
+            }
+            None => {}
+        }
+    }
+
+    fn finish(&mut self, tools: &mut Tools) {
+        match self.gesture.take() {
+            Some(Gesture::Draw { page, mut stroke, .. }) => {
+                stroke.reshape();
+                let mut list = self.book.pages[page].strokes.clone();
+                list.push(Arc::new(stroke));
+                self.replace_strokes(page, list);
+            }
+            Some(Gesture::Erase { page, before, from_button, .. }) => {
+                let p = &mut self.book.pages[page];
+                let same = before.len() == p.strokes.len() && before.iter().zip(&p.strokes).all(|(a, b)| Arc::ptr_eq(a, b));
+                if !same {
+                    p.dirty = true;
+                    let page = p.id.clone();
+                    self.push_undo(Undo::Strokes { page, strokes: before });
+                    self.touch();
+                    if !from_button && tools.back_to_pen_after_erasing {
+                        tools.tool = Tool::Pen;
+                    }
+                }
+                self.tool_before_erasing = None;
+            }
+            Some(Gesture::Lasso { page, points }) => {
+                let hit = |s: &Stroke| {
+                    ink::inside(s, &points)
+                        || tools.lasso_touch && points.windows(2).any(|w| ink::touches(s, w[0], w[1], 0.0))
+                };
+                let chosen = self.book.pages[page].strokes.iter().filter(|s| hit(s)).cloned().collect();
+                self.select(page, chosen);
+            }
+            Some(Gesture::MoveSelection { .. }) => self.drop_selection(),
+            Some(Gesture::Pan { .. }) | None => {}
+        }
+    }
+
+    fn erase(&mut self, page: usize, from: [f32; 2], to: [f32; 2], tools: &Tools) {
+        let r = tools.eraser_radius() / self.view.map_or(1.0, |v| v.scale);
+        let strokes = &mut self.book.pages[page].strokes;
+        let may = |s: &Stroke| match tools.eraser_filter {
+            EraserFilter::All => true,
+            EraserFilter::InkOnly => !s.is_highlighter(),
+            EraserFilter::HighlighterOnly => s.is_highlighter(),
+        };
+        if !strokes.iter().any(|s| may(s) && ink::touches(s, from, to, r)) {
+            return;
+        }
+        let mut left = Vec::with_capacity(strokes.len() + 4);
+        for s in strokes.iter() {
+            if !may(s) {
+                left.push(s.clone());
+            } else if tools.eraser_whole {
+                if !ink::touches(s, from, to, r) {
+                    left.push(s.clone());
+                }
+            } else {
+                match ink::cut(s, from, to, r) {
+                    None => left.push(s.clone()),
+                    Some(pieces) => left.extend(pieces.into_iter().map(Arc::new)),
+                }
+            }
+        }
+        *strokes = left;
+    }
+
+    // ---- Drawing ------------------------------------------------------------------------------
+
+    fn draw(&mut self, ui: &egui::Ui, rect: Rect, tools: &Tools, c: &Colors, gpu: &Renderer) {
+        let v = self.view.unwrap();
+        let ppp = ui.ctx().pixels_per_point();
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, if c.dark { c.sidebar } else { c.bg });
+        let to_screen = |w: Vec2| rect.min + (w - v.origin) * v.scale;
+        let mut batches = vec![];
+        for i in 0..self.book.pages.len() {
+            let origin = self.page_origin(i);
+            let page = &self.book.pages[i];
+            let paper = if self.endless() {
+                rect
+            } else {
+                Rect::from_min_size(to_screen(origin), vec2(page.style.width, page.style.height) * v.scale)
+            };
+            if !paper.intersects(rect) {
+                continue;
+            }
+            draw_paper(&painter, paper, to_screen(origin), v.scale, &page.style, self.endless());
+            if page.bookmarked {
+                ribbon(&painter, paper);
+            }
+            let clip = paper.intersect(rect);
+            let batch = |key: String, strokes: Vec<Arc<Stroke>>, shift: Vec2| {
+                let at = to_screen(origin + shift);
+                Batch {
+                    key,
+                    strokes,
+                    offset: [at.x * ppp, at.y * ppp],
+                    scale: v.scale * ppp,
+                    clip: [clip.min.x * ppp, clip.min.y * ppp, clip.max.x * ppp, clip.max.y * ppp],
+                    dark_paper: page.style.is_dark(),
+                }
+            };
+            match &self.selection {
+                Some(s) if s.page == i && s.offset != Vec2::ZERO => {
+                    batches.push(batch(page.id.clone(), self.without(s), Vec2::ZERO));
+                    batches.push(batch("selection".into(), s.strokes.clone(), s.offset));
+                }
+                _ => batches.push(batch(page.id.clone(), page.strokes.clone(), Vec2::ZERO)),
+            }
+            if let Some(Gesture::Draw { page: p, stroke, .. }) = &self.gesture
+                && *p == i
+            {
+                let mut live = stroke.clone();
+                live.reshape();
+                batches.push(batch("live".into(), vec![Arc::new(live)], Vec2::ZERO));
+            }
+        }
+        gpu.paint(&painter, rect, batches);
+
+        let accent = egui::Stroke::new(1.5, c.primary);
+        if let Some(Gesture::Lasso { page, points }) = &self.gesture {
+            let origin = self.page_origin(*page);
+            let mut line: Vec<Pos2> = points.iter().map(|p| to_screen(origin + vec2(p[0], p[1]))).collect();
+            if tools.lasso_rectangle {
+                line.extend(line.first().copied());
+            }
+            painter.extend(egui::Shape::dashed_line(&line, accent, 6.0, 4.0));
+        }
+        if let Some(r) = self.selection_rect(rect) {
+            let r = r.expand(6.0);
+            let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            painter.extend(egui::Shape::dashed_line(&corners, accent, 6.0, 4.0));
+        }
+    }
+
+    fn add_page_button(&mut self, ui: &mut egui::Ui, rect: Rect, c: &Colors) {
+        if self.endless() || self.view_only {
+            return;
+        }
+        let v = self.view.unwrap();
+        let last = self.book.pages.len() - 1;
+        let bottom = self.page_origin(last).y + self.book.pages[last].style.height;
+        let y = rect.min.y + (bottom - v.origin.y) * v.scale + 52.0;
+        let button = Rect::from_center_size(pos2(rect.center().x, y), vec2(148.0, 44.0));
+        if !rect.contains_rect(button) {
+            return;
+        }
+        let r = ui.interact(button, ui.scope_id().with("add page"), egui::Sense::click());
+        let p = ui.painter();
+        p.rect(button, 22.0, if r.hovered() { c.field } else { c.card }, egui::Stroke::new(1.0, c.outline), egui::StrokeKind::Inside);
+        crate::theme::icon(p, pos2(button.left() + 28.0, y), crate::sym::Add, 20.0, c.primary, false);
+        p.text(pos2(button.left() + 46.0, y), egui::Align2::LEFT_CENTER, "Add page", crate::theme::button(), c.text);
+        if r.clicked() {
+            self.add_page(last);
+        }
+    }
+
+    /// The hollow ring that stands in for the mouse arrow. None: the pen is touching the paper.
+    /// Gives radius and whether it lies on something dark.
+    pub fn ring(&self, tools: &Tools, pos: Pos2, rect: Rect, c: &Colors, erase_button: bool) -> Option<(f32, bool)> {
+        let v = self.view?;
+        let page = self.page_at(v.origin + (pos - rect.min) / v.scale);
+        let dark = page.map_or(c.dark, |i| self.book.pages[i].style.is_dark());
+        let erasing = matches!(self.gesture, Some(Gesture::Erase { .. })) || erase_button || tools.tool == Tool::Eraser;
+        match &self.gesture {
+            Some(Gesture::Draw { .. }) => None,
+            _ if erasing && page.is_some() && !self.view_only => Some((tools.eraser_radius(), dark)),
+            _ => Some((RING_RADIUS, dark)),
+        }
+    }
+}
+
+pub const RING_RADIUS: f32 = 4.0;
+
+/// Draws the ring so that it can be seen on any background.
+pub fn paint_ring(painter: &egui::Painter, at: Pos2, radius: f32, on_dark: bool) {
+    let (line, halo) = if on_dark {
+        (Color32::from_gray(240), Color32::from_black_alpha(90))
+    } else {
+        (Color32::from_gray(40), Color32::from_white_alpha(130))
+    };
+    painter.circle_stroke(at, radius, egui::Stroke::new(3.0, halo));
+    painter.circle_stroke(at, radius, egui::Stroke::new(1.3, line));
+}
+
+/// A bookmarked page has a small red ribbon outside the paper, where it covers no writing.
+fn ribbon(p: &egui::Painter, paper: Rect) {
+    let (x, y) = (paper.right() + 3.0, paper.top() + 14.0);
+    let points = vec![pos2(x, y), pos2(x + 12.0, y), pos2(x + 12.0, y + 26.0), pos2(x + 6.0, y + 20.0), pos2(x, y + 26.0)];
+    p.add(egui::Shape::Path(egui::epaint::PathShape {
+        points,
+        closed: true,
+        fill: crate::theme::BOOKMARK,
+        stroke: egui::Stroke::NONE.into(),
+    }));
+}
+
+/// Paper colour and lines (canvas/PagePainter.kt). `origin`: page point 0,0 on screen.
+pub fn draw_paper(p: &egui::Painter, paper: Rect, origin: Pos2, scale: f32, style: &PageStyle, endless: bool) {
+    let [r, g, b, _] = style.paper;
+    p.rect_filled(paper, 0.0, Color32::from_rgb(r, g, b));
+    let dark = style.is_dark();
+    let (base, on_light, on_dark) = match style.template {
+        Template::Blank => return,
+        Template::Ruled => (24.0, Color32::from_rgb(0xC9, 0xD6, 0xEA), Color32::from_rgba_unmultiplied(0xB9, 0xC7, 0xE6, 0x66)),
+        Template::Grid => (18.0, Color32::from_rgb(0xDD, 0xE3, 0xEA), Color32::from_white_alpha(0x40)),
+        Template::Dotted => (18.0, Color32::from_rgb(0xAE, 0xB8, 0xC6), Color32::from_white_alpha(0x80)),
+    };
+    let color = if dark { on_dark } else { on_light };
+    let mut step = style.spacing(base);
+    // Thin the pattern out when it gets too dense to see.
+    let least = if endless { 12.0 } else { 3.0 };
+    while step * scale < least {
+        step *= 2.0;
+    }
+    let shown = paper.intersect(p.clip_rect());
+    let (x0, x1) = ((shown.left() - origin.x) / scale, (shown.right() - origin.x) / scale);
+    let (y0, y1) = ((shown.top() - origin.y) / scale, (shown.bottom() - origin.y) / scale);
+    let lines = |from: f32, to: f32, first: f32, end: f32| {
+        let k0 = ((from - first) / step).ceil();
+        let k0 = if endless { k0 } else { k0.max(0.0) };
+        (0..).map(move |k| first + (k0 + k as f32) * step).take_while(move |v| *v <= to && (endless || *v < end))
+    };
+    let ruled = style.template == Template::Ruled;
+    let top = if endless { 0.0 } else if ruled { 72.0 } else { step };
+    let bottom = style.height - if ruled { 24.0 } else { 0.0 };
+    let width = (style.stroke(if ruled { 0.6 } else { 0.5 }) * scale).max(1.0);
+    let line = egui::Stroke::new(width, color);
+    if style.template == Template::Dotted {
+        let radius = (style.stroke(0.9) * scale).max(0.6);
+        for y in lines(y0, y1, top, bottom) {
+            for x in lines(x0, x1, if endless { 0.0 } else { step }, style.width) {
+                p.circle_filled(origin + vec2(x, y) * scale, radius, color);
+            }
+        }
+        return;
+    }
+    for y in lines(y0, y1, top, bottom) {
+        p.hline(shown.x_range(), origin.y + y * scale, line);
+    }
+    if style.template == Template::Grid {
+        for x in lines(x0, x1, if endless { 0.0 } else { step }, style.width) {
+            p.vline(origin.x + x * scale, shown.y_range(), line);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn canvas() -> Canvas {
+        let mut c = Canvas::new(Notebook { id: "t".into(), kind: Kind::Pages, pages: vec![Page::new(PageStyle::default())] });
+        c.size = vec2(1200.0, 800.0);
+        c.view = Some(View { scale: 1.0, origin: Vec2::ZERO });
+        c
+    }
+
+    fn drag(c: &mut Canvas, tools: &mut Tools, points: &[(f32, f32)], erase: bool) {
+        let last = points.len() - 1;
+        for (k, &(x, y)) in points.iter().enumerate() {
+            let phase = if k == 0 { Phase::Down } else if k == last { Phase::Up } else { Phase::Move };
+            c.handle(Input { phase, pos: pos2(x, y), pressure: 0.5, erase, mouse: false, time_ms: k as f64 * 4.0 }, tools);
+        }
+    }
+
+    #[test]
+    fn draw_erase_undo_redo() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(10.0, 100.0), (100.0, 100.0), (200.0, 100.0)], false);
+        assert_eq!(c.book.pages[0].strokes.len(), 1);
+        // The side button erases while the pen tool stays picked.
+        drag(&mut c, &mut t, &[(100.0, 50.0), (100.0, 100.0), (100.0, 150.0)], true);
+        assert_eq!(c.book.pages[0].strokes.len(), 2);
+        assert_eq!(t.tool, Tool::Pen);
+        c.undo();
+        assert_eq!(c.book.pages[0].strokes.len(), 1);
+        c.undo();
+        assert!(c.book.pages[0].strokes.is_empty() && !c.can_undo());
+        c.redo();
+        c.redo();
+        assert_eq!(c.book.pages[0].strokes.len(), 2);
+        assert!(c.take_changed() && c.book.pages[0].dirty);
+    }
+
+    #[test]
+    fn lasso_moves_what_it_picked() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(50.0, 100.0), (60.0, 100.0), (70.0, 100.0)], false);
+        drag(&mut c, &mut t, &[(50.0, 400.0), (60.0, 400.0), (70.0, 400.0)], false);
+        t.tool = Tool::Lasso;
+        t.lasso_rectangle = true;
+        drag(&mut c, &mut t, &[(30.0, 80.0), (60.0, 90.0), (90.0, 120.0)], false);
+        assert_eq!(c.selection.as_ref().unwrap().strokes.len(), 1);
+        drag(&mut c, &mut t, &[(60.0, 100.0), (80.0, 100.0), (60.0, 130.0)], false);
+        let first = c.book.pages[0].strokes[0].pts[0];
+        assert_eq!((first.x, first.y), (50.0 + 297.5, 130.0));
+        c.delete_selection();
+        assert_eq!(c.book.pages[0].strokes.len(), 1);
+    }
+
+    #[test]
+    fn a_deleted_page_comes_back_with_undo() {
+        let mut c = canvas();
+        c.add_page(0);
+        assert_eq!(c.book.pages.len(), 2);
+        c.delete_page(0);
+        c.delete_page(0); // the last page stays
+        assert_eq!(c.book.pages.len(), 1);
+        c.undo();
+        c.undo();
+        assert_eq!(c.book.pages.len(), 1);
+        assert!(!c.can_undo());
+    }
+}
