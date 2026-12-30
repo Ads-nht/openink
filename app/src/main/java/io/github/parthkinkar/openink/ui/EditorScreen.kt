@@ -351,6 +351,8 @@ class EditorTools(saved: String) {
     var eraserFilter by mutableStateOf(ToolMemory.eraserFilter)
     var lassoFilter by mutableStateOf(ToolMemory.lassoFilter)
     var lassoTouch by mutableStateOf(ToolMemory.lassoTouch)
+    /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
+    var settingsFor by mutableStateOf<ToolId?>(null)
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
@@ -1672,6 +1674,13 @@ fun EditorScreen(
         eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
         lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
         lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
+        settingsFor = tools.settingsFor, onSettingsShown = { tools.settingsFor = null },
+        onToolSettings = { id ->
+            if (id == ToolId.RULER) ruler = ruler.copy(on = true)
+            tools.rulerBar = id == ToolId.RULER
+            optionsOpen = true
+            tools.settingsFor = id
+        },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
         textStyle = textStyle,
