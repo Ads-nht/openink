@@ -5,7 +5,8 @@ use super::dialogs::Dialog;
 use super::widgets::{self, FieldLook, Item, Kind as ButtonKind, button, hit, hover_veil, menu, menu_divider, menu_item};
 use super::{Cmd, Nav, Place, Sort, View, folder_color, folder_icon_color, path_text, plural, sort_folders, sort_notebooks, time};
 use crate::model::{Folder, Kind, NotebookMeta};
-use crate::sym;
+use crate::tasks::{self, Now};
+use crate::{sym, tasks_ui};
 use crate::theme::{self, Weight, icon, text};
 use eframe::egui::{self, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
@@ -71,6 +72,7 @@ pub fn main_area(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, search
                 Shown::Page(Nav::Recent) => recent(view, ui, grid, &query),
                 Shown::Page(Nav::Favourites) => favourites(view, ui, grid, &query),
                 Shown::Tagged => tagged(view, ui, grid, place, &query),
+                Shown::Page(Nav::Tasks | Nav::Graph) => {}
             }
             ui.add_space(MARGIN);
         });
@@ -87,6 +89,8 @@ fn title_text(view: &View, what: Shown, searching: bool) -> (String, Option<usiz
         Shown::Page(Nav::AllNotebooks) => ("All notebooks".into(), Some(view.lib.notebooks.len())),
         Shown::Page(Nav::Recent) => ("Recent".into(), None),
         Shown::Page(Nav::Favourites) => ("Favourites".into(), None),
+        // These two draw their own pages.
+        Shown::Page(Nav::Tasks | Nav::Graph) => (String::new(), None),
     }
 }
 
@@ -455,6 +459,7 @@ fn home(view: &mut View, ui: &mut Ui, grid: Grid) {
         });
         ui.add_space(22.0);
     }
+    today(view, ui);
     let top = folders_of(view, None);
     let all = format!("All {} folders", top.len());
     if header(view, ui, "Folders", top.len(), (top.len() > grid.preview()).then_some(all.as_str()), None) {
@@ -468,6 +473,64 @@ fn home(view: &mut View, ui: &mut Ui, grid: Grid) {
         view.cmds.push(Cmd::Go(Nav::AllNotebooks));
     }
     notebook_grid(view, ui, grid, &books[..books.len().min(grid.preview())], true);
+}
+
+/// Up to five tasks due today or earlier; nothing when nothing is due.
+fn today(view: &mut View, ui: &mut Ui) {
+    let c = view.c;
+    let now = Now::local();
+    let tasks = view.tasks;
+    let due = tasks.in_view(&tasks::View::Today, now).0;
+    if due.is_empty() {
+        return;
+    }
+    if header(view, ui, "Today", due.len(), Some("See all"), None) {
+        view.cmds.push(Cmd::ShowTasks(tasks::View::Today));
+    }
+    ui.add_space(4.0);
+    let shown = &due[..due.len().min(5)];
+    let card = strip(ui, shown.len() as f32 * 69.0 - 1.0);
+    ui.painter().rect(card, 20.0, c.card, Stroke::new(1.0, c.outline), StrokeKind::Inside);
+    for (i, t) in shown.iter().enumerate() {
+        let rect = Rect::from_min_size(card.min + vec2(0.0, i as f32 * 69.0), vec2(card.width(), 68.0));
+        if i > 0 {
+            ui.painter().hline(card.x_range(), rect.top() - 0.5, Stroke::new(1.0, c.outline));
+        }
+        let response = hit(ui, rect, ("today", &t.id));
+        hover_veil(ui.painter(), rect, 14.0, &c, &response);
+        if response.clicked() {
+            view.cmds.push(Cmd::ShowTask(t.id.clone()));
+        }
+        let y = rect.center().y;
+        if tasks_ui::circle(ui, &c, pos2(rect.left() + 30.0, y), 26.0, false, ("today", &t.id)).clicked() {
+            view.cmds.push(Cmd::TickTask(t.id.clone()));
+        }
+        let x = rect.left() + 58.0;
+        let link = t.link.as_ref().filter(|l| view.lib.notebook(&l.notebook_id).is_some());
+        let end = rect.right() - if link.is_some() { 68.0 } else { 16.0 };
+        text(ui.painter(), pos2(x, y - 10.0), Align2::LEFT_CENTER, &t.title, Weight::Medium.at(16.0), c.text, end - x);
+        let late = t.due_day.is_some_and(|d| d < now.day);
+        let when = match (t.due_day, t.due_minute) {
+            (Some(d), _) if late => format!("{} · Overdue", tasks::day_name(d, now.day)),
+            (_, Some(m)) => tasks::clock(m),
+            _ => "Today".into(),
+        };
+        let font = if late { Weight::SemiBold.at(13.0) } else { Weight::Normal.at(13.0) };
+        let fg = if late { c.danger } else { c.text_muted };
+        let drawn = text(ui.painter(), pos2(x, y + 11.0), Align2::LEFT_CENTER, &when, font, fg, end - x);
+        if let Some(label) = tasks_ui::link_label(view.lib, t) {
+            let at = pos2(drawn.right(), y + 11.0);
+            text(ui.painter(), at, Align2::LEFT_CENTER, &format!(" · {label}"), Weight::Normal.at(13.0), c.text_muted, end - at.x);
+        }
+        if let Some(link) = link {
+            let r = Rect::from_center_size(pos2(rect.right() - 36.0, y), Vec2::splat(40.0));
+            let key = ("today-page", &t.id);
+            if widgets::icon_button(ui, r, key, &c, sym::Description, 20.0, c.text_muted, c.field, "Open page").clicked() {
+                view.cmds.push(Cmd::OpenPage(link.clone()));
+            }
+        }
+    }
+    ui.add_space(22.0);
 }
 
 fn search_results(view: &mut View, ui: &mut Ui, grid: Grid, typed: &str) {

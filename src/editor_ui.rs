@@ -6,6 +6,7 @@ mod colours;
 mod icons;
 mod panels;
 mod settings_bar;
+mod tasks_panel;
 mod widgets;
 
 use crate::canvas::{Canvas, Tool};
@@ -58,6 +59,8 @@ pub struct EditorUi {
     template: Option<PageStyle>,
     confirm: Option<Confirm>,
     pages_open: bool,
+    /// The Tasks panel, when open.
+    tasks: Option<tasks_panel::Panel>,
     /// The page the Pages bar last scrolled to.
     pages_followed: Option<usize>,
     /// The last click on a tool, to catch a second quick one.
@@ -112,6 +115,7 @@ impl EditorUi {
             self.selection_bar(&ctx, paper, canvas, cx);
         }
         self.viewport_chip(&ctx, paper, canvas, &c);
+        self.tasks_panel(&ctx, rect, canvas, cx, &mut action);
         self.popups(&ctx, canvas, cx, &mut action);
         self.template_dialog(&ctx, canvas, cx);
         self.confirm_dialog(&ctx, canvas, &c);
@@ -121,7 +125,13 @@ impl EditorUi {
 
     fn close_top(&mut self) {
         if self.picker.take().is_none() && self.confirm.take().is_none() && self.template.take().is_none() {
-            self.popup = Popup::None;
+            if self.popup != Popup::None {
+                self.popup = Popup::None;
+            } else if let Some(panel) = &mut self.tasks
+                && panel.sheet.take().is_none()
+            {
+                self.tasks = None;
+            }
         }
     }
 

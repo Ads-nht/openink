@@ -1,6 +1,7 @@
 //! For pictures without a person: OPENINK_VIEW=<words> opens menus and cards (debug builds only).
 //! Words: dark light pen-menu pen-card highlighter highlighter-card eraser eraser-card lasso
-//! lasso-card colours editing favs more switch template pages selection zoom goto width delete view-only.
+//! lasso-card colours editing favs more switch template pages selection zoom goto width delete view-only
+//! tasks.
 
 use super::{Confirm, EditorUi, Popup};
 use crate::Cx;
@@ -38,6 +39,7 @@ impl EditorUi {
                     "pages" => self.pages_open = true,
                     "editing" => self.editing_palette = true,
                     "view-only" => canvas.view_only = true,
+                    "tasks" => self.tasks = Some(Default::default()),
                     "favs" => {
                         tools.favourites = [(PenType::Fountain, 1.6, 1), (PenType::Brush, 4.5, 2)]
                             .map(|(kind, width, i)| Favourite { kind, width, color: INK_LIGHT[i] })

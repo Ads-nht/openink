@@ -3,13 +3,16 @@
 mod cards;
 mod covers;
 mod dialogs;
+mod graph_page;
 mod pages;
 mod sidebar;
-mod time;
-mod widgets;
+mod tasks_page;
+pub(crate) mod time;
+pub(crate) mod widgets;
 
 use crate::ink::Rgba;
 use crate::model::{Folder, Id, Library, NotebookMeta};
+use crate::tasks::{self, Tasks};
 use crate::theme::Colors;
 use crate::{Action, Cx, Settings, gpu, model};
 use covers::Covers;
@@ -40,6 +43,8 @@ enum Nav {
     AllNotebooks,
     Recent,
     Favourites,
+    Tasks,
+    Graph,
 }
 
 /// Where we are: a sidebar page, a folder opened on it, or a tag filter over it.
@@ -74,6 +79,11 @@ enum Cmd {
     Duplicate(Id),
     FolderColor(Id, Option<Rgba>),
     Show(Dialog),
+    ShowTasks(tasks::View),
+    /// The Tasks page with this task's details open.
+    ShowTask(Id),
+    TickTask(Id),
+    OpenPage(tasks::Link),
 }
 
 /// What the drawing code reads, and where it puts its requests.
@@ -85,6 +95,7 @@ struct View<'a> {
     gpu: &'a gpu::Renderer,
     pdfs: &'a mut crate::pdf::Pdfs,
     covers: &'a mut Covers,
+    tasks: &'a Tasks,
     cmds: Vec<Cmd>,
     now: u64,
 }
@@ -97,6 +108,8 @@ pub struct LibraryUi {
     dialog: Option<Dialog>,
     /// The letter the A–Z strip was clicked on.
     jump: Option<char>,
+    tasks: tasks_page::TasksPage,
+    graph: graph_page::GraphPage,
     #[cfg(debug_assertions)]
     started: bool,
 }
@@ -119,6 +132,7 @@ impl LibraryUi {
             gpu: cx.gpu,
             pdfs: cx.pdfs,
             covers: &mut self.covers,
+            tasks: cx.tasks,
             cmds: vec![],
             now: model::now_ms(),
         };
@@ -132,10 +146,18 @@ impl LibraryUi {
             sidebar::sidebar(&mut view, ui, side_rect, &self.place);
         }
         let main = Rect::from_min_max(pos2(rect.left() + side, rect.top()), rect.max);
-        pages::main_area(&mut view, ui, main, &self.place, &mut self.search, &mut self.jump);
+        let own_page = self.place.folder.is_none() && self.place.tags.is_empty() && matches!(self.place.nav, Nav::Tasks | Nav::Graph);
+        if !own_page {
+            pages::main_area(&mut view, ui, main, &self.place, &mut self.search, &mut self.jump);
+        }
 
-        let cmds = view.cmds;
+        let mut cmds = view.cmds;
         let mut action = None;
+        if own_page && self.place.nav == Nav::Tasks {
+            cmds.extend(self.tasks.show(ui, main, cx).map(Cmd::OpenPage));
+        } else if own_page {
+            cmds.extend(self.graph.show(ui, main, cx, &mut self.covers));
+        }
         for cmd in cmds {
             action = self.run(cmd, cx).or(action);
         }
@@ -147,6 +169,14 @@ impl LibraryUi {
             }
         }
         action
+    }
+
+    /// Goes to the Tasks page and opens a task there (from a reminder).
+    pub fn open_task(&mut self, tasks: &Tasks, id: &str) {
+        self.place = Place { nav: Nav::Tasks, ..Default::default() };
+        self.dialog = None;
+        self.tasks.go(tasks::View::Today);
+        self.tasks.open(tasks, id);
     }
 
     fn run(&mut self, cmd: Cmd, cx: &mut Cx) -> Option<Action> {
@@ -165,11 +195,21 @@ impl LibraryUi {
                 self.search.clear();
             }
             Cmd::Open(id) => {
-                cx.settings.recent.retain(|r| *r != id && cx.library.notebook(r).is_some());
-                cx.settings.recent.insert(0, id.clone());
-                cx.settings.recent.truncate(100);
+                remember(cx, &id);
                 return Some(Action::Open(id));
             }
+            Cmd::OpenPage(link) => {
+                if cx.library.notebook(&link.notebook_id).is_some() {
+                    remember(cx, &link.notebook_id);
+                    return Some(Action::OpenAt(link));
+                }
+            }
+            Cmd::ShowTasks(view) => {
+                self.run(Cmd::Go(Nav::Tasks), cx);
+                self.tasks.go(view);
+            }
+            Cmd::ShowTask(id) => self.open_task(cx.tasks, &id),
+            Cmd::TickTask(id) => cx.tasks.set_done(&id, true, tasks::Now::local()),
             Cmd::ToggleTag(tag) => {
                 self.place.folder = None;
                 match self.place.tags.iter().position(|t| *t == tag) {
@@ -228,6 +268,17 @@ impl LibraryUi {
                 "notebooks" => Cmd::Go(Nav::AllNotebooks),
                 "recent" => Cmd::Go(Nav::Recent),
                 "favourites" => Cmd::Go(Nav::Favourites),
+                "tasks" => {
+                    self.tasks.debug(cx.tasks, arg);
+                    Cmd::Go(Nav::Tasks)
+                }
+                "graph" => {
+                    if arg == "filters" {
+                        egui::Popup::open_id(ctx, egui::Id::unique(("graph-pill", "filters")).with("popup"));
+                    }
+                    self.graph.debug(cx.library, arg);
+                    Cmd::Go(Nav::Graph)
+                }
                 "folder" => Cmd::OpenFolder(folder),
                 "tag" => match cx.library.tags.iter().find(|t| t.name == arg) {
                     Some(t) => Cmd::ToggleTag(t.id.clone()),
@@ -259,6 +310,12 @@ impl LibraryUi {
             self.run(cmd, cx);
         }
     }
+}
+
+fn remember(cx: &mut Cx, id: &str) {
+    cx.settings.recent.retain(|r| r != id && cx.library.notebook(r).is_some());
+    cx.settings.recent.insert(0, id.to_owned());
+    cx.settings.recent.truncate(100);
 }
 
 const FOLDER_BLUE: Rgba = [0x62, 0xA0, 0xFF, 255];

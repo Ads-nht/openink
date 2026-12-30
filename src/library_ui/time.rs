@@ -16,6 +16,7 @@ struct SystemTime {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetLocalTime(out: *mut SystemTime);
+    fn GetLocaleInfoEx(name: *const u16, kind: u32, out: *mut u16, len: i32) -> i32;
 }
 
 const HOUR: i64 = 3_600_000;
@@ -29,7 +30,7 @@ fn local_now() -> SystemTime {
 }
 
 /// Days since 1970-01-01 of a calendar date.
-fn days(year: i64, month: i64, day: i64) -> i64 {
+pub fn days(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -38,7 +39,7 @@ fn days(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// Year, month and day of a day number.
-fn date(z: i64) -> (i64, i64, i64) {
+pub fn date(z: i64) -> (i64, i64, i64) {
     let z = z + 719468;
     let era = z.div_euclid(146097);
     let doe = z - era * 146097;
@@ -47,6 +48,29 @@ fn date(z: i64) -> (i64, i64, i64) {
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + i64::from(month <= 2), month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// Today's day number (from 1970-01-01) and the minute of the day.
+pub fn local_now_parts() -> (i64, u32) {
+    let t = local_now();
+    (days(t.year.into(), t.month.into(), t.day.into()), u32::from(t.hour) * 60 + u32::from(t.minute))
+}
+
+/// The local day number of a moment given in milliseconds since 1970 UTC.
+pub fn local_day(ms: u64) -> i64 {
+    (ms as i64 + offset(crate::model::now_ms())).div_euclid(DAY)
+}
+
+/// Whether Windows is set to show times as 18:00 rather than 6:00 pm.
+pub fn uses_24_hours() -> bool {
+    static SET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| {
+        const LOCALE_ITIME: u32 = 0x23;
+        let mut out = [0u16; 4];
+        // SAFETY: a null name means the user's locale; the length given is the buffer's.
+        let n = unsafe { GetLocaleInfoEx(std::ptr::null(), LOCALE_ITIME, out.as_mut_ptr(), out.len() as i32) };
+        n > 0 && out[0] == u16::from(b'1')
+    })
 }
 
 pub fn greeting() -> &'static str {
@@ -60,6 +84,12 @@ pub fn greeting() -> &'static str {
 
 /// "just now", "5 min ago", "2 h ago", "yesterday", "Tue", "3 Dec", "3 Dec 2025".
 pub fn relative(then: u64, now: u64) -> String {
+    let offset = offset(now);
+    describe(then as i64 + offset, now as i64 + offset)
+}
+
+/// Local time minus UTC, in milliseconds. `now` is this moment in UTC.
+fn offset(now: u64) -> i64 {
     let t = local_now();
     let wall = days(t.year.into(), t.month.into(), t.day.into()) * DAY
         + i64::from(t.hour) * HOUR
@@ -67,8 +97,7 @@ pub fn relative(then: u64, now: u64) -> String {
         + i64::from(t.second) * 1000;
     // Time zones are whole quarter hours.
     let quarter = HOUR / 4;
-    let offset = (wall - now as i64 + quarter / 2).div_euclid(quarter) * quarter;
-    describe(then as i64 + offset, now as i64 + offset)
+    (wall - now as i64 + quarter / 2).div_euclid(quarter) * quarter
 }
 
 /// Both in local milliseconds.
