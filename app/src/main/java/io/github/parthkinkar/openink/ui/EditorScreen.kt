@@ -330,6 +330,8 @@ class EditorTools(saved: String) {
     var eraserSize by mutableStateOf(ToolMemory.eraserSize)
     var stylusOnly by mutableStateOf(ToolMemory.stylusOnly)
     var selectMode by mutableStateOf(ToolMemory.selectMode)
+    /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
+    var settingsFor by mutableStateOf<ToolId?>(null)
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
@@ -1476,6 +1478,13 @@ fun EditorScreen(
             }
         },
         selectMode = selectMode, onSelectMode = { selectMode = it },
+        settingsFor = tools.settingsFor, onSettingsShown = { tools.settingsFor = null },
+        onToolSettings = { id ->
+            if (id == ToolId.RULER) ruler = ruler.copy(on = true)
+            tools.rulerBar = id == ToolId.RULER
+            optionsOpen = true
+            tools.settingsFor = id
+        },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
