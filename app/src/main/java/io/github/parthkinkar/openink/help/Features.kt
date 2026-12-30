@@ -142,7 +142,7 @@ object Features {
         Feature("Lock the zoom", Topic.VIEW, "Tap the zoom number after scrolling, then Lock zoom.", "zoom changes, stop zooming, fixed zoom, accidental zoom"),
         Feature("Go to a page", Topic.VIEW, "Tap the page number after scrolling, or open the page manager.", "jump to page, page number, find page", at(Spot.PAGES)),
         Feature("Night mode", Topic.VIEW, "Shows paper, writing and PDFs dark. Your saved colours don't change.", "dark mode pdf, invert colors, dark page, reading at night, eyes, dark notes", at(Spot.NIGHT)),
-        Feature("Black background in night mode", Topic.VIEW, "Pure black in place of dark grey.", "amoled, oled, true black, black night", set("appearance_night_black")),
+        Feature("Pure black night mode", Topic.VIEW, "Black pages and background in place of dark grey.", "amoled, oled, true black, black night, black background in night mode", set("appearance_night_black")),
         Feature("Darken pictures in night mode", Topic.VIEW, "Pictures are shown dark too.", "invert images, bright pictures at night", set("appearance_darken_pics")),
         Feature("View only", Topic.VIEW, "Locks the notebook, so nothing changes while you read.", "read only, reading mode, lock notebook, no editing, hide toolbar, prevent changes", at(Spot.VIEW_ONLY)),
         Feature("Tabs", Topic.VIEW, "Every open notebook gets a tab at the top. Hold one for more.", "multiple notebooks, open several, switch notes, tab bar", set("notebooks_tabs")),

@@ -889,7 +889,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("appearance_hover_previews", "Previews of notebooks and pages", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen preview peek thumbnail"),
     SettingsSearchEntry("appearance_hover_delay", "Wait before something opens", "Hover and taps › Hovering pen", SettingsCategory.HOVER_TAPS, "hover stylus s pen delay time seconds"),
     SettingsSearchEntry("appearance_darken_pics", "Darken pictures in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper invert images"),
-    SettingsSearchEntry("appearance_night_black", "Black background in night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled pure"),
+    SettingsSearchEntry("appearance_night_black", "Pure black night mode", "Appearance", SettingsCategory.APPEARANCE, "dark paper amoled oled black background pages grey gray"),
     SettingsSearchEntry("notebooks_tabs", "Notebook tabs", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "tab strip open switch several multiple"),
     SettingsSearchEntry("notebooks_fast_scroll", "Fast-scroll handle", "Tabs and scrolling", SettingsCategory.TABS_SCROLLING, "scrollbar scroll bar thumb long pdf left right side"),
     SettingsSearchEntry("notebooks_position", "Toolbar position", "Toolbar", SettingsCategory.TOOLBAR, "top bottom left right"),
