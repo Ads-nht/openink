@@ -305,6 +305,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     /** Scrolls so page [index] starts at the top of the free area. */
     fun goToPage(index: Int) {
         if (index !in pages.indices) return
+        stopFling() // or the end of the tap that asked for this puts the old place back
         offsetY = padTop + 8 * density - tops[index] * scale
         clampViewport()
         notifyUserScroll()
@@ -594,12 +595,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val source = pages.getOrNull(index) ?: return
         clearSelection()
         // New stroke and object instances: strokes are matched by identity (selection, undo).
-        val copy = PageState(
-            source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0),
-            source.strokes.map { InkMarks.carry(it, Stroke(it.brush, it.inputs)) }.toMutableList(),
-            mutableListOf(),
-        )
-        source.elements.mapTo(copy.elements) { PassageLinks.moved(it.withNewId(), source.page.id, copy.page.id) }
+        val copy = PageState(source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0), mutableListOf(), mutableListOf())
+        val ids = newIds(source.elements)
+        source.elements.mapTo(copy.elements) { e -> PassageLinks.moved(e.renewed(ids), source.page.id, copy.page.id) }
+        source.strokes.mapTo(copy.strokes) { s -> InkMarks.copyOf(s).also { adopt(it, ids) } }
         addPage(index + 1, copy)
     }
 

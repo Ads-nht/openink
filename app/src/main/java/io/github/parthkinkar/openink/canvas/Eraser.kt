@@ -166,7 +166,7 @@ object ObjectEraser {
                 }
             }
             is io.github.parthkinkar.openink.model.LinkMarkElement ->
-                segDist(p, e.circleX, e.circleY, e.circleX, e.circleY) <= r + e.markSize / 2
+                segDist(p, e.circleX, e.circleY, e.circleX, e.circleY) <= r + LinkMarks.radius(e)
             else -> false
         }
     }
