@@ -599,6 +599,8 @@ internal class ToolbarState(
     val lassoFilter: TargetFilter, val onLassoFilter: (TargetFilter) -> Unit,
     /** The lasso picks everything it touches. */
     val lassoTouch: Boolean, val onLassoTouch: (Boolean) -> Unit,
+    /** Two quick taps on a tool ([onToolSettings]) open its settings card; [settingsFor] is the tool until the card is there. */
+    val settingsFor: ToolId?, val onSettingsShown: () -> Unit, val onToolSettings: (ToolId) -> Unit,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
     val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
@@ -646,6 +648,7 @@ internal fun Toolbar(
     toolHover: HoverOpen<Tool>? = null,
 ) = with(state) {
     val c = Oi.colors
+    val taps = remember { DoubleTap() }
     val area = if (toolHover == null) Modifier else Modifier.penHover(onOver = { toolHover.enter(HoverArea.BAR) }, onLeft = { toolHover.leave(HoverArea.BAR) })
     FloatingBar(dock = true, area) {
         BarLine(vertical, dock = true) {
@@ -664,9 +667,10 @@ internal fun Toolbar(
                     ToolId.CLIPBOARD -> {
                         var open by remember { mutableStateOf(false) }
                         Box {
-                            ToolButton(id.label, selected = open, onClick = { open = !open }) { outline -> ToolGlyph(id, outline) }
+                            ToolButton(id.label, selected = open, onClick = { taps.isSecond(id); open = !open }) { outline -> ToolGlyph(id, outline) }
                             if (open) {
-                                ToolSettingsPopup("Clipboard", Sym.ContentPaste, vertical, onDismiss = { open = false }) {
+                                // The second of two quick taps on the button lands beside the card: that doesn't close it.
+                                ToolSettingsPopup("Clipboard", Sym.ContentPaste, vertical, onDismiss = { if (!taps.isSecond(id)) open = false }) {
                                     ClipboardCardContent(
                                         clipEntries, clipThumb,
                                         onPaste = { open = false; onClipPaste(it) },
@@ -679,9 +683,9 @@ internal fun Toolbar(
                     ToolId.IMAGE -> {
                         var open by remember { mutableStateOf(false) }
                         Box {
-                            ToolButton(id.label, selected = open, onClick = { open = !open }) { outline -> ToolGlyph(id, outline) }
+                            ToolButton(id.label, selected = open, onClick = { taps.isSecond(id); open = !open }) { outline -> ToolGlyph(id, outline) }
                             if (open) {
-                                ToolSettingsPopup("Insert image", Sym.AddPhotoAlternate, vertical, onDismiss = { open = false }) {
+                                ToolSettingsPopup("Insert image", Sym.AddPhotoAlternate, vertical, onDismiss = { if (!taps.isSecond(id)) open = false }) {
                                     ImageCardContent(
                                         canPaste = remember { canPasteImage() },
                                         onChoose = { open = false; onInsertImage() },
@@ -693,6 +697,7 @@ internal fun Toolbar(
                     }
                     // An add-on, not a tool: it's shown or put away, whatever the tool.
                     ToolId.RULER -> ToolButton(id.label, selected = ruler.on, onClick = {
+                        if (taps.isSecond(id)) { onToolSettings(id); return@ToolButton }
                         onRuler(ruler.copy(on = !ruler.on))
                         if (!ruler.on) onRulerBar(true)
                     }) { outline -> ToolGlyph(id, outline) }
@@ -702,7 +707,10 @@ internal fun Toolbar(
                         // With the eraser hidden from the toolbar, the current tool's button shows it.
                         val selected = if (penErasing && eraser) id == ToolId.ERASER else current
                         ToolButton(
-                            id.label, selected, onClick = { if (mode != null) onTool(mode) },
+                            id.label, selected, onClick = {
+                                val second = taps.isSecond(id)
+                                if (mode != null) { onTool(mode); if (second) onToolSettings(id) }
+                            },
                             peeked = mode != null && toolHover?.shown == mode,
                             // Without its name, which would lie over the settings.
                             showName = toolHover == null,
@@ -730,6 +738,22 @@ internal fun Toolbar(
             }
         }
     }
+}
+
+/** Tells the second of two quick taps on the same tool. The first one isn't held up: it picks the tool at once. */
+internal class DoubleTap(private val now: () -> Long = android.os.SystemClock::uptimeMillis) {
+    private var tool: ToolId? = null
+    private var at = 0L
+
+    fun isSecond(id: ToolId): Boolean {
+        val t = now()
+        val second = id == tool && t - at <= WITHIN_MS
+        tool = if (second) null else id // a third tap starts anew
+        at = t
+        return second
+    }
+
+    private companion object { const val WITHIN_MS = 400L }
 }
 
 /** A small patterned tape strip, not an eye/visibility icon. */
@@ -851,6 +875,7 @@ private fun RoundBarButton(label: String, onClick: () -> Unit, icon: @Composable
 @Composable
 private fun RulerOptions(state: ToolbarState, vertical: Boolean) = with(state) {
     var card by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsFor) { if (settingsFor == ToolId.RULER) { card = true; onSettingsShown() } }
     FloatingBar {
         BarLine(vertical) {
             RulerKind.entries.forEach { k ->
@@ -873,6 +898,8 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
     var pickingColor by remember { mutableStateOf(false) }
     // The tool's settings card (⚙ at the end of the bar); closed when the tool changes.
     var card by remember(tool) { mutableStateOf(false) }
+    // Or by two quick taps on the tool.
+    LaunchedEffect(settingsFor, tool) { if (settingsFor != null && settingsFor.canvasTool() == tool) { card = true; onSettingsShown() } }
     val current = if (tool == Tool.TEXT) textColor else color
     val pick = if (tool == Tool.TEXT) onTextColor else onColor
 
