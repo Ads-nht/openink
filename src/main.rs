@@ -9,9 +9,12 @@ mod gpu;
 mod ink;
 mod library_ui;
 mod model;
+mod own_templates;
 mod pdf;
 mod pen;
 mod sym;
+mod template_ui;
+mod templates;
 mod theme;
 
 use canvas::{Canvas, Tools};
@@ -41,6 +44,10 @@ pub struct Settings {
     pub recent: Vec<Id>,
     /// The look chosen for the last new notebook.
     pub new_style: Option<model::PageStyle>,
+    /// Starred templates, in the order they were starred.
+    pub favourite_templates: Vec<model::Template>,
+    /// The looks applied last, newest first.
+    pub recent_looks: Vec<model::PageStyle>,
 }
 
 /// What the screens may use and change. Set `library_changed` after changing `library`.

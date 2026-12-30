@@ -6,7 +6,7 @@ mod dialogs;
 mod pages;
 mod sidebar;
 mod time;
-mod widgets;
+pub(crate) mod widgets;
 
 use crate::ink::Rgba;
 use crate::model::{Folder, Id, Library, NotebookMeta};

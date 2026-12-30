@@ -4,14 +4,16 @@ mod cards;
 mod chip;
 mod colours;
 mod icons;
+mod organizer;
 mod panels;
 mod settings_bar;
-mod widgets;
+pub(crate) mod widgets;
 
 use crate::canvas::{Canvas, Tool};
 use crate::gpu::{Batch, Renderer};
 use crate::ink::{Pt, Rgba, Stroke, Tip};
-use crate::model::{Id, Kind, PageStyle};
+use crate::model::{Id, Kind};
+use crate::template_ui::TemplateEditor;
 use crate::theme::{self, Colors, round_button};
 use crate::{Action, Cx, sym};
 use eframe::egui::{self, Align2, Area, Color32, Id as UiId, Margin, Painter, Rect, Sense, Vec2, pos2, vec2};
@@ -55,7 +57,13 @@ pub struct EditorUi {
     popup: Popup,
     picker: Option<colours::Picker>,
     editing_palette: bool,
-    template: Option<PageStyle>,
+    /// The template editor, and the page it is for.
+    template: Option<(Id, TemplateEditor)>,
+    organizer: Option<organizer::Organizer>,
+    /// "Save page as template": the page, the name typed, and whether the field wants the focus.
+    save_page: Option<(Id, String, bool)>,
+    /// A passing line at the bottom, and when it appeared.
+    notice: Option<(String, f64)>,
     confirm: Option<Confirm>,
     pages_open: bool,
     /// The page the Pages bar last scrolled to.
@@ -113,14 +121,27 @@ impl EditorUi {
         }
         self.viewport_chip(&ctx, paper, canvas, &c);
         self.popups(&ctx, canvas, cx, &mut action);
+        self.organizer(&ctx, canvas, cx);
         self.template_dialog(&ctx, canvas, cx);
+        self.save_page_dialog(&ctx, canvas, cx);
         self.confirm_dialog(&ctx, canvas, &c);
         self.picker_dialog(&ctx, canvas, cx);
         action
     }
 
     fn close_top(&mut self) {
-        if self.picker.take().is_none() && self.confirm.take().is_none() && self.template.take().is_none() {
+        if self.picker.take().is_some() || self.confirm.take().is_some() || self.save_page.take().is_some() {
+            return;
+        }
+        if let Some((_, editor)) = &mut self.template {
+            if !editor.back() {
+                self.template = None;
+            }
+        } else if let Some(o) = &mut self.organizer {
+            if !o.back() {
+                self.organizer = None;
+            }
+        } else {
             self.popup = Popup::None;
         }
     }
@@ -282,7 +303,7 @@ impl EditorUi {
             Popup::Zoom(a) => self.zoom_menu(ctx, a, canvas, &cx.colors),
             Popup::SelectionColour(a) => self.selection_colours(ctx, a, canvas, cx),
             Popup::SelectionWidth(a) => self.selection_widths(ctx, a, canvas, cx),
-            Popup::PageMenu(page, a) => self.page_menu(ctx, a, page, canvas, &cx.colors),
+            Popup::PageMenu(page, a) => self.page_menu(ctx, a, page, canvas, cx),
         }
     }
 

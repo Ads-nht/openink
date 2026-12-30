@@ -32,6 +32,32 @@ pub fn new_id() -> Id {
     format!("{nanos:016x}{:04x}", COUNT.fetch_add(1, Ordering::Relaxed) & 0xffff)
 }
 
+/// Sections of the template editor, in their order there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateGroup {
+    Basic,
+    Columns,
+    Study,
+    Plan,
+    Special,
+}
+
+impl TemplateGroup {
+    pub const ALL: [TemplateGroup; 5] =
+        [TemplateGroup::Basic, TemplateGroup::Columns, TemplateGroup::Study, TemplateGroup::Plan, TemplateGroup::Special];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TemplateGroup::Basic => "Basic",
+            TemplateGroup::Columns => "Columns",
+            TemplateGroup::Study => "Study and work",
+            TemplateGroup::Plan => "Planners",
+            TemplateGroup::Special => "Special paper",
+        }
+    }
+}
+
+/// The lines under the ink, saved by name: never rename one. `templates.rs` lays them out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Template {
     #[default]
@@ -39,10 +65,27 @@ pub enum Template {
     Ruled,
     Grid,
     Dotted,
+    Legal,
+    TwoColumns,
+    Cornell,
+    Vocabulary,
+    Reading,
+    Handwriting,
+    Meeting,
+    Todo,
+    Daily,
+    Weekly,
+    Monthly,
+    Music,
+    Isometric,
+    Smith,
 }
 
 impl Template {
-    pub const ALL: [Template; 4] = [Template::Blank, Template::Ruled, Template::Grid, Template::Dotted];
+    pub const ALL: [Template; 18] = {
+        use Template::*;
+        [Blank, Ruled, Grid, Dotted, Legal, TwoColumns, Cornell, Vocabulary, Reading, Handwriting, Meeting, Todo, Daily, Weekly, Monthly, Music, Isometric, Smith]
+    };
 
     pub fn label(self) -> &'static str {
         match self {
@@ -50,7 +93,56 @@ impl Template {
             Template::Ruled => "Ruled",
             Template::Grid => "Grid",
             Template::Dotted => "Dotted",
+            Template::Legal => "Legal",
+            Template::TwoColumns => "Two columns",
+            Template::Cornell => "Cornell",
+            Template::Vocabulary => "Vocabulary",
+            Template::Reading => "Reading notes",
+            Template::Handwriting => "Handwriting",
+            Template::Meeting => "Meeting",
+            Template::Todo => "To-do list",
+            Template::Daily => "Daily",
+            Template::Weekly => "Weekly",
+            Template::Monthly => "Monthly",
+            Template::Music => "Music",
+            Template::Isometric => "Isometric",
+            Template::Smith => "Smith chart",
         }
+    }
+
+    pub fn group(self) -> TemplateGroup {
+        use Template::*;
+        match self {
+            Blank | Ruled | Grid | Dotted => TemplateGroup::Basic,
+            Legal | TwoColumns | Cornell => TemplateGroup::Columns,
+            Vocabulary | Reading | Handwriting | Meeting | Todo => TemplateGroup::Study,
+            Daily | Weekly | Monthly => TemplateGroup::Plan,
+            Music | Isometric | Smith => TemplateGroup::Special,
+        }
+    }
+
+    /// Repeats endlessly, so the infinite canvas can use it too.
+    pub fn endless(self) -> bool {
+        self.group() == TemplateGroup::Basic || self == Template::Isometric
+    }
+
+    /// Lets the user choose what fills its columns.
+    pub fn has_fill(self) -> bool {
+        matches!(self, Template::TwoColumns | Template::Cornell)
+    }
+
+    pub fn has_week(self) -> bool {
+        matches!(self, Template::Daily | Template::Weekly | Template::Monthly)
+    }
+
+    /// Has coloured lines besides the normal ones.
+    pub fn has_accent(self) -> bool {
+        self.group() != TemplateGroup::Basic && !matches!(self, Template::Music | Template::Isometric)
+    }
+
+    /// Line spacing changes something (a Smith chart's shape is fixed).
+    pub fn has_spacing(self) -> bool {
+        !matches!(self, Template::Blank | Template::Smith)
     }
 }
 
@@ -85,11 +177,35 @@ pub struct PageStyle {
     pub density: u8,
     /// 1 = hairline .. 10 = bold; 3 is the normal look.
     pub line_width: u8,
+    /// Colour of the normal and of the special lines; alpha 0 = one that suits the paper.
+    pub line_color: Rgba,
+    pub accent_color: Rgba,
+    /// What fills the columns of [`Template::has_fill`] templates: one of the four basic patterns.
+    pub fill: Template,
+    /// Cornell: the narrow column on the right.
+    pub mirrored: bool,
+    /// Planners: the week starts on Monday (else Sunday).
+    pub monday_first: bool,
+    /// The own template whose background (a PDF) is under the ink; 0 = none.
+    pub own: u64,
 }
 
 impl Default for PageStyle {
     fn default() -> Self {
-        PageStyle { template: Template::Blank, width: 595.0, height: 842.0, paper: [255; 4], density: 5, line_width: 3 }
+        PageStyle {
+            template: Template::Blank,
+            width: 595.0,
+            height: 842.0,
+            paper: [255; 4],
+            density: 5,
+            line_width: 3,
+            line_color: [0; 4],
+            accent_color: [0; 4],
+            fill: Template::Ruled,
+            mirrored: false,
+            monday_first: true,
+            own: 0,
+        }
     }
 }
 
@@ -248,6 +364,11 @@ pub struct PdfPage {
     pub index: u32,
 }
 
+/// The name of an own template's background inside a notebook's assets.
+pub fn template_asset(own: u64) -> String {
+    format!("template-{own}.pdf")
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Page {
     pub id: Id,
@@ -262,6 +383,34 @@ pub struct Page {
 impl Page {
     pub fn new(style: PageStyle) -> Page {
         Page { id: new_id(), style, dirty: true, ..Default::default() }
+    }
+
+    /// An empty page that looks like this one.
+    pub fn like(&self) -> Page {
+        let background = self.pdf.clone().filter(|_| self.imported_pdf().is_none());
+        Page { pdf: background, ..Page::new(self.style) }
+    }
+
+    /// The page of an imported PDF this shows; a template's background doesn't count.
+    pub fn imported_pdf(&self) -> Option<&PdfPage> {
+        self.pdf.as_ref().filter(|p| !p.asset.starts_with("template-"))
+    }
+
+    /// Gives the page another look. An imported PDF page keeps its size; so does every page when
+    /// `keep_size` is set (the look came from a PDF page). `assets`: where the notebook's files are.
+    pub fn restyle(&mut self, look: PageStyle, keep_size: bool, assets: &Path) {
+        let (width, height) = (self.style.width, self.style.height);
+        if self.imported_pdf().is_some() {
+            self.style = PageStyle { width, height, own: 0, ..look };
+            return;
+        }
+        let asset = template_asset(look.own);
+        self.pdf = (look.own != 0 && assets.join(&asset).exists()).then_some(PdfPage { asset, index: 0 });
+        let own = if self.pdf.is_some() { look.own } else { 0 };
+        self.style = PageStyle { own, ..look };
+        if keep_size && own == 0 {
+            (self.style.width, self.style.height) = (width, height);
+        }
     }
 }
 
@@ -380,7 +529,13 @@ impl Store {
     /// Makes a notebook with one empty page and adds it to the library.
     pub fn create(&self, library: &mut Library, title: &str, folder: Option<Id>, kind: Kind, style: PageStyle) -> io::Result<Id> {
         let id = new_id();
-        let mut book = Notebook { id: id.clone(), kind, pages: vec![Page::new(style)], assets: self.assets(&id) };
+        let assets = self.assets(&id);
+        let mut page = Page::new(style);
+        if style.own != 0 {
+            crate::own_templates::place(&self.root, style.own, &assets)?;
+            page.restyle(style, false, &assets);
+        }
+        let mut book = Notebook { id: id.clone(), kind, pages: vec![page], assets };
         self.save_notebook(&mut book)?;
         let now = now_ms();
         library.notebooks.push(NotebookMeta {
@@ -489,7 +644,7 @@ impl Store {
     }
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
     let mut f = fs::File::create(&tmp)?;
     f.write_all(bytes)?;
@@ -610,6 +765,29 @@ mod tests {
         assert!(again.pages[0].strokes[1].is_highlighter());
         assert_eq!(s.load::<Library>("library.json"), lib);
         fs::remove_dir_all(s.root()).unwrap();
+    }
+
+    #[test]
+    fn an_old_notebook_opens_without_the_new_fields() {
+        let s = store("old");
+        let dir = s.dir("a");
+        fs::create_dir_all(&dir).unwrap();
+        let old = r#"{"version":1,"kind":"Pages","pages":[{"id":"p","style":{"template":"Grid","width":420.0,"height":595.0,"paper":[255,255,255,255],"density":7,"line_width":2}}]}"#;
+        fs::write(dir.join("notebook.json"), old).unwrap();
+        let style = s.open("a").unwrap().pages[0].style;
+        let expected = PageStyle { template: Template::Grid, width: 420.0, height: 595.0, density: 7, line_width: 2, ..Default::default() };
+        assert_eq!(style, expected);
+        assert!(style.monday_first && style.fill == Template::Ruled && style.line_color[3] == 0 && style.own == 0);
+        fs::remove_dir_all(s.root()).unwrap();
+    }
+
+    #[test]
+    fn a_pdf_page_keeps_its_size_under_a_new_look() {
+        let pdf = PdfPage { asset: "x.pdf".into(), index: 0 };
+        let mut page = Page { pdf: Some(pdf.clone()), ..Page::new(PageStyle { width: 842.0, height: 595.0, ..Default::default() }) };
+        page.restyle(PageStyle { template: Template::Ruled, width: 210.0, height: 298.0, ..Default::default() }, false, Path::new("."));
+        assert_eq!((page.style.template, page.style.width, page.pdf), (Template::Ruled, 842.0, Some(pdf)));
+        assert!(Page { pdf: Some(PdfPage { asset: template_asset(1), index: 0 }), ..Default::default() }.imported_pdf().is_none());
     }
 
     #[test]

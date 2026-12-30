@@ -107,6 +107,16 @@ pub const PAPERS: [(Color32, &str); 9] = [
     (rgb(0x000000), "Black"),
 ];
 
+/// Line colours offered next to the automatic one.
+pub const LINE_COLORS: [(Color32, &str); 6] = [
+    (rgb(0xB8BFCC), "Grey"),
+    (rgb(0x9DB7E8), "Blue"),
+    (rgb(0x93CDA3), "Green"),
+    (rgb(0xEE9AA0), "Red"),
+    (rgb(0xBFA3E6), "Purple"),
+    (rgb(0x4A4F5C), "Dark"),
+];
+
 /// The soft black shadow of floating bars and cards; `elevation` as in the Android app.
 pub fn shadow(elevation: f32) -> egui::Shadow {
     egui::Shadow { offset: [0, (elevation * 0.4) as i8], blur: (elevation * 1.6) as u8, spread: 0, color: Color32::from_black_alpha(55) }
