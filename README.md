@@ -176,7 +176,7 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a
   border, rounded corners or transparency
 - **Pages bar**: tap Pages for page pictures beside the paper. Tap one to go there; the bar follows
-  the page you're on. ⋮ under a picture inserts, copies, bookmarks or deletes that page or changes its
+  the page you're on. Hold a picture, or hover the pen above it, to see the page larger. ⋮ under a picture inserts, copies, bookmarks or deletes that page or changes its
   template, and Add page puts a new one at the end. By [ankitchanki](https://github.com/ankitchanki)
 - **Page organizer**: thumbnails of every page; drag to reorder, insert, duplicate, delete,
   bookmark, and select several at once
@@ -266,8 +266,8 @@ is about 47 MB; AI models are separate, optional downloads.
   job (last tool, eraser, night mode, nothing). Some tablets keep three-finger touches for their own
   gestures; switch those off in Android's settings to use them here
 - **Button names**: hold the pen just above a button in a notebook to see what it does
-- **Hover previews**: hold the pen just above a notebook in the library, or a page in the page manager,
-  to see it larger
+- **Hover previews**: hold the pen just above a notebook in the library, a page in the page manager
+  or a picture in the Pages bar, to see it larger
 - **More for a hovering pen**: a dot shows the ink's colour and width, or the eraser's size, before you touch the
   page. If you turn them on in Settings: hovering over a tool shows its settings bar, and hovering over
   Back shows your recent and all notebooks to jump to. Each has its own switch, and a slider sets the wait
