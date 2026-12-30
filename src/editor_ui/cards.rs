@@ -16,9 +16,9 @@ impl EditorUi {
         let place = if anchor.center().y > ctx.content_rect().center().y { Place::AboveLeft(anchor) } else { Place::Below(anchor) };
         let (symbol, title) = match tool {
             Tool::Pen => (sym::InkPen, cx.settings.tools.pen.label()),
-            Tool::Highlighter => (sym::Draw, "Highlighter"),
-            Tool::Eraser => (sym::InkEraser, "Eraser"),
-            Tool::Lasso => (sym::LassoSelect, "Lasso select"),
+            Tool::Highlighter => (sym::Draw, crate::lang::t("Highlighter")),
+            Tool::Eraser => (sym::InkEraser, crate::lang::t("Eraser")),
+            Tool::Lasso => (sym::LassoSelect, crate::lang::t("Lasso select")),
         };
         // The card edits the tool it belongs to.
         cx.settings.tools.tool = tool;
@@ -70,7 +70,7 @@ impl EditorUi {
         let mut width = widths.current();
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            widgets::label_row(ui, &c, "Thickness", Some(&widgets::points(width)));
+            widgets::label_row(ui, &c, crate::lang::t("Thickness"), Some(&widgets::points(width)));
             ui.horizontal(|ui| {
                 widgets::width_slider(ui, &c, ui.available_width() - 80.0, &mut width, limits);
             });
@@ -95,7 +95,7 @@ impl EditorUi {
 
     fn colour_row(&mut self, ui: &mut egui::Ui, canvas: &Canvas, cx: &mut Cx) {
         let c = cx.colors;
-        widgets::label_row(ui, &c, "Colour", None);
+        widgets::label_row(ui, &c, crate::lang::t("Colour"), None);
         let dark = canvas.paper_is_dark();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(3.0, 6.0);
@@ -111,20 +111,20 @@ impl EditorUi {
         let t = &mut cx.settings.tools;
         let kind = t.pen;
         if kind == PenType::Calligraphy {
-            widgets::label_row(ui, &c, "Nib angle", Some(&format!("{}°", t.nib)));
-            widgets::step_slider(ui, &c, &mut t.nib, 0, 175, 5, "Flatter", "Steeper");
-            widgets::hint(ui, &c, "Lines along the nib are thin, lines across it thick. Right-handed writers often use about 45°, left-handed ones about 135°.");
+            widgets::label_row(ui, &c, crate::lang::t("Nib angle"), Some(&format!("{}°", t.nib)));
+            widgets::step_slider(ui, &c, &mut t.nib, 0, 175, 5, crate::lang::t("Flatter"), crate::lang::t("Steeper"));
+            widgets::hint(ui, &c, crate::lang::t("Lines along the nib are thin, lines across it thick. Right-handed writers often use about 45°, left-handed ones about 135°."));
             widgets::card_divider(ui, &c);
         }
         let mut pressure = t.pen_settings().pressure as i32;
-        let value = if pressure == 0 { "Off".into() } else { pressure.to_string() };
-        widgets::label_row(ui, &c, "Pressure", Some(&value));
-        widgets::step_slider(ui, &c, &mut pressure, 0, 10, 1, "Less pressure effect", "More pressure effect");
+        let value = if pressure == 0 { crate::lang::t("Off").into() } else { pressure.to_string() };
+        widgets::label_row(ui, &c, crate::lang::t("Pressure"), Some(&value));
+        widgets::step_slider(ui, &c, &mut pressure, 0, 10, 1, crate::lang::t("Less pressure effect"), crate::lang::t("More pressure effect"));
         t.pen_settings().pressure = pressure as u8;
-        widgets::hint(ui, &c, if kind == PenType::Calligraphy { "A real flat nib hardly reacts." } else { "How much pressing harder thickens the line." });
+        widgets::hint(ui, &c, if kind == PenType::Calligraphy { crate::lang::t("A real flat nib hardly reacts.") } else { crate::lang::t("How much pressing harder thickens the line.") });
         widgets::card_divider(ui, &c);
         if kind == PenType::Ballpoint {
-            widgets::label_row(ui, &c, "Line style", None);
+            widgets::label_row(ui, &c, crate::lang::t("Line style"), None);
             ui.horizontal(|ui| {
                 let each = (ui.available_width() - 24.0) / 4.0;
                 for line in LineStyle::ALL {
@@ -145,7 +145,9 @@ impl EditorUi {
         self.test_sheet(ui, canvas, cx);
         self.thickness(ui, cx);
         widgets::card_divider(ui, &c);
-        widgets::hint(ui, &c, "Highlighter always goes under pen ink and printed text.");
+        let t=&mut cx.settings.tools;
+        ui.checkbox(&mut t.straight_marker,if t.turkish{"Düz fosforlu kalem"}else{"Straight highlighter"});
+        widgets::hint(ui, &c, crate::lang::t("Highlighter always goes under pen ink and printed text."));
         self.colour_row(ui, canvas, cx);
     }
 
@@ -158,17 +160,17 @@ impl EditorUi {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let each = (ui.available_width() - 10.0) / 2.0;
-            if widgets::title_tile(ui, &c, each, !t.eraser_whole, "Partial", "Rub out parts").clicked() {
+            if widgets::title_tile(ui, &c, each, !t.eraser_whole, crate::lang::t("Partial"), crate::lang::t("Rub out parts")).clicked() {
                 t.eraser_whole = false;
             }
-            if widgets::title_tile(ui, &c, each, t.eraser_whole, "Whole stroke", "Remove whole line").clicked() {
+            if widgets::title_tile(ui, &c, each, t.eraser_whole, crate::lang::t("Whole stroke"), crate::lang::t("Remove whole line")).clicked() {
                 t.eraser_whole = true;
             }
         });
-        widgets::label_row(ui, &c, "Size", None);
+        widgets::label_row(ui, &c, crate::lang::t("Size"), None);
         ui.horizontal(|ui| {
             let each = (ui.available_width() - 16.0) / 3.0;
-            for (i, (ring, name)) in [(9.0, "Small"), (15.0, "Medium"), (21.0, "Large")].into_iter().enumerate() {
+            for (i, (ring, name)) in [(9.0, crate::lang::t("Small")), (15.0, crate::lang::t("Medium")), (21.0, crate::lang::t("Large"))].into_iter().enumerate() {
                 let tile = widgets::tile(ui, &c, vec2(each, 54.0), 12.0, t.eraser_size == i, |p, r, color| {
                     p.circle_stroke(r.center() - vec2(0.0, 8.0), ring / 2.0, Stroke::new(1.5, color));
                     p.text(r.center() + vec2(0.0, 15.0), Align2::CENTER_CENTER, name, Weight::Medium.at(12.0), color);
@@ -179,10 +181,10 @@ impl EditorUi {
             }
         });
         widgets::card_divider(ui, &c);
-        widgets::label_row(ui, &c, "What it erases", None);
+        widgets::label_row(ui, &c, crate::lang::t("What it erases"), None);
         ui.horizontal(|ui| {
             let each = (ui.available_width() - 8.0) / 2.0;
-            for (filter, name) in [(EraserFilter::InkOnly, "Ink only"), (EraserFilter::HighlighterOnly, "Highlighter only")] {
+            for (filter, name) in [(EraserFilter::InkOnly, crate::lang::t("Ink only")), (EraserFilter::HighlighterOnly, crate::lang::t("Highlighter only"))] {
                 let on = t.eraser_filter == filter;
                 let tile = widgets::tile(ui, &c, vec2(each, 34.0), 12.0, on, |p, r, color| {
                     p.text(r.center(), Align2::CENTER_CENTER, name, Weight::Medium.at(12.0), color);
@@ -193,10 +195,10 @@ impl EditorUi {
             }
         });
         widgets::card_divider(ui, &c);
-        widgets::switch_row(ui, &c, "Back to pen after erasing", "Switch back when stylus lifts", &mut t.back_to_pen_after_erasing);
+        widgets::switch_row(ui, &c, crate::lang::t("Back to pen after erasing"), crate::lang::t("Switch back when stylus lifts"), &mut t.back_to_pen_after_erasing);
         widgets::card_divider(ui, &c);
         let width = ui.available_width();
-        let label = if canvas.book.kind == crate::model::Kind::Canvas { "Clear canvas" } else { "Clear current page" };
+        let label = if canvas.book.kind == crate::model::Kind::Canvas { crate::lang::t("Clear canvas") } else { crate::lang::t("Clear current page") };
         if widgets::button(ui, &c, width, ButtonKind::Danger, Some(sym::Delete), label, true).clicked() {
             self.confirm = Some(Confirm::Clear(canvas.current_page()));
             self.popup = Popup::None;
@@ -230,17 +232,17 @@ fn lasso_card(ui: &mut egui::Ui, canvas: &mut Canvas, cx: &mut Cx) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let each = (ui.available_width() - 10.0) / 2.0;
-        if widgets::title_tile(ui, &c, each, !t.lasso_rectangle, "Freehand", "Draw any loop").clicked() {
+        if widgets::title_tile(ui, &c, each, !t.lasso_rectangle, crate::lang::t("Freehand"), crate::lang::t("Draw any loop")).clicked() {
             t.lasso_rectangle = false;
         }
-        if widgets::title_tile(ui, &c, each, t.lasso_rectangle, "Rectangle", "Drag a box").clicked() {
+        if widgets::title_tile(ui, &c, each, t.lasso_rectangle, crate::lang::t("Rectangle"), crate::lang::t("Drag a box")).clicked() {
             t.lasso_rectangle = true;
         }
     });
-    widgets::switch_row(ui, &c, "Select on touch", "Picks up everything the loop touches, even a little", &mut t.lasso_touch);
+    widgets::switch_row(ui, &c, crate::lang::t("Select on touch"), crate::lang::t("Picks up everything the loop touches, even a little"), &mut t.lasso_touch);
     let width = ui.available_width();
     let enabled = canvas.can_paste();
-    if widgets::button(ui, &c, width, ButtonKind::Secondary, Some(sym::ContentPaste), "Paste at centre", enabled).clicked() {
+    if widgets::button(ui, &c, width, ButtonKind::Secondary, Some(sym::ContentPaste), crate::lang::t("Paste at centre"), enabled).clicked() {
         canvas.paste();
     }
 }
@@ -263,7 +265,7 @@ impl EditorUi {
                     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
                     let outer = if response.hovered() { 11.0 } else { 10.0 };
                     widgets::rainbow(ui.painter(), rect.center(), outer, 4.0);
-                    if response.on_hover_text("Pick a colour").clicked() {
+                    if response.on_hover_text(crate::lang::t("Pick a colour")).clicked() {
                         this.pick_for_selection(dark, colours::tool_colour(&cx.settings.tools));
                         this.popup = Popup::None;
                     }

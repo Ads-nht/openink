@@ -122,7 +122,7 @@ fn pill(ui: &Ui, c: &Colors, at: &mut Pos2, symbol: &str, label: &str, chevron: 
 
 impl GraphPage {
     /// OPENINK_VIEW=graph:<folders|filters|unconnected|a notebook's or tag's name>.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn debug(&mut self, lib: &Library, arg: &str) {
         match arg {
             "folders" => self.filters.folders = true,
@@ -483,13 +483,13 @@ impl GraphPage {
         let off = !self.filters.tags && !self.filters.folders;
         let (symbol, bg, fg, title, hint) = if cx.library.notebooks.is_empty() {
             let hint = "Create your first notebook or canvas to see how your ideas connect here.";
-            (sym::Hub, c.primary_soft, c.on_primary_soft, "No notes in your library yet", hint)
+            (sym::Hub, c.primary_soft, c.on_primary_soft, crate::lang::t("No notes in your library yet"), hint)
         } else if off {
             let hint = "Turn on Tags or Folders in Filters to show connections.";
-            (sym::Tune, c.field, c.text_muted, "All filters are off", hint)
+            (sym::Tune, c.field, c.text_muted, crate::lang::t("All filters are off"), hint)
         } else {
             let hint = "Add tags to notebooks, or turn on Folders in Filters, to see how they connect.";
-            (sym::Link, c.field, c.primary, "No connections yet", hint)
+            (sym::Link, c.field, c.primary, crate::lang::t("No connections yet"), hint)
         };
         let mid = area.center();
         let p = ui.painter();
@@ -502,10 +502,10 @@ impl GraphPage {
         let mut row = ui.new_child(UiBuilder::new().id_salt("graph-empty").max_rect(buttons).layout(Layout::top_down(Align::Center)));
         let mut cmd = None;
         if cx.library.notebooks.is_empty() {
-            if button(&mut row, &c, "New notebook", Some(sym::Add), ButtonKind::Primary, true).clicked() {
+            if button(&mut row, &c, crate::lang::t("New notebook"), Some(sym::Add), ButtonKind::Primary, true).clicked() {
                 cmd = Some(Cmd::Show(Dialog::new_notebook(Kind::Pages)));
             }
-        } else if off && button(&mut row, &c, "Reset filters", None, ButtonKind::Secondary, true).clicked() {
+        } else if off && button(&mut row, &c, crate::lang::t("Reset filters"), None, ButtonKind::Secondary, true).clicked() {
             self.filters = Filters::default();
         }
         cmd
@@ -519,7 +519,7 @@ impl GraphPage {
         blocker(ui, field, "search");
         let tint = if self.search.is_empty() { c.text_muted } else { c.primary };
         let look =
-            FieldLook { hint: "Search dot or note…", font: theme::label(), radius: 20.0, icon: Some((sym::Search, tint, false)), take_focus: false };
+            FieldLook { hint: crate::lang::t("Search dot or note…"), font: theme::label(), radius: 20.0, icon: Some((sym::Search, tint, false)), take_focus: false };
         widgets::text_field(ui, field, "graph-search", &c, &mut self.search, look);
         at.x = field.right() + 8.0;
 
@@ -536,7 +536,7 @@ impl GraphPage {
             self.focus_pill(ui, pos2(area.left() + PAD, top), &c, cx.library, &focus);
         } else if !self.drawn.content.dots.is_empty() {
             // The legend.
-            let entries: Vec<(&str, Color32, &str)> = [(sym::Sell, TAG_ORANGE, "Tag"), (sym::Folder, c.text_muted, "Folder")]
+            let entries: Vec<(&str, Color32, &str)> = [(sym::Sell, TAG_ORANGE, "Tag"), (sym::Folder, c.text_muted, crate::lang::t("Folder"))]
                 .into_iter()
                 .filter(|e| if e.2 == "Tag" { self.filters.tags } else { self.filters.folders })
                 .collect();
@@ -570,14 +570,14 @@ impl GraphPage {
             ui.set_width(292.0);
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-            widgets::caps(ui.painter(), head.left_center(), Align2::LEFT_CENTER, "SHOW CONNECTIONS", 12.0, c.text_muted);
+            widgets::caps(ui.painter(), head.left_center(), Align2::LEFT_CENTER, crate::lang::t("SHOW CONNECTIONS"), 12.0, c.text_muted);
             let x = Rect::from_center_size(pos2(head.right() - 14.0, head.center().y), Vec2::splat(28.0));
-            if widgets::icon_button(ui, x, "close-filters", c, sym::Close, 16.0, c.text_muted, c.field, "Close filters").clicked() {
+            if widgets::icon_button(ui, x, "close-filters", c, sym::Close, 16.0, c.text_muted, c.field, crate::lang::t("Close filters")).clicked() {
                 ui.close();
             }
             let rows = [
-                (sym::Sell, TAG_ORANGE, "Tags · Solid line", &mut self.filters.tags),
-                (sym::Folder, c.text_muted, "Folders · Grouping", &mut self.filters.folders),
+                (sym::Sell, TAG_ORANGE, crate::lang::t("Tags · Solid line"), &mut self.filters.tags),
+                (sym::Folder, c.text_muted, crate::lang::t("Folders · Grouping"), &mut self.filters.folders),
             ];
             for (symbol, tint, label, value) in rows {
                 let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
@@ -596,8 +596,8 @@ impl GraphPage {
             ui.painter().rect_filled(line, 0.0, c.outline);
             let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
             hover_veil(ui.painter(), row, 10.0, c, &response);
-            text(ui.painter(), row.left_center(), Align2::LEFT_CENTER, "Scope", theme::label(), c.text_muted, 80.0);
-            let name = self.filters.scope.as_deref().and_then(|s| lib.folder(s)).map_or("All folders", |f| &f.name);
+            text(ui.painter(), row.left_center(), Align2::LEFT_CENTER, crate::lang::t("Scope"), theme::label(), c.text_muted, 80.0);
+            let name = self.filters.scope.as_deref().and_then(|s| lib.folder(s)).map_or(crate::lang::t("All folders"), |f| &f.name);
             let font = Weight::SemiBold.at(12.5);
             let w = widgets::text_width(ui.painter(), name, font.clone()).min(180.0) + 44.0;
             let chip = Rect::from_min_size(pos2(row.right() - w, row.top()), vec2(w, 32.0));
@@ -613,7 +613,7 @@ impl GraphPage {
                 folders.sort_by_key(|f| f.name.to_lowercase());
                 egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    let all = std::iter::once((None, "All folders"));
+                    let all = std::iter::once((None, crate::lang::t("All folders")));
                     for (id, name) in all.chain(folders.iter().map(|f| (Some(f.id.clone()), f.name.as_str()))) {
                         let selected = self.filters.scope == id;
                         let item = widgets::Item { label: name, icon: Some(sym::Folder), selected, ..Default::default() };
@@ -628,7 +628,7 @@ impl GraphPage {
     }
 
     fn focus_pill(&mut self, ui: &mut Ui, at: Pos2, c: &Colors, lib: &Library, focus: &str) {
-        let title = format!("Focused: {}", lib.notebook(focus).map_or("Notebook", |n| &n.title));
+        let title = format!("Focused: {}", lib.notebook(focus).map_or(crate::lang::t("Notebook"), |n| &n.title));
         let font = Weight::SemiBold.at(13.0);
         let name = widgets::text_width(ui.painter(), &title, font.clone()).min(240.0);
         let card = Rect::from_min_size(at, vec2(12.0 + 25.0 + name + 8.0 + 124.0 + 8.0 + 104.0 + 6.0, 40.0));
@@ -657,7 +657,7 @@ impl GraphPage {
         let p = ui.painter();
         p.rect_filled(r, 14.0, c.field);
         hover_veil(p, r, 14.0, c, &response);
-        text(p, r.center(), Align2::CENTER_CENTER, "Whole graph", Weight::SemiBold.at(12.0), c.primary, 100.0);
+        text(p, r.center(), Align2::CENTER_CENTER, crate::lang::t("Whole graph"), Weight::SemiBold.at(12.0), c.primary, 100.0);
         if response.clicked() {
             self.focus = None;
         }
@@ -676,14 +676,14 @@ impl GraphPage {
         hover_veil(p, fit, 12.0, c, &response);
         icon(p, pos2(fit.left() + 15.0, y), sym::FitScreen, 18.0, c.text_muted, false);
         let font = Weight::SemiBold.at(12.5);
-        text(p, pos2(fit.left() + 28.0, y), Align2::LEFT_CENTER, "Fit", font.clone(), c.text, 30.0);
+        text(p, pos2(fit.left() + 28.0, y), Align2::LEFT_CENTER, crate::lang::t("Fit"), font.clone(), c.text, 30.0);
         p.vline(fit.right() + 8.0, (y - 8.0)..=(y + 8.0), Stroke::new(1.0, c.outline));
         let percent = format!("{}%", (self.zoom * 100.0).round());
         text(p, pos2(card.left() + 133.0, y), Align2::CENTER_CENTER, &percent, font, c.text, 50.0);
         if response.clicked() {
             self.zoom_to_fit(area);
         }
-        for (x, symbol, tip, factor) in [(91.0, sym::Remove, "Zoom out", 0.8), (166.0, sym::Add, "Zoom in", 1.25)] {
+        for (x, symbol, tip, factor) in [(91.0, sym::Remove, crate::lang::t("Zoom out"), 0.8), (166.0, sym::Add, crate::lang::t("Zoom in"), 1.25)] {
             let r = Rect::from_center_size(pos2(card.left() + x, y), Vec2::splat(28.0));
             if widgets::icon_button(ui, r, tip, c, symbol, 17.0, c.text_muted, Color32::TRANSPARENT, tip).clicked() {
                 self.zoom_around(area, area.center(), factor);
@@ -708,7 +708,7 @@ impl GraphPage {
         let y = card.top() + 27.0;
         text(p, pos2(card.left() + 14.0, y), Align2::LEFT_CENTER, &line.reason, Weight::SemiBold.at(14.0), c.text, 240.0);
         let x = Rect::from_center_size(pos2(card.right() - 27.0, y), Vec2::splat(26.0));
-        if widgets::icon_button(ui, x, "close-line", c, sym::Close, 16.0, c.text_muted, c.field, "Close").clicked() {
+        if widgets::icon_button(ui, x, "close-line", c, sym::Close, 16.0, c.text_muted, c.field, crate::lang::t("Close")).clicked() {
             self.line = None;
         }
         if let Some(n) = notebook {
@@ -735,7 +735,7 @@ impl GraphPage {
         let inner = card.shrink(16.0);
         let lib: &Library = cx.library;
         let close = Rect::from_center_size(pos2(inner.right() - 16.0, inner.top() + 16.0), Vec2::splat(32.0));
-        if widgets::icon_button(ui, close, "close-details", &c, sym::Close, 18.0, c.text_muted, c.field, "Close").clicked() {
+        if widgets::icon_button(ui, close, "close-details", &c, sym::Close, 18.0, c.text_muted, c.field, crate::lang::t("Close")).clicked() {
             self.selected = None;
         }
         let notebook = (dot.kind == DotKind::Notebook).then(|| lib.notebook(dot.item())).flatten();
@@ -753,7 +753,7 @@ impl GraphPage {
             let x = thumb.right() + 12.0;
             let room = close.left() - x - 8.0;
             text(ui.painter(), pos2(x, inner.top() + 2.0), Align2::LEFT_TOP, &n.title, Weight::DisplaySemiBold.at(17.0), c.text, room);
-            let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| "Not in a folder".into());
+            let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| crate::lang::t("Not in a folder").into());
             text(ui.painter(), pos2(x, inner.top() + 28.0), Align2::LEFT_TOP, &folder, theme::meta(), c.text_muted, room);
         } else {
             head = 40.0;
@@ -763,7 +763,7 @@ impl GraphPage {
             icon(ui.painter(), tile.center(), symbol, 20.0, dot.color.map_or(c.on_primary_soft, color), true);
             let x = tile.right() + 10.0;
             text(ui.painter(), pos2(x, inner.top()), Align2::LEFT_TOP, &dot.label, Weight::DisplaySemiBold.at(17.0), c.text, 220.0);
-            let what = if dot.kind == DotKind::Folder { "Folder" } else { "Tag" };
+            let what = if dot.kind == DotKind::Folder { crate::lang::t("Folder") } else { "Tag" };
             let sub = format!("{what} · {}", plural(members(lib, &dot).len(), "note"));
             text(ui.painter(), pos2(x, inner.top() + 22.0), Align2::LEFT_TOP, &sub, theme::meta(), c.text_muted, 220.0);
         }
@@ -774,7 +774,7 @@ impl GraphPage {
             egui::ScrollArea::vertical().id_salt(&dot.id).auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 8.0);
                 if let Some(n) = notebook {
-                    let kind = if n.kind == Kind::Canvas { "Canvas".into() } else { plural(n.pages, "page") };
+                    let kind = if n.kind == Kind::Canvas { crate::lang::t("Canvas").into() } else { plural(n.pages, "page") };
                     let links = plural(dot.lines, "connection");
                     let now = crate::model::now_ms();
                     let changed = time::relative(n.modified, now);
@@ -810,7 +810,7 @@ impl GraphPage {
                         let x = row.left() + 31.0;
                         let room = row.right() - x - 48.0;
                         text(p, pos2(x, row.center().y - 9.0), Align2::LEFT_CENTER, &n.title, Weight::SemiBold.at(13.5), c.text, room);
-                        let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| "Not in a folder".into());
+                        let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| crate::lang::t("Not in a folder").into());
                         text(p, pos2(x, row.center().y + 10.0), Align2::LEFT_CENTER, &folder, theme::meta(), c.text_muted, room);
                         let open = Rect::from_center_size(pos2(row.right() - 23.0, row.center().y), Vec2::splat(38.0));
                         let tip = format!("Open {}", n.title);
@@ -832,10 +832,10 @@ impl GraphPage {
         if let Some(n) = notebook {
             let row = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 46.0), inner.max);
             let mut left = ui.new_child(UiBuilder::new().id_salt("graph-buttons").max_rect(row).layout(Layout::left_to_right(Align::Center)));
-            if button(&mut left, &c, "Open", Some(sym::OpenInNew), ButtonKind::Primary, true).clicked() {
+            if button(&mut left, &c, crate::lang::t("Open"), Some(sym::OpenInNew), ButtonKind::Primary, true).clicked() {
                 *cmd = Some(Cmd::Open(n.id.clone()));
             }
-            if button(&mut left, &c, "Focus", Some(sym::Hub), ButtonKind::Secondary, true).clicked() {
+            if button(&mut left, &c, crate::lang::t("Focus"), Some(sym::Hub), ButtonKind::Secondary, true).clicked() {
                 self.focus = Some(n.id.clone());
                 self.selected = None;
             }
@@ -866,14 +866,14 @@ impl GraphPage {
                         p.rect_filled(row, 12.0, c.field);
                         let x = row.left() + 12.0;
                         text(p, pos2(x, row.center().y - 9.0), Align2::LEFT_CENTER, &n.title, Weight::SemiBold.at(13.5), c.text, 320.0);
-                        let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| "Not in a folder".into());
+                        let folder = path_text(lib, n.folder.as_deref()).unwrap_or_else(|| crate::lang::t("Not in a folder").into());
                         text(p, pos2(x, row.center().y + 10.0), Align2::LEFT_CENTER, &folder, theme::meta(), c.text_muted, 320.0);
                         let add = Rect::from_min_size(pos2(row.right() - 86.0, row.center().y - 15.0), vec2(74.0, 30.0));
                         let response = hit(ui, add, ("add-tag", &n.id));
                         let p = ui.painter();
                         p.rect_filled(add, 15.0, c.card);
                         hover_veil(p, add, 15.0, &c, &response);
-                        text(p, add.center(), Align2::CENTER_CENTER, "Add tag", Weight::SemiBold.at(12.0), c.text, 70.0);
+                        text(p, add.center(), Align2::CENTER_CENTER, crate::lang::t("Add tag"), Weight::SemiBold.at(12.0), c.text, 70.0);
                         if response.clicked() {
                             out = Some(Cmd::Show(Dialog::PickTags(Target::Notebook(n.id.clone()))));
                         }
@@ -881,7 +881,7 @@ impl GraphPage {
                 });
             }
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 46.0), Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, &c, "Done", None, ButtonKind::Primary, true).clicked() {
+                if button(ui, &c, crate::lang::t("Done"), None, ButtonKind::Primary, true).clicked() {
                     self.unconnected_open = false;
                 }
             });

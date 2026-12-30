@@ -34,7 +34,7 @@ impl EditorUi {
             widgets::divider(ui, &c, 18.0);
             let open = matches!(self.popup, Popup::Card(..));
             let rest = if open { c.primary_soft } else { c.field };
-            let tune = widgets::circle_button(ui, &c, 32.0, sym::Tune, 18.0, open, rest, "Tool settings");
+            let tune = widgets::circle_button(ui, &c, 32.0, sym::Tune, 18.0, open, rest, crate::lang::t("Tool settings"));
             self.debug_anchor("tune", tune.rect);
             if tune.clicked() {
                 self.popup = Popup::Card(tool, tune.rect);
@@ -132,7 +132,7 @@ impl EditorUi {
     fn eraser_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let c = cx.colors;
         let t = &mut cx.settings.tools;
-        if let Some(i) = widgets::segmented(ui, &c, &["Partial", "Whole stroke"], t.eraser_whole as usize) {
+        if let Some(i) = widgets::segmented(ui, &c, &[crate::lang::t("Partial"), crate::lang::t("Whole stroke")], t.eraser_whole as usize) {
             t.eraser_whole = i == 1;
         }
         widgets::divider(ui, &c, 18.0);
@@ -148,8 +148,8 @@ impl EditorUi {
         }
         widgets::divider(ui, &c, 18.0);
         for (filter, symbol, tip) in [
-            (EraserFilter::InkOnly, sym::InkPen, "Ink only"),
-            (EraserFilter::HighlighterOnly, sym::InkHighlighter, "Highlighter only"),
+            (EraserFilter::InkOnly, sym::InkPen, crate::lang::t("Ink only")),
+            (EraserFilter::HighlighterOnly, sym::InkHighlighter, crate::lang::t("Highlighter only")),
         ] {
             let on = t.eraser_filter == filter;
             if widgets::circle_button(ui, &c, 32.0, symbol, 18.0, on, c.card, tip).clicked() {
@@ -161,15 +161,15 @@ impl EditorUi {
     fn lasso_bar(&mut self, ui: &mut egui::Ui, canvas: &mut Canvas, cx: &mut Cx) {
         let c = cx.colors;
         let t = &mut cx.settings.tools;
-        if let Some(i) = widgets::segmented(ui, &c, &["Freehand", "Rectangle"], t.lasso_rectangle as usize) {
+        if let Some(i) = widgets::segmented(ui, &c, &[crate::lang::t("Freehand"), crate::lang::t("Rectangle")], t.lasso_rectangle as usize) {
             t.lasso_rectangle = i == 1;
         }
         widgets::divider(ui, &c, 18.0);
-        if widgets::circle_button(ui, &c, 32.0, sym::TouchApp, 18.0, t.lasso_touch, c.card, "Select on touch").clicked() {
+        if widgets::circle_button(ui, &c, 32.0, sym::TouchApp, 18.0, t.lasso_touch, c.card, crate::lang::t("Select on touch")).clicked() {
             t.lasso_touch = !t.lasso_touch;
         }
         widgets::divider(ui, &c, 18.0);
-        let paste = widgets::pill(ui, &c, 16.0, "Paste", false, canvas.can_paste(), |p, at, color| {
+        let paste = widgets::pill(ui, &c, 16.0, crate::lang::t("Paste"), false, canvas.can_paste(), |p, at, color| {
             theme::icon(p, at, sym::ContentPaste, 16.0, color, false)
         });
         if paste.clicked() {
@@ -227,7 +227,7 @@ impl EditorUi {
     }
 
     fn favourite_rows(&mut self, ui: &mut egui::Ui, c: &Colors, cx: &mut Cx) {
-        widgets::menu_label(ui, c, "Favourites");
+        widgets::menu_label(ui, c, crate::lang::t("Favourites"));
         let mut remove = None;
         for (i, f) in cx.settings.tools.favourites.clone().into_iter().enumerate() {
             let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
@@ -245,7 +245,7 @@ impl EditorUi {
                 ui.painter().circle_filled(close.center(), 15.0, c.outline);
             }
             theme::icon(ui.painter(), close.center(), sym::Close, 18.0, c.text_muted, false);
-            if x.on_hover_text("Remove").clicked() {
+            if x.on_hover_text(crate::lang::t("Remove")).clicked() {
                 remove = Some(i);
             } else if response.clicked() {
                 use_favourite(&mut cx.settings.tools, f);
@@ -259,11 +259,11 @@ impl EditorUi {
         let p = t.pens[t.pen as usize];
         let current = Favourite { kind: t.pen, color: p.color, width: p.widths.current() };
         let (symbol, label, sub, enabled) = if t.favourites.contains(&current) {
-            (sym::Star, "This pen is a favourite", "", false)
+            (sym::Star, crate::lang::t("This pen is a favourite"), "", false)
         } else if t.favourites.len() >= FAVOURITES {
-            (sym::Add, "Remove one to save another", "", false)
+            (sym::Add, crate::lang::t("Remove one to save another"), "", false)
         } else {
-            (sym::Add, "Save this pen", "Its colour and width too", true)
+            (sym::Add, crate::lang::t("Save this pen"), crate::lang::t("Its colour and width too"), true)
         };
         let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), if enabled { Sense::click() } else { Sense::hover() });
         if enabled && response.hovered() {
@@ -286,14 +286,14 @@ impl EditorUi {
         books.sort_by_key(|n| std::cmp::Reverse(n.modified));
         self.show_popup(ctx, Place::Below(anchor), |this, ui| {
             widgets::menu(ui, &c, 280.0, |ui| {
-                widgets::menu_label(ui, &c, "Recent notebooks");
+                widgets::menu_label(ui, &c, crate::lang::t("Recent notebooks"));
                 if books.is_empty() {
                     ui.add_space(4.0);
                     widgets::hint(ui, &c, "   No other notebooks yet");
                     ui.add_space(8.0);
                 }
                 for n in books.iter().take(8) {
-                    let title = if n.title.trim().is_empty() { "Untitled" } else { &n.title };
+                    let title = if n.title.trim().is_empty() { crate::lang::t("Untitled") } else { &n.title };
                     let symbol = if n.kind == crate::model::Kind::Canvas { sym::AllInclusive } else { sym::Description };
                     let row = widgets::menu_row(ui, &c, 40.0, false, title, "", 20.0, |p, r, color| {
                         theme::icon(p, r.center(), symbol, 20.0, color, false)

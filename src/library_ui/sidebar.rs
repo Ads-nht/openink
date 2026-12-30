@@ -8,15 +8,15 @@ use crate::theme::{self, Colors, Weight, icon, text};
 use crate::sym;
 use eframe::egui::{self, Align2, Color32, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 
-const NAV: [(Nav, &str, &str, &str); 7] = [
-    (Nav::Home, "Home", "Home", sym::Home),
-    (Nav::AllFolders, "All folders", "Folders", sym::Folder),
-    (Nav::AllNotebooks, "All notebooks", "Notebooks", sym::MenuBook),
-    (Nav::Recent, "Recent", "Recent", sym::Schedule),
-    (Nav::Favourites, "Favourites", "Favourites", sym::Star),
-    (Nav::Tasks, "Tasks", "Tasks", sym::Checklist),
-    (Nav::Graph, "Graph", "Graph", sym::Hub),
-];
+fn navigation()->[(Nav, &'static str, &'static str, &'static str);7]{[
+    (Nav::Home, crate::lang::t("Home"), crate::lang::t("Home"), sym::Home),
+    (Nav::AllFolders, crate::lang::t("All folders"), crate::lang::t("Folders"), sym::Folder),
+    (Nav::AllNotebooks, crate::lang::t("All notebooks"), crate::lang::t("Notebooks"), sym::MenuBook),
+    (Nav::Recent, crate::lang::t("Recent"), crate::lang::t("Recent"), sym::Schedule),
+    (Nav::Favourites, crate::lang::t("Favourites"), crate::lang::t("Favourites"), sym::Star),
+    (Nav::Tasks, crate::lang::t("Tasks"), crate::lang::t("Tasks"), sym::Checklist),
+    (Nav::Graph, crate::lang::t("Graph"), crate::lang::t("Graph"), sym::Hub),
+]}
 
 fn selected(place: &Place, nav: Nav) -> bool {
     place.tags.is_empty() && if place.folder.is_some() { nav == Nav::AllFolders } else { place.nav == nav }
@@ -50,9 +50,9 @@ fn new_menu(view: &mut View, button: &Response) {
         entry(
             ui,
             Item {
-                label: "Notebook",
+                label: crate::lang::t("Notebook"),
                 icon: Some(sym::Description),
-                description: Some("Pages, like a paper notebook"),
+                description: Some(crate::lang::t("Pages, like a paper notebook")),
                 tile: tile((0x5C, 0x8D, 0xF6)),
                 icon_color: Some(Color32::from_rgb(0x86, 0xA8, 0xFF)),
                 ..Default::default()
@@ -62,9 +62,9 @@ fn new_menu(view: &mut View, button: &Response) {
         entry(
             ui,
             Item {
-                label: "Infinite canvas",
+                label: crate::lang::t("Infinite canvas"),
                 icon: Some(sym::AllOut),
-                description: Some("Endless space in every direction"),
+                description: Some(crate::lang::t("Endless space in every direction")),
                 tile: tile((0xB8, 0x6E, 0xF0)),
                 icon_color: Some(Color32::from_rgb(0xC9, 0x8A, 0xF5)),
                 ..Default::default()
@@ -72,9 +72,9 @@ fn new_menu(view: &mut View, button: &Response) {
             Dialog::new_notebook(Kind::Canvas),
         );
         let item = Item {
-            label: "Import PDF",
+            label: crate::lang::t("Import PDF"),
             icon: Some(sym::PictureAsPdf),
-            description: Some("Open a PDF and write on it"),
+            description: Some(crate::lang::t("Open a PDF and write on it")),
             tile: tile((0xE5, 0x48, 0x4D)),
             icon_color: Some(Color32::from_rgb(0xFF, 0x8A, 0x80)),
             ..Default::default()
@@ -84,7 +84,7 @@ fn new_menu(view: &mut View, button: &Response) {
         entry(
             ui,
             Item {
-                label: "Folder",
+                label: crate::lang::t("Folder"),
                 icon: Some(sym::CreateNewFolder),
                 tile: tile((0xF5, 0x9E, 0x42)),
                 icon_color: Some(Color32::from_rgb(0xFF, 0xB4, 0x6B)),
@@ -107,7 +107,7 @@ pub fn sidebar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place) {
     theme::app_mark(ui.painter(), mark);
     text(ui.painter(), pos2(mark.right() + 10.0, mark.center().y), Align2::LEFT_CENTER, "Openink", theme::brand(), c.text, 140.0);
     let fold = Rect::from_center_size(pos2(inner.right() - 18.0, mark.center().y), Vec2::splat(36.0));
-    if icon_button(ui, fold, "fold", &c, sym::LeftPanelClose, 22.0, c.text_muted, Color32::TRANSPARENT, "Collapse the sidebar").clicked() {
+    if icon_button(ui, fold, "fold", &c, sym::LeftPanelClose, 22.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Collapse the sidebar")).clicked() {
         view.cmds.push(Cmd::Fold(true));
     }
 
@@ -119,7 +119,7 @@ pub fn sidebar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place) {
     hover_veil(p, new, 14.0, &c, &response);
     let y = new.center().y;
     icon(p, pos2(new.left() + 28.0, y), sym::Add, 24.0, c.on_primary, false);
-    text(p, pos2(new.left() + 50.0, y), Align2::LEFT_CENTER, "New", theme::label_strong(), c.on_primary, 120.0);
+    text(p, pos2(new.left() + 50.0, y), Align2::LEFT_CENTER, crate::lang::t("New"), theme::label_strong(), c.on_primary, 120.0);
     icon(p, pos2(new.right() - 24.0, y), sym::ExpandMore, 20.0, c.on_primary, false);
     new_menu(view, &response);
 
@@ -128,7 +128,7 @@ pub fn sidebar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place) {
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
         egui::ScrollArea::vertical().id_salt("sidebar").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-            for (nav, label, _, symbol) in NAV {
+            for (nav, label, _, symbol) in navigation() {
                 let response = nav_item(ui, &c, symbol, label, selected(place, nav), count(view, nav));
                 if response.clicked() {
                     view.cmds.push(Cmd::Go(nav));
@@ -139,7 +139,7 @@ pub fn sidebar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place) {
     });
 
     let response = hit(ui, settings, "settings");
-    paint_nav(ui, &c, settings, &response, sym::Settings, "Settings", false, 0);
+    paint_nav(ui, &c, settings, &response, sym::Settings, crate::lang::t("Settings"), false, 0);
     if response.clicked() {
         view.cmds.push(Cmd::Show(Dialog::Settings));
     }
@@ -172,14 +172,14 @@ fn tags(view: &mut View, ui: &mut Ui, place: &Place) {
     let c = view.c;
     ui.add_space(14.0);
     let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-    widgets::caps(ui.painter(), pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, "TAGS", 12.0, c.text_faint);
+    widgets::caps(ui.painter(), pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, crate::lang::t("TAGS"), 12.0, c.text_faint);
     let add = Rect::from_center_size(pos2(head.right() - 18.0, head.center().y), Vec2::splat(32.0));
-    if icon_button(ui, add, "edit-tags", &c, sym::Add, 20.0, c.text_muted, Color32::TRANSPARENT, "Edit tags").clicked() {
+    if icon_button(ui, add, "edit-tags", &c, sym::Add, 20.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Edit tags")).clicked() {
         view.cmds.push(Cmd::Show(Dialog::Tags));
     }
     if view.lib.tags.is_empty() {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-        text(ui.painter(), rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, "No tags yet", Weight::Medium.at(13.5), c.text_faint, 200.0);
+        text(ui.painter(), rect.min + vec2(12.0, 4.0), Align2::LEFT_TOP, crate::lang::t("No tags yet"), Weight::Medium.at(13.5), c.text_faint, 200.0);
     }
     for tag in &view.lib.tags {
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
@@ -207,7 +207,7 @@ pub fn rail(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, wide: bool)
     let x = rect.center().x;
     let top = Rect::from_center_size(pos2(x, rect.top() + 44.0), Vec2::splat(44.0));
     if wide {
-        if icon_button(ui, top, "unfold", &c, sym::LeftPanelOpen, 24.0, c.text_muted, Color32::TRANSPARENT, "Show the sidebar").clicked() {
+        if icon_button(ui, top, "unfold", &c, sym::LeftPanelOpen, 24.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Show the sidebar")).clicked() {
             view.cmds.push(Cmd::Fold(false));
         }
     } else {
@@ -221,24 +221,24 @@ pub fn rail(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, wide: bool)
     p.rect_filled(new, 18.0, c.primary);
     hover_veil(p, new, 18.0, &c, &response);
     icon(p, new.center(), sym::Add, 28.0, c.on_primary, false);
-    new_menu(view, &response.on_hover_text("New"));
+    new_menu(view, &response.on_hover_text(crate::lang::t("New")));
 
     let settings = Rect::from_center_size(pos2(x, rect.bottom() - 40.0), Vec2::splat(48.0));
     let list = Rect::from_min_max(pos2(rect.left(), new.bottom() + 20.0), pos2(rect.right() - 1.0, settings.top() - 6.0));
     ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
         egui::ScrollArea::vertical().id_salt("rail").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
-            for (nav, _, label, symbol) in NAV {
+            for (nav, _, label, symbol) in navigation() {
                 if rail_item(ui, &c, symbol, label, selected(place, nav)).clicked() {
                     view.cmds.push(Cmd::Go(nav));
                 }
             }
-            if rail_item(ui, &c, sym::Sell, "Tags", !place.tags.is_empty()).clicked() {
+            if rail_item(ui, &c, sym::Sell, crate::lang::t("Tags"), !place.tags.is_empty()).clicked() {
                 view.cmds.push(Cmd::Show(Dialog::Tags));
             }
         });
     });
-    if icon_button(ui, settings, "settings", &c, sym::Settings, 24.0, c.text_muted, Color32::TRANSPARENT, "Settings").clicked() {
+    if icon_button(ui, settings, "settings", &c, sym::Settings, 24.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Settings")).clicked() {
         view.cmds.push(Cmd::Show(Dialog::Settings));
     }
 }

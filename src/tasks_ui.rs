@@ -138,17 +138,17 @@ pub fn row(ui: &Ui, c: &Colors, tasks: &Tasks, t: &Task, rect: Rect, look: RowLo
     let mut right = rect.right() - if look.menu { 4.0 } else { 14.0 };
     if look.menu {
         let button = Rect::from_center_size(pos2(right - 20.0, y), Vec2::splat(40.0));
-        let more = widgets::icon_button(ui, button, ("task-menu", &t.id), c, sym::MoreVert, 22.0, c.text_muted, Color32::TRANSPARENT, "Task menu");
+        let more = widgets::icon_button(ui, button, ("task-menu", &t.id), c, sym::MoreVert, 22.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Task menu"));
         menu(&more, c, 220.0, |ui| {
             let mut entry = |ui: &mut Ui, label, symbol, danger, what| {
                 if menu_item(ui, c, Item { label, icon: Some(symbol), danger, ..Default::default() }) {
                     act = Some(what);
                 }
             };
-            entry(ui, "Move to list", sym::DriveFileMove, false, RowAct::Move);
-            entry(ui, "Duplicate", sym::ContentCopy, false, RowAct::Duplicate);
+            entry(ui, crate::lang::t("Move to list"), sym::DriveFileMove, false, RowAct::Move);
+            entry(ui, crate::lang::t("Duplicate"), sym::ContentCopy, false, RowAct::Duplicate);
             menu_divider(ui, c);
-            entry(ui, "Delete", sym::Delete, true, RowAct::Delete);
+            entry(ui, crate::lang::t("Delete"), sym::Delete, true, RowAct::Delete);
         });
         right -= 46.0;
     }
@@ -163,12 +163,12 @@ pub fn row(ui: &Ui, c: &Colors, tasks: &Tasks, t: &Task, rect: Rect, look: RowLo
         hover_veil(p, pill, 16.0, c, &link);
         icon(p, pos2(pill.left() + 20.0, y), sym::Description, 16.0, c.on_primary_soft, false);
         text(p, pos2(pill.left() + 34.0, y), Align2::LEFT_CENTER, label, font, c.on_primary_soft, width - 44.0);
-        if link.on_hover_text("Open page").clicked() {
+        if link.on_hover_text(crate::lang::t("Open page")).clicked() {
             act = Some(RowAct::Link);
         }
         right = pill.left() - 6.0;
     }
-    let title = if t.title.is_empty() { "Untitled task" } else { &t.title };
+    let title = if t.title.is_empty() { crate::lang::t("Untitled task") } else { &t.title };
     let size = if look.compact { 15.0 } else { 16.0 };
     let fg = if t.done { c.text_faint } else { c.text };
     let has_meta = t.due_day.is_some() || t.repeat != Repeat::None || !t.subtasks.is_empty() || (look.show_list && t.list_id.is_some());
@@ -202,7 +202,7 @@ pub fn chip(ui: &mut Ui, c: &Colors, label: &str, selected: bool, symbol: Option
 /// The "which list" pill; `dot` and `name` show the list picked.
 pub fn list_pill(ui: &mut Ui, c: &Colors, tasks: &Tasks, picked: Option<&str>, height: f32, outlined: bool) -> Response {
     let list = tasks.list(picked);
-    let name = list.map_or("Inbox", |l| &l.name);
+    let name = list.map_or(crate::lang::t("Inbox"), |l| &l.name);
     let font = Weight::Medium.at(14.5);
     let width = 14.0 + 24.0 + widgets::text_width(ui.painter(), name, font.clone()).min(160.0) + 8.0 + 18.0 + 12.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
@@ -228,7 +228,7 @@ pub fn list_pill(ui: &mut Ui, c: &Colors, tasks: &Tasks, picked: Option<&str>, h
 /// Inbox and the user's lists. Returns the one clicked.
 pub fn list_items(ui: &mut Ui, c: &Colors, tasks: &Tasks, picked: Option<&str>) -> Option<Option<Id>> {
     let mut out = None;
-    let inbox = Item { label: "Inbox", icon: Some(sym::Inbox), selected: picked.is_none(), ..Default::default() };
+    let inbox = Item { label: crate::lang::t("Inbox"), icon: Some(sym::Inbox), selected: picked.is_none(), ..Default::default() };
     if menu_item(ui, c, inbox) {
         out = Some(None);
     }
@@ -344,7 +344,7 @@ impl Undo {
             text(p, pos2(rect.left() + 20.0, rect.center().y), Align2::LEFT_CENTER, "Task deleted", theme::label(), c.text, width - 120.0);
             let area = Rect::from_min_max(pos2(rect.right() - 90.0, rect.top() + 3.0), rect.max - vec2(8.0, 3.0));
             let mut end = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-            undo = button(&mut end, c, "Undo", None, ButtonKind::Text, true).clicked();
+            undo = button(&mut end, c, crate::lang::t("Undo"), None, ButtonKind::Text, true).clicked();
         });
         if undo && let Some((task, _)) = self.0.take() {
             tasks.restore(task);
@@ -356,10 +356,10 @@ impl Undo {
 
 /// The quick choices: today, tomorrow and next Monday.
 pub fn quick_days(today: i64) -> [(&'static str, i64); 3] {
-    [("Today", today), ("Tomorrow", today + 1), ("Next week", today + 7 - tasks::weekday(today) as i64)]
+    [(crate::lang::t("Today"), today), (crate::lang::t("Tomorrow"), today + 1), (crate::lang::t("Next week"), today + 7 - tasks::weekday(today) as i64)]
 }
 
-/// The time being typed in the "Due time" dialog.
+/// The time being typed in the crate::lang::t("Due time") dialog.
 struct Clock {
     hour: String,
     minute: String,
@@ -385,7 +385,7 @@ impl Clock {
     }
 }
 
-/// "Pick due date": quick chips, a month, an optional time.
+/// crate::lang::t("Pick due date"): quick chips, a month, an optional time.
 pub struct DuePicker {
     day: i64,
     month: (i64, i64),
@@ -395,7 +395,7 @@ pub struct DuePicker {
 
 pub enum Picked {
     Cancel,
-    /// Day None: "Clear".
+    /// Day None: crate::lang::t("Clear").
     Due(Option<i64>, Option<u32>),
 }
 
@@ -406,8 +406,8 @@ impl DuePicker {
         DuePicker { day, month: (y, m), minute, clock: None }
     }
 
-    /// For pictures: the "Due time" dialog over the picker.
-    #[cfg(debug_assertions)]
+    /// For pictures: the crate::lang::t("Due time") dialog over the picker.
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn with_time_open(minute: u32) -> DuePicker {
         DuePicker { clock: Some(Clock::new(minute)), ..DuePicker::new(None, Some(minute)) }
     }
@@ -426,7 +426,7 @@ impl DuePicker {
         let today = Now::local().day;
         let (mut out, outside) = dialog(ctx, "due-picker", c, 380.0, 14.0, |ui| {
             let mut out = None;
-            heading(ui, c, "Pick due date", Weight::DisplaySemiBold.at(19.8));
+            heading(ui, c, crate::lang::t("Pick due date"), Weight::DisplaySemiBold.at(19.8));
             ui.horizontal(|ui| {
                 for (label, d) in quick_days(today) {
                     if chip(ui, c, label, self.day == d, None).clicked() {
@@ -437,11 +437,11 @@ impl DuePicker {
             self.calendar(ui, c, today);
             self.time_row(ui, c);
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 46.0), Layout::left_to_right(Align::Center), |ui| {
-                if button(ui, c, "Clear", None, ButtonKind::Text, true).clicked() {
+                if button(ui, c, crate::lang::t("Clear"), None, ButtonKind::Text, true).clicked() {
                     out = Some(Picked::Due(None, None));
                 }
                 actions(ui, |ui| {
-                    if button(ui, c, "Done", None, ButtonKind::Primary, true).clicked() {
+                    if button(ui, c, crate::lang::t("Done"), None, ButtonKind::Primary, true).clicked() {
                         out = Some(Picked::Due(Some(self.day), self.minute));
                     }
                 });
@@ -464,8 +464,8 @@ impl DuePicker {
     fn calendar(&mut self, ui: &mut Ui, c: &Colors, today: i64) {
         let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
         for (x, symbol, tip, by) in [
-            (head.left() + 20.0, sym::ChevronLeft, "Previous month", -1),
-            (head.right() - 20.0, sym::ChevronRight, "Next month", 1),
+            (head.left() + 20.0, sym::ChevronLeft, crate::lang::t("Previous month"), -1),
+            (head.right() - 20.0, sym::ChevronRight, crate::lang::t("Next month"), 1),
         ] {
             let r = Rect::from_center_size(pos2(x, head.center().y), Vec2::splat(40.0));
             if widgets::icon_button(ui, r, tip, c, symbol, 22.0, c.text_muted, Color32::TRANSPARENT, tip).clicked() {
@@ -519,25 +519,25 @@ impl DuePicker {
         let y = rect.center().y;
         let set = self.minute.is_some();
         icon(p, pos2(rect.left() + 27.0, y), sym::Schedule, 22.0, if set { c.primary } else { c.text_muted }, false);
-        let label = self.minute.map_or("Add a time".into(), tasks::clock);
+        let label = self.minute.map_or(crate::lang::t("Add a time").into(), tasks::clock);
         text(p, pos2(rect.left() + 50.0, y), Align2::LEFT_CENTER, &label, theme::label(), if set { c.text } else { c.text_muted }, 200.0);
         if response.clicked() {
             self.clock = Some(Clock::new(self.minute.unwrap_or(17 * 60)));
         }
         if set {
             let r = Rect::from_center_size(pos2(rect.right() - 26.0, y), Vec2::splat(40.0));
-            if widgets::icon_button(ui, r, "no-time", c, sym::Close, 18.0, c.text_muted, Color32::TRANSPARENT, "Remove the time").clicked() {
+            if widgets::icon_button(ui, r, "no-time", c, sym::Close, 18.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Remove the time")).clicked() {
                 self.minute = None;
             }
         }
     }
 }
 
-/// "Due time". Returns the minute when Set was clicked, and whether to close.
+/// crate::lang::t("Due time"). Returns the minute when Set was clicked, and whether to close.
 fn time_dialog(ctx: &egui::Context, c: &Colors, clock: &mut Clock) -> (Option<Option<u32>>, bool) {
     let h24 = crate::library_ui::time::uses_24_hours();
     let ((set, cancel), outside) = dialog(ctx, "due-time", c, 360.0, 16.0, |ui| {
-        heading(ui, c, "Due time", theme::section());
+        heading(ui, c, crate::lang::t("Due time"), theme::section());
         let mut enter = false;
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
         let mut x = row.left();
@@ -577,10 +577,10 @@ fn time_dialog(ctx: &egui::Context, c: &Colors, clock: &mut Clock) -> (Option<Op
         let value = clock.value(h24);
         let (mut set, mut cancel) = (None, false);
         actions(ui, |ui| {
-            if button(ui, c, "Set", None, ButtonKind::Primary, value.is_some()).clicked() || (enter && value.is_some()) {
+            if button(ui, c, crate::lang::t("Set"), None, ButtonKind::Primary, value.is_some()).clicked() || (enter && value.is_some()) {
                 set = Some(value);
             }
-            cancel = button(ui, c, "Cancel", None, ButtonKind::Text, true).clicked();
+            cancel = button(ui, c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked();
         });
         (set, cancel)
     });
@@ -617,10 +617,10 @@ impl ListDialog {
         let edited = self.edited.is_some();
         let (mut out, outside) = dialog(ctx, "task-list", c, 440.0, 18.0, |ui| {
             let mut out = None;
-            heading(ui, c, if edited { "Edit list" } else { "New list" }, theme::dialog_title());
+            heading(ui, c, if edited { crate::lang::t("Edit list") } else { crate::lang::t("New list") }, theme::dialog_title());
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
             let look = widgets::FieldLook {
-                hint: "List name",
+                hint: crate::lang::t("List name"),
                 font: Weight::Medium.at(16.0),
                 radius: 14.0,
                 icon: None,
@@ -649,15 +649,15 @@ impl ListDialog {
             });
             let named = !self.name.trim().is_empty();
             ui.allocate_ui_with_layout(vec2(ui.available_width(), 46.0), Layout::left_to_right(Align::Center), |ui| {
-                if edited && button(ui, c, "Delete list", None, ButtonKind::Text, true).clicked() {
+                if edited && button(ui, c, crate::lang::t("Delete list"), None, ButtonKind::Text, true).clicked() {
                     out = Some(ListOut::Delete);
                 }
                 actions(ui, |ui| {
-                    let label = if edited { "Save" } else { "Create" };
+                    let label = if edited { crate::lang::t("Save") } else { crate::lang::t("Create") };
                     if button(ui, c, label, None, ButtonKind::Primary, named).clicked() || (enter && named) {
                         out = Some(ListOut::Save(self.name.clone(), self.color));
                     }
-                    if button(ui, c, "Cancel", None, ButtonKind::Text, true).clicked() {
+                    if button(ui, c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked() {
                         out = Some(ListOut::Close);
                     }
                 });
@@ -671,10 +671,10 @@ impl ListDialog {
     }
 }
 
-/// "Move to list". Some(None): close; Some(Some(list)): move there.
+/// crate::lang::t("Move to list"). Some(None): close; Some(Some(list)): move there.
 pub fn move_dialog(ctx: &egui::Context, c: &Colors, tasks: &Tasks, picked: Option<&str>) -> Option<Option<Option<Id>>> {
     let (moved, outside) = dialog(ctx, "task-move", c, 360.0, 2.0, |ui| {
-        heading(ui, c, "Move to list", theme::dialog_title());
+        heading(ui, c, crate::lang::t("Move to list"), theme::dialog_title());
         ui.add_space(8.0);
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| list_items(ui, c, tasks, picked)).inner
     });
@@ -727,9 +727,9 @@ impl Sheet {
             if circle(ui, c, pos2(head.left() + 36.0, y), 26.0, t.done, "sheet").clicked() {
                 tasks.set_done(&t.id, !t.done, Now::local());
             }
-            text(ui.painter(), pos2(head.left() + 62.0, y), Align2::LEFT_CENTER, "Task details", theme::dialog_title(), c.text, 300.0);
+            text(ui.painter(), pos2(head.left() + 62.0, y), Align2::LEFT_CENTER, crate::lang::t("Task details"), theme::dialog_title(), c.text, 300.0);
             let close = Rect::from_center_size(pos2(head.right() - 38.0, y), Vec2::splat(44.0));
-            if widgets::icon_button(ui, close, "close-sheet", c, sym::Close, 22.0, c.text_muted, c.field, "Close").clicked() {
+            if widgets::icon_button(ui, close, "close-sheet", c, sym::Close, 22.0, c.text_muted, c.field, crate::lang::t("Close")).clicked() {
                 out = SheetOut::Close;
             }
             ui.painter().hline(rect.x_range(), head.bottom(), Stroke::new(1.0, c.outline));
@@ -750,7 +750,7 @@ impl Sheet {
             });
 
             // Delete, at the bottom right.
-            let label = "Delete task";
+            let label = crate::lang::t("Delete task");
             let w = 20.0 + 28.0 + widgets::text_width(ui.painter(), label, theme::button()) + 20.0;
             let pill = Rect::from_min_size(pos2(rect.right() - 16.0 - w, foot + 16.0), vec2(w, 48.0));
             let delete = ui.interact(pill, id("delete-task"), Sense::click());
@@ -802,20 +802,20 @@ impl Sheet {
         let key = id(("sheet-title", &t.id));
         let (rect, _) = ui.allocate_exact_size(vec2(width, 56.0), Sense::hover());
         boxed(ui, c, rect, 16.0, key);
-        plain_field(ui, rect.shrink2(vec2(18.0, 8.0)), key, c, &mut self.title, "Title", Weight::SemiBold.at(18.0), false);
+        plain_field(ui, rect.shrink2(vec2(18.0, 8.0)), key, c, &mut self.title, crate::lang::t("Title"), Weight::SemiBold.at(18.0), false);
 
-        caps(ui, c, "Notes");
+        caps(ui, c, crate::lang::t("Notes"));
         let key = id(("sheet-notes", &t.id));
         let lines = t.notes.lines().count() + 1;
         let (rect, _) = ui.allocate_exact_size(vec2(width, (lines as f32 * 20.0 + 32.0).max(110.0)), Sense::hover());
         boxed(ui, c, rect, 16.0, key);
         let mut notes = t.notes.clone();
-        plain_field(ui, rect.shrink2(vec2(18.0, 16.0)), key, c, &mut notes, "Add notes", Weight::Normal.at(15.0), true);
+        plain_field(ui, rect.shrink2(vec2(18.0, 16.0)), key, c, &mut notes, crate::lang::t("Add notes"), Weight::Normal.at(15.0), true);
         if notes != t.notes {
             tasks.edit(&t.id, |t| t.notes = notes);
         }
 
-        caps(ui, c, "Schedule");
+        caps(ui, c, crate::lang::t("Schedule"));
         ui.horizontal_wrapped(|ui| match t.due_day {
             Some(day) => {
                 let label = tasks::day_and_time(day, t.due_minute, now.day);
@@ -832,15 +832,15 @@ impl Sheet {
                 }
                 let x = Rect::from_center_size(pos2(rect.right() - 22.0, rect.center().y), Vec2::splat(32.0));
                 let tint = c.on_primary_soft;
-                if widgets::icon_button(ui, x, "no-date", c, sym::Close, 18.0, tint, Color32::TRANSPARENT, "Remove the date").clicked() {
+                if widgets::icon_button(ui, x, "no-date", c, sym::Close, 18.0, tint, Color32::TRANSPARENT, crate::lang::t("Remove the date")).clicked() {
                     tasks.edit(&t.id, |t| (t.due_day, t.due_minute, t.repeat) = (None, None, Repeat::None));
                 }
-                if t.due_minute.is_none() && chip(ui, c, "Pick time", false, Some(sym::Schedule)).clicked() {
+                if t.due_minute.is_none() && chip(ui, c, crate::lang::t("Pick time"), false, Some(sym::Schedule)).clicked() {
                     self.picker = Some(DuePicker::new(t.due_day, t.due_minute));
                 }
             }
             None => {
-                if chip(ui, c, "Pick date", false, Some(sym::CalendarToday)).clicked() {
+                if chip(ui, c, crate::lang::t("Pick date"), false, Some(sym::CalendarToday)).clicked() {
                     self.picker = Some(DuePicker::new(None, None));
                 }
             }
@@ -857,7 +857,7 @@ impl Sheet {
             }
         });
 
-        caps(ui, c, "List");
+        caps(ui, c, crate::lang::t("List"));
         let pill = list_pill(ui, c, tasks, t.list_id.as_deref(), 46.0, false);
         menu(&pill, c, 240.0, |ui| {
             if let Some(list) = list_items(ui, c, tasks, t.list_id.as_deref()) {
@@ -865,26 +865,26 @@ impl Sheet {
             }
         });
 
-        let count = if t.subtasks.is_empty() { "Subtasks".into() } else { format!("Subtasks ({}/{})", t.subtasks_done(), t.subtasks.len()) };
+        let count = if t.subtasks.is_empty() { crate::lang::t("Subtasks").into() } else { format!("Subtasks ({}/{})", t.subtasks_done(), t.subtasks.len()) };
         caps(ui, c, &count);
         self.subtasks(ui, c, tasks, t);
 
         let link = t.link.as_ref()?;
         let label = link_label(lib, t)?;
-        caps(ui, c, "Linked page");
+        caps(ui, c, crate::lang::t("Linked page"));
         let (rect, _) = ui.allocate_exact_size(vec2(width, 60.0), Sense::hover());
         let p = ui.painter();
         p.rect_filled(rect, 16.0, c.field);
         let y = rect.center().y;
         icon(p, pos2(rect.left() + 27.0, y), sym::Description, 22.0, c.primary, false);
-        let w = 16.0 + widgets::text_width(p, "Open page", theme::button()) + 24.0 + 16.0;
+        let w = 16.0 + widgets::text_width(p, crate::lang::t("Open page"), theme::button()) + 24.0 + 16.0;
         let open = Rect::from_min_size(pos2(rect.right() - 10.0 - w, y - 20.0), vec2(w, 40.0));
         text(p, pos2(rect.left() + 50.0, y), Align2::LEFT_CENTER, &label, theme::label(), c.text, open.left() - rect.left() - 62.0);
         let response = ui.interact(open, id("open-page"), Sense::click());
         let p = ui.painter();
         p.rect_filled(open, 20.0, c.primary_soft);
         hover_veil(p, open, 20.0, c, &response);
-        text(p, pos2(open.left() + 16.0, y), Align2::LEFT_CENTER, "Open page", theme::button(), c.on_primary_soft, w);
+        text(p, pos2(open.left() + 16.0, y), Align2::LEFT_CENTER, crate::lang::t("Open page"), theme::button(), c.on_primary_soft, w);
         icon(p, pos2(open.right() - 23.0, y), sym::ArrowForward, 18.0, c.on_primary_soft, false);
         response.clicked().then(|| link.clone())
     }
@@ -901,7 +901,7 @@ impl Sheet {
             }
             let value = self.subtitles.entry(sub.id.clone()).or_insert_with(|| sub.title.clone());
             let line = Rect::from_min_max(pos2(rect.left() + 46.0, rect.top()), pos2(rect.right() - 44.0, rect.bottom()));
-            plain_field(ui, line, key, c, value, "Subtask", theme::label(), false);
+            plain_field(ui, line, key, c, value, crate::lang::t("Subtask"), theme::label(), false);
             if !value.trim().is_empty() && value.trim() != sub.title {
                 let title = value.trim().to_owned();
                 tasks.edit(&t.id, |t| t.subtasks.iter_mut().filter(|s| s.id == sub.id).for_each(|s| s.title = title.clone()));
@@ -912,7 +912,7 @@ impl Sheet {
             }
             let x = Rect::from_center_size(pos2(rect.right() - 22.0, y), Vec2::splat(36.0));
             let tint = c.text_muted;
-            if widgets::icon_button(ui, x, ("remove-sub", &sub.id), c, sym::Close, 18.0, tint, Color32::TRANSPARENT, "Remove subtask").clicked() {
+            if widgets::icon_button(ui, x, ("remove-sub", &sub.id), c, sym::Close, 18.0, tint, Color32::TRANSPARENT, crate::lang::t("Remove subtask")).clicked() {
                 tasks.edit(&t.id, |t| t.subtasks.retain(|s| s.id != sub.id));
             }
         }
@@ -921,7 +921,7 @@ impl Sheet {
         boxed(ui, c, rect, 14.0, key);
         icon(ui.painter(), pos2(rect.left() + 26.0, rect.center().y), sym::Add, 20.0, c.primary, false);
         let line = Rect::from_min_max(pos2(rect.left() + 48.0, rect.top()), pos2(rect.right() - 16.0, rect.bottom()));
-        let field = plain_field(ui, line, key, c, &mut self.new_sub, "Add subtask", theme::label(), false);
+        let field = plain_field(ui, line, key, c, &mut self.new_sub, crate::lang::t("Add subtask"), theme::label(), false);
         if entered(ui, &field) && !self.new_sub.trim().is_empty() {
             let sub = Subtask { id: crate::model::new_id(), title: self.new_sub.trim().into(), done: false };
             tasks.edit(&t.id, |t| t.subtasks.push(sub));
@@ -970,7 +970,7 @@ impl Reminders {
         let screen = ctx.content_rect();
         for (i, task) in self.showing.iter().rev().take(3).enumerate() {
             let Some(t) = tasks.get(task) else { continue };
-            let mut line = t.due_minute.map_or("Due today".into(), tasks::clock);
+            let mut line = t.due_minute.map_or(crate::lang::t("Due today").into(), tasks::clock);
             if let Some(label) = link_label(lib, t) {
                 line = format!("{line} · {label}");
             }
@@ -989,10 +989,10 @@ impl Reminders {
                 let mut end = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
                 end.spacing_mut().item_spacing.x = 0.0;
                 let (r, _) = end.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                if widgets::icon_button(&end, r, ("dismiss", task), c, sym::Close, 20.0, c.text_muted, Color32::TRANSPARENT, "Close").clicked() {
+                if widgets::icon_button(&end, r, ("dismiss", task), c, sym::Close, 20.0, c.text_muted, Color32::TRANSPARENT, crate::lang::t("Close")).clicked() {
                     gone = Some(task.clone());
                 }
-                if button(&mut end, c, "Mark done", None, ButtonKind::Text, true).clicked() {
+                if button(&mut end, c, crate::lang::t("Mark done"), None, ButtonKind::Text, true).clicked() {
                     done = Some(task.clone());
                 }
                 if body.clicked() {

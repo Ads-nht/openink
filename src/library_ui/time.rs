@@ -75,10 +75,10 @@ pub fn uses_24_hours() -> bool {
 
 pub fn greeting() -> &'static str {
     match local_now().hour {
-        5..=11 => "Good morning",
-        12..=16 => "Good afternoon",
-        17..=21 => "Good evening",
-        _ => "Good night",
+        5..=11 => crate::lang::t("Good morning"),
+        12..=16 => crate::lang::t("Good afternoon"),
+        17..=21 => crate::lang::t("Good evening"),
+        _ => crate::lang::t("Good night"),
     }
 }
 
@@ -102,22 +102,23 @@ fn offset(now: u64) -> i64 {
 
 /// Both in local milliseconds.
 fn describe(then: i64, now: i64) -> String {
+    let tr=crate::lang::TR.get();
     let age = now - then;
     let (day, today) = (then.div_euclid(DAY), now.div_euclid(DAY));
     if age < 60_000 {
-        "just now".into()
+        if tr{"şimdi"}else{"just now"}.into()
     } else if age < HOUR {
-        format!("{} min ago", age / 60_000)
+        if tr{format!("{} dk önce",age/60_000)}else{format!("{} min ago", age / 60_000)}
     } else if day == today {
-        format!("{} h ago", age / HOUR)
+        if tr{format!("{} sa önce",age/HOUR)}else{format!("{} h ago", age / HOUR)}
     } else if today - day == 1 {
-        "yesterday".into()
+        if tr{"dün"}else{"yesterday"}.into()
     } else if today - day < 7 {
         // 1970-01-01 was a Thursday.
-        ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][day.rem_euclid(7) as usize].into()
+        (if tr{["Per","Cum","Cmt","Paz","Pzt","Sal","Çar"]}else{["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]})[day.rem_euclid(7) as usize].into()
     } else {
         let (year, month, d) = date(day);
-        let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month as usize - 1];
+        let month = (if tr{["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"]}else{["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]})[month as usize - 1];
         if year == date(today).0 { format!("{d} {month}") } else { format!("{d} {month} {year}") }
     }
 }

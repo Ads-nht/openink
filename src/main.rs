@@ -2,6 +2,9 @@
 //! Start with AGENTS.md for how the parts fit together.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assist;
+mod lang;
+mod recognize;
 mod canvas;
 mod dialogs;
 mod editor_ui;
@@ -193,6 +196,10 @@ impl App {
             && let Some(id) = app.library.notebooks.iter().find(|n| n.title == title).map(|n| n.id.clone())
         {
             app.act(Action::Open(id));
+            #[cfg(feature="screenshots")]
+            if std::env::var("OPENINK_VIEW").as_deref()==Ok("region") && let Some(c)=app.canvas.as_mut(){
+                c.preview_region();
+            }
         }
         // OPENINK_VIEW=export: its dialog right away (for checking).
         #[cfg(debug_assertions)]
@@ -301,7 +308,7 @@ impl App {
     /// PDFs dropped on the window: new notebooks in the library, new pages in an open notebook.
     fn dropped(&mut self, ctx: &egui::Context) {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
-        let pdfs: Vec<PathBuf> = files.into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))).collect();
+        let pdfs: Vec<PathBuf> = files.into_iter().filter(|f| f.extension().is_some_and(|e| ["pdf","jpg","jpeg","png"].iter().any(|ext|e.eq_ignore_ascii_case(ext)))).collect();
         if pdfs.is_empty() {
             return;
         }
@@ -467,6 +474,7 @@ impl eframe::App for App {
             theme::apply(&ctx, &c);
             self.applied = Some(c);
         }
+        crate::lang::TR.set(self.settings.tools.turkish);
         self.pdfs.tick();
         self.dropped(&ctx);
         let rect = ctx.content_rect();

@@ -1,6 +1,6 @@
 [package]
 name = "openink-windows"
-version = "0.2.0"
+version = "0.2.0-local.1"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -8,15 +8,21 @@ license = "GPL-3.0-only"
 name = "openink"
 path = "src/main.rs"
 
+[features]
+screenshots = []
+
 [dependencies]
+ttf-parser = "0.25"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 glow = "0.17"
 lopdf = { version = "0.48", default-features = false }
 png = "0.18.1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+windows-collections = "0.101.0"
 raw-window-handle = "0.6.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_Controls", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell_Common", "Data_Pdf", "Storage", "Storage_Streams", "UI"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_Controls", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell_Common", "Data_Pdf", "Storage", "Storage_Streams", "UI", "UI_Input_Inking", "Globalization", "Media_Ocr", "Graphics_Imaging"] }
 
 [profile.dev]
 opt-level = 1

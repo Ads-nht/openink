@@ -157,15 +157,15 @@ impl EditorUi {
     fn left_cluster(&mut self, ctx: &egui::Context, rect: Rect, canvas: &Canvas, c: &Colors, action: &mut Option<Action>) {
         let paged = canvas.book.kind == Kind::Pages;
         let (area, ()) = Self::bar(ctx, "left", rect.min + Vec2::splat(EDGE), Align2::LEFT_TOP, c, true, |ui| {
-            if round_button(ui, c, 40.0, sym::ArrowBack, 20.0, false, true, "Back to library").clicked() {
+            if round_button(ui, c, 40.0, sym::ArrowBack, 20.0, false, true, crate::lang::t("Back to library")).clicked() {
                 *action = Some(Action::BackToLibrary);
             }
             divider(ui, c, 20.0);
-            if paged && round_button(ui, c, 40.0, sym::ThumbnailBar, 20.0, self.pages_open, true, "Pages").clicked() {
+            if paged && round_button(ui, c, 40.0, sym::ThumbnailBar, 20.0, self.pages_open, true, crate::lang::t("Pages")).clicked() {
                 self.pages_open = !self.pages_open;
                 self.pages_followed = None;
             }
-            let switch = round_button(ui, c, 40.0, sym::MenuBook, 20.0, matches!(self.popup, Popup::SwitchNotebook(_)), true, "Switch notebook");
+            let switch = round_button(ui, c, 40.0, sym::MenuBook, 20.0, matches!(self.popup, Popup::SwitchNotebook(_)), true, crate::lang::t("Switch notebook"));
             self.debug_anchor("switch", switch.rect);
             if switch.clicked() {
                 self.popup = Popup::SwitchNotebook(switch.rect);
@@ -177,12 +177,12 @@ impl EditorUi {
     fn right_cluster(&mut self, ctx: &egui::Context, rect: Rect, canvas: &mut Canvas, c: &Colors) {
         let at = pos2(rect.right() - EDGE, rect.top() + EDGE);
         let (area, ()) = Self::bar(ctx, "right", at, Align2::RIGHT_TOP, c, true, |ui| {
-            let tip = if canvas.view_only { "View only is on: tap to edit" } else { "View only" };
+            let tip = if canvas.view_only { crate::lang::t("View only is on: tap to edit") } else { crate::lang::t("View only") };
             if round_button(ui, c, 40.0, sym::Visibility, 20.0, canvas.view_only, true, tip).clicked() {
                 canvas.view_only = !canvas.view_only;
             }
             divider(ui, c, 20.0);
-            let more = round_button(ui, c, 40.0, sym::MoreHoriz, 20.0, matches!(self.popup, Popup::More(_)), true, "More options");
+            let more = round_button(ui, c, 40.0, sym::MoreHoriz, 20.0, matches!(self.popup, Popup::More(_)), true, crate::lang::t("More options"));
             self.debug_anchor("more", more.rect);
             if more.clicked() {
                 self.popup = Popup::More(more.rect);
@@ -200,7 +200,7 @@ impl EditorUi {
         let centre = if low < high { rect.center().x.clamp(low, high) } else { rect.center().x };
         let (area, ()) = Self::bar(ctx, "dock", pos2(centre, rect.top() + EDGE), Align2::CENTER_TOP, &c, true, |ui| {
             for (symbol, tip, enabled, redo) in
-                [(sym::Undo, "Undo", canvas.can_undo(), false), (sym::Redo, "Redo", canvas.can_redo(), true)]
+                [(sym::Undo, crate::lang::t("Undo"), canvas.can_undo(), false), (sym::Redo, crate::lang::t("Redo"), canvas.can_redo(), true)]
             {
                 if round_button(ui, &c, 40.0, symbol, 20.0, false, enabled, tip).clicked() {
                     if redo { canvas.redo() } else { canvas.undo() }
@@ -224,7 +224,7 @@ impl EditorUi {
             }
             let color = if open { c.on_primary_soft } else { c.text_muted };
             theme::icon(ui.painter(), r.center(), if open { sym::ExpandLess } else { sym::ExpandMore }, 20.0, color, false);
-            if response.on_hover_text(if open { "Hide tool settings" } else { "Show tool settings" }).clicked() {
+            if response.on_hover_text(if open { crate::lang::t("Hide tool settings") } else { crate::lang::t("Show tool settings") }).clicked() {
                 cx.settings.tool_bar_closed = open;
             }
         });
@@ -247,11 +247,11 @@ impl EditorUi {
         let name = match tool {
             Tool::Pen => {
                 icons::pen(p, r.center(), 23.0, t.pen, line, opaque(t.pens[t.pen as usize].color));
-                "Pen"
+                crate::lang::t("Pen")
             }
             Tool::Highlighter => {
                 icons::highlighter(p, r.center(), 23.0, line, opaque(t.highlighter_color));
-                "Highlighter"
+                crate::lang::t("Highlighter")
             }
             Tool::Eraser => {
                 icons::eraser(p, r.center(), 23.0, line);
@@ -259,11 +259,11 @@ impl EditorUi {
                     let dot = r.center() + vec2(10.0, -10.0);
                     p.circle(dot, 3.5, c.primary, egui::Stroke::new(1.0, c.card));
                 }
-                "Eraser"
+                crate::lang::t("Eraser")
             }
             Tool::Lasso => {
                 icons::lasso(p, r.center(), 23.0, line);
-                "Lasso select"
+                crate::lang::t("Lasso select")
             }
         };
         self.debug_anchor(name, r);

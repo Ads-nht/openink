@@ -4,6 +4,7 @@
 mod outline;
 mod pdf_file;
 mod raster;
+mod regions;
 #[cfg(test)]
 mod tests;
 
@@ -107,6 +108,7 @@ struct Sheet<'a> {
     endless: bool,
     style: PageStyle,
     pdf: Option<&'a PdfPage>,
+    objects: &'a [crate::model::Object],
     strokes: &'a [Arc<Stroke>],
 }
 
@@ -115,12 +117,12 @@ impl Sheet<'_> {
         let p = &book.pages[page];
         let endless = book.kind == Kind::Canvas;
         let area = if endless {
-            content(&p.strokes)
+            content(&p.strokes, &p.objects)
         } else {
             Bounds { x0: 0.0, y0: 0.0, x1: p.style.width, y1: p.style.height }
         };
         let size = [area.x1 - area.x0, area.y1 - area.y0];
-        Sheet { size, area, endless, style: p.style, pdf: p.pdf.as_ref(), strokes: &p.strokes }
+        Sheet { size, area, endless, style: p.style, pdf: p.pdf.as_ref(), objects: &p.objects, strokes: &p.strokes }
     }
 
     /// Highlighter fills, one per colour, then the ink, stroke by stroke. A colour is filled once,
@@ -146,8 +148,13 @@ impl Sheet<'_> {
 }
 
 /// The canvas around its ink, or a blank A4 sheet.
-fn content(strokes: &[Arc<Stroke>]) -> Bounds {
+fn content(strokes: &[Arc<Stroke>], objects: &[crate::model::Object]) -> Bounds {
     let mut b = Bounds::EMPTY;
+    for o in objects {
+        let [x,y,w,h]=o.rect;
+        b.add(x,y,o.width);
+        b.add(x+w,y+h,o.width);
+    }
     for v in strokes.iter().flat_map(|s| &s.shape.vertices) {
         b.add(v.pos[0], v.pos[1], v.radius);
     }

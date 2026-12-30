@@ -143,7 +143,7 @@ pub fn button(ui: &mut Ui, c: &Colors, label: &str, symbol: Option<&str>, kind: 
     response
 }
 
-/// A small text link such as "See all ›", ending at `right`.
+/// A small text link such as crate::lang::t("See all ›"), ending at `right`.
 pub fn link(ui: &Ui, right: Pos2, key: impl Hash + Debug, c: &Colors, label: &str, chevron: bool) -> Response {
     let font = Weight::SemiBold.at(13.5);
     let icon_room = if chevron { 18.0 } else { 0.0 };
@@ -288,7 +288,7 @@ pub fn text_field(ui: &mut Ui, rect: Rect, key: &str, c: &Colors, value: &mut St
         let clear = hit(ui, r, (key, "clear"));
         hover_veil(ui.painter(), r, 17.0, c, &clear);
         icon(ui.painter(), r.center(), sym::Cancel, 22.0, c.text_faint, true);
-        if clear.on_hover_text("Clear").clicked() {
+        if clear.on_hover_text(crate::lang::t("Clear")).clicked() {
             value.clear();
             output.response.response.request_focus();
         }

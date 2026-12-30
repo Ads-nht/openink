@@ -265,12 +265,19 @@ fn placement(frame: [f32; 4], rotate: i64, size: [f32; 2]) -> [f32; 6] {
 /// The page of a PDF that can't be copied, as a picture three pixels per point.
 fn picture(out: &mut Document, assets: &Path, pdf: &PdfPage, size: [f32; 2]) -> Result<ObjectId, String> {
     let image = crate::pdf::render_page(&assets.join(&pdf.asset), pdf.index, (size[0] * 3.0).round().clamp(1.0, 4096.0) as u32)?;
-    let data = image.pixels().iter().flat_map(|p| [p.r(), p.g(), p.b()]).collect();
+    Ok(embed(out,&image))
+}
+
+fn embed(out:&mut Document,image:&eframe::egui::ColorImage)->ObjectId {
+    let data = image.pixels().iter().flat_map(|p| {
+        let white=255-p.a();
+        [p.r().saturating_add(white),p.g().saturating_add(white),p.b().saturating_add(white)]
+    }).collect();
     let dict = dictionary! {
         "Type" => "XObject", "Subtype" => "Image", "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
         "Width" => image.resolution()[0] as i64, "Height" => image.resolution()[1] as i64,
     };
-    Ok(out.add_object(Stream::new(dict, data)))
+    out.add_object(Stream::new(dict, data))
 }
 
 pub(super) fn write(book: &Notebook, pages: &[usize], background: bool, progress: &mut dyn FnMut(usize) -> bool) -> Result<Vec<u8>, String> {
@@ -281,6 +288,7 @@ pub(super) fn write(book: &Notebook, pages: &[usize], background: bool, progress
     // Every source is opened first, so links between exported pages can be kept.
     for (&i, &id) in pages.iter().zip(&ids) {
         let Some(pdf) = &book.pages[i].pdf else { continue };
+        if crate::pdf::is_picture(Path::new(&pdf.asset)){continue;}
         let source = sources.entry(pdf.asset.clone()).or_insert_with(|| Source::open(&book.assets.join(&pdf.asset)));
         if let Some(s) = source
             && let Some(&old) = s.pages.get(pdf.index as usize)
@@ -345,6 +353,23 @@ pub(super) fn write(book: &Notebook, pages: &[usize], background: bool, progress
             }
             None if background => paper(&mut content, &mut states, &sheet),
             _ => {}
+        }
+        use super::regions::Layer;
+        for (j,layer) in super::regions::layers(&sheet,&book.assets)?.into_iter().enumerate(){
+            match layer{
+                Layer::Fill(c,paths) if c[3]!=0=>{
+                    content.push_str("q\n");
+                    states.set(&mut content,c[3],"Normal");
+                    content+=&color(c,"rg");
+                    path(&mut content,&paths);
+                    content.push_str("f\nQ\n");
+                }
+                Layer::Region([x,y,w,h],img)=>{
+                    objects.set(format!("Region{j}"),embed(&mut out,&img));
+                    let _=writeln!(content,"q {} 0 0 {} {} {} cm /Region{j} Do Q",n(w),n(-h),n(x),n(y+h));
+                }
+                _=>{}
+            }
         }
         let dark = background && sheet.pdf.is_none() && sheet.style.is_dark();
         ink(&mut content, &mut states, &sheet, if dark { "Screen" } else { "Multiply" });

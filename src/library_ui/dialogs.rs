@@ -27,11 +27,11 @@ pub enum Dialog {
 impl Dialog {
     pub fn new_notebook(kind: Kind) -> Dialog {
         let style = PageStyle { template: Template::Ruled, ..Default::default() };
-        Dialog::NewNotebook { name: "Untitled notebook".into(), kind, style, folder: None, first: true }
+        Dialog::NewNotebook { name: crate::lang::t("Untitled notebook").into(), kind, style, folder: None, first: true }
     }
 
     pub fn new_folder() -> Dialog {
-        Dialog::NewFolder { name: "New folder".into(), color: FOLDER_BLUE, parent: None, then_move: None, first: true }
+        Dialog::NewFolder { name: crate::lang::t("New folder").into(), color: FOLDER_BLUE, parent: None, then_move: None, first: true }
     }
 
     pub fn rename(target: Target, name: &str) -> Dialog {
@@ -127,7 +127,7 @@ fn confirm(ui: &mut Ui, c: &Colors, label: &str, kind: ButtonKind, enabled: bool
         |_| None,
         |ui| {
             let ok = button(ui, c, label, None, kind, enabled).clicked() || (entered && enabled);
-            let cancel = button(ui, c, "Cancel", None, ButtonKind::Text, true).clicked();
+            let cancel = button(ui, c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked();
             if ok { Some(done()) } else { cancel.then_some(Next::Close) }
         },
     )
@@ -170,7 +170,7 @@ fn tree(lib: &Library) -> Vec<(Id, usize)> {
 /// The "save in" pill with its folder menu.
 fn folder_picker(ui: &mut Ui, c: &Colors, lib: &Library, menu_title: &str, folder: &mut Option<Id>) {
     let current = folder.as_deref().and_then(|id| lib.folder(id));
-    let label = current.map_or("Library (no folder)", |f| &f.name);
+    let label = current.map_or(crate::lang::t("Library (no folder)"), |f| &f.name);
     let font = Weight::Medium.at(13.9);
     let width = (10.0 + 18.0 + 8.0 + widgets::text_width(ui.painter(), label, font.clone()) + 8.0 + 18.0 + 10.0).min(ui.available_width());
     let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
@@ -187,7 +187,7 @@ fn folder_picker(ui: &mut Ui, c: &Colors, lib: &Library, menu_title: &str, folde
     menu(&response, c, 300.0, |ui| {
         widgets::menu_label(ui, c, menu_title);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            let home = Item { label: "Library (no folder)", icon: Some(sym::Home), selected: folder.is_none(), ..Default::default() };
+            let home = Item { label: crate::lang::t("Library (no folder)"), icon: Some(sym::Home), selected: folder.is_none(), ..Default::default() };
             if menu_item(ui, c, home) {
                 *folder = None;
             }
@@ -226,12 +226,12 @@ const PAPERS: [(Rgba, &str); 9] = [
 ];
 
 fn paper_name(paper: Rgba) -> &'static str {
-    PAPERS.iter().find(|p| p.0 == paper).map_or("Custom colour", |p| p.1)
+    PAPERS.iter().find(|p| p.0 == paper).map_or(crate::lang::t("Custom colour"), |p| crate::lang::t(p.1))
 }
 
 fn size_name(style: &PageStyle) -> &'static str {
     let (short, long) = (style.width.min(style.height), style.width.max(style.height));
-    PAPER_SIZES.iter().find(|s| s.1 == short && s.2 == long).map_or("Custom", |s| s.0)
+    PAPER_SIZES.iter().find(|s| s.1 == short && s.2 == long).map_or(crate::lang::t("Custom"), |s| s.0)
 }
 
 /// The four templates as little sheets of paper.
@@ -262,9 +262,9 @@ fn template_tiles(ui: &mut Ui, c: &Colors, style: &mut PageStyle) {
 
 fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, style: &mut PageStyle, folder: &mut Option<Id>, first: &mut bool) -> Next {
     let c = cx.colors;
-    title(ui, &c, "New notebook", None);
-    let entered = name_field(ui, &c, name, first, "Name", None);
-    let kinds = [(Some(sym::Description), "Pages"), (Some(sym::AllOut), "Infinite canvas")];
+    title(ui, &c, crate::lang::t("New notebook"), None);
+    let entered = name_field(ui, &c, name, first, crate::lang::t("Name"), None);
+    let kinds = [(Some(sym::Description), crate::lang::t("Pages")), (Some(sym::AllOut), crate::lang::t("Infinite canvas"))];
     if let Some(i) = widgets::segmented(ui, &c, 48.0, &kinds, usize::from(*kind == Kind::Canvas)) {
         *kind = if i == 0 { Kind::Pages } else { Kind::Canvas };
     }
@@ -275,7 +275,7 @@ fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, st
     let template = style.template.label();
     let summary = if pages { format!("{} {turn} · {paper} · {template}", size_name(style)) } else { format!("{paper} · {template}") };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-    let heading = if pages { "Page layout" } else { "Background" };
+    let heading = if pages { crate::lang::t("Page layout") } else { crate::lang::t("Background") };
     let drawn = text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, heading, theme::body(), c.text_muted, 120.0);
     let at = pos2(drawn.right() + 10.0, rect.center().y);
     text(ui.painter(), at, Align2::LEFT_CENTER, &summary, theme::label_strong(), c.text, rect.right() - at.x);
@@ -289,12 +289,12 @@ fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, st
                 }
             }
         });
-        let turns = [(Some(sym::CropPortrait), "Portrait"), (Some(sym::CropLandscape), "Landscape")];
+        let turns = [(Some(sym::CropPortrait), crate::lang::t("Portrait")), (Some(sym::CropLandscape), crate::lang::t("Landscape"))];
         if widgets::segmented(ui, &c, 40.0, &turns, usize::from(landscape)).is_some_and(|i| (i == 1) != landscape) {
             std::mem::swap(&mut style.width, &mut style.height);
         }
     }
-    line(ui, &c, "Paper colour", 30.0, |ui| {
+    line(ui, &c, crate::lang::t("Paper colour"), 30.0, |ui| {
         let colors = PAPERS.map(|p| p.0);
         ui.spacing_mut().item_spacing.x = 8.0;
         for rgba in colors {
@@ -310,9 +310,9 @@ fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, st
             }
         }
     });
-    line(ui, &c, "Save in", 36.0, |ui| folder_picker(ui, &c, cx.library, "SAVE IN", folder));
+    line(ui, &c, crate::lang::t("Save in"), 36.0, |ui| folder_picker(ui, &c, cx.library, crate::lang::t("SAVE IN"), folder));
     let ok = !name.trim().is_empty();
-    confirm(ui, &c, "Create", ButtonKind::Primary, ok, entered, || {
+    confirm(ui, &c, crate::lang::t("Create"), ButtonKind::Primary, ok, entered, || {
         cx.settings.new_style = Some(*style);
         match cx.store.create(cx.library, name.trim(), folder.clone(), *kind, *style) {
             Ok(id) => Next::Open(id),
@@ -322,7 +322,7 @@ fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, st
 }
 
 fn colour_row(ui: &mut Ui, c: &Colors, picked: &mut Rgba) {
-    line(ui, c, "Colour", 30.0, |ui| {
+    line(ui, c, crate::lang::t("Colour"), 30.0, |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         if let Some(p) = widgets::swatches(ui, c, &FOLDER_COLORS, Some(*picked), 28.0) {
             *picked = p;
@@ -332,7 +332,7 @@ fn colour_row(ui: &mut Ui, c: &Colors, picked: &mut Rgba) {
 
 /// A 30-point "no colour" circle and the six colours.
 fn tag_colours(ui: &mut Ui, c: &Colors, picked: &mut Option<Rgba>) {
-    line(ui, c, "Colour", 34.0, |ui| {
+    line(ui, c, crate::lang::t("Colour"), 34.0, |ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
         let ring = if picked.is_none() { Stroke::new(2.0, c.text) } else { Stroke::new(1.0, c.outline) };
@@ -341,7 +341,7 @@ fn tag_colours(ui: &mut Ui, c: &Colors, picked: &mut Option<Rgba>) {
         if response.hovered() {
             ui.painter().circle_stroke(rect.center(), 17.0, Stroke::new(1.5, c.text_muted));
         }
-        if response.on_hover_text("No colour").clicked() {
+        if response.on_hover_text(crate::lang::t("No colour")).clicked() {
             *picked = None;
         }
         if let Some(p) = widgets::swatches(ui, c, &FOLDER_COLORS, *picked, 30.0) {
@@ -367,17 +367,17 @@ fn delete(ui: &mut Ui, cx: &mut Cx, target: &Target) -> Next {
         }
         Target::Notebook(id) => {
             let Some(n) = lib.notebook(id) else { return Next::Close };
-            (n.title.clone(), "All its pages are removed from the library. Its files go to the trash folder.".into())
+            (n.title.clone(), crate::lang::t("All its pages are removed from the library. Its files go to the trash folder.").into())
         }
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 24.0, Color32::from_rgba_unmultiplied(0xF0, 0x61, 0x6D, 0x2E));
     icon(ui.painter(), rect.center(), sym::Delete, 24.0, c.danger, false);
-    let question = format!("Delete “{name}”?");
+    let question = if crate::lang::TR.get(){format!("“{name}” silinsin mi?")}else{format!("Delete “{name}”?")};
     ui.add(egui::Label::new(egui::RichText::new(question).font(theme::dialog_title()).color(c.text)).wrap());
     let words = egui::RichText::new(message).font(theme::body()).color(c.text_muted).line_height(Some(21.75));
     ui.add(egui::Label::new(words).wrap());
-    confirm(ui, &c, "Delete", ButtonKind::Danger, true, false, || {
+    confirm(ui, &c, crate::lang::t("Delete"), ButtonKind::Danger, true, false, || {
         let done = match target {
             Target::Folder(id) => cx.store.trash_folder(cx.library, id),
             Target::Notebook(id) => cx.store.trash(cx.library, id),
@@ -402,7 +402,7 @@ fn move_to(ui: &mut Ui, cx: &mut Cx, target: &Target, picked: &mut Option<Option
             None => return Next::Close,
         },
     };
-    title(ui, &c, &format!("Move “{name}”"), Some("Pick a folder"));
+    title(ui, &c, &if crate::lang::TR.get(){format!("“{name}” öğesini taşı")}else{format!("Move “{name}”")}, Some(crate::lang::t("Pick a folder")));
     Frame::new().fill(c.bg).corner_radius(16).inner_margin(6).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         ui.set_width(ui.available_width());
@@ -430,11 +430,11 @@ fn move_to(ui: &mut Ui, cx: &mut Cx, target: &Target, picked: &mut Option<Option
                     Some(f) => icon(p, pos2(x + 10.0, y), sym::Folder, 20.0, folder_icon_color(lib, f).gamma_multiply(alpha), true),
                     None => icon(p, pos2(x + 10.0, y), sym::Home, 20.0, c.text_muted.gamma_multiply(alpha), false),
                 }
-                let label = folder.map_or("Library (no folder)", |f| &f.name);
+                let label = folder.map_or(crate::lang::t("Library (no folder)"), |f| &f.name);
                 let room = rect.right() - x - 30.0 - 80.0;
                 text(p, pos2(x + 30.0, y), Align2::LEFT_CENTER, label, Weight::Medium.at(14.5), fg.gamma_multiply(alpha), room);
                 if id == here {
-                    text(p, pos2(rect.right() - 12.0, y), Align2::RIGHT_CENTER, "Here now", theme::meta(), c.text_muted, 80.0);
+                    text(p, pos2(rect.right() - 12.0, y), Align2::RIGHT_CENTER, crate::lang::t("Here now"), theme::meta(), c.text_muted, 80.0);
                 } else if on {
                     icon(p, pos2(rect.right() - 22.0, y), sym::Check, 20.0, fg, false);
                 }
@@ -448,7 +448,7 @@ fn move_to(ui: &mut Ui, cx: &mut Cx, target: &Target, picked: &mut Option<Option
     let next = actions(
         ui,
         |ui| {
-            button(ui, &c, "New folder", Some(sym::CreateNewFolder), ButtonKind::Text, true).clicked().then(|| {
+            button(ui, &c, crate::lang::t("New folder"), Some(sym::CreateNewFolder), ButtonKind::Text, true).clicked().then(|| {
                 let mut dialog = Dialog::new_folder();
                 if let Dialog::NewFolder { parent, then_move, .. } = &mut dialog {
                     *parent = picked.clone().unwrap_or_else(|| here.clone());
@@ -458,8 +458,8 @@ fn move_to(ui: &mut Ui, cx: &mut Cx, target: &Target, picked: &mut Option<Option
             })
         },
         |ui| {
-            let ok = button(ui, &c, "Move here", None, ButtonKind::Primary, picked.is_some()).clicked();
-            let cancel = button(ui, &c, "Cancel", None, ButtonKind::Text, true).clicked();
+            let ok = button(ui, &c, crate::lang::t("Move here"), None, ButtonKind::Primary, picked.is_some()).clicked();
+            let cancel = button(ui, &c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked();
             if ok {
                 moved = picked.clone();
                 Some(Next::Close)
@@ -501,10 +501,10 @@ fn new_tag(back: Option<Target>) -> Dialog {
 fn tag_list(ui: &mut Ui, cx: &mut Cx, target: Option<&Target>) -> Next {
     let c = cx.colors;
     let subtitle = match target {
-        Some(_) => "The first coloured tag gives the colour.",
-        None => "An item's first coloured tag gives it its colour. Tap a tag to edit.",
+        Some(_) => crate::lang::t("The first coloured tag gives the colour."),
+        None => crate::lang::t("An item's first coloured tag gives it its colour. Tap a tag to edit."),
     };
-    title(ui, &c, "Tags", Some(subtitle));
+    title(ui, &c, crate::lang::t("Tags"), Some(subtitle));
     let mut next = None;
     let mut toggled = None;
     let ticked: Vec<Id> = match target {
@@ -512,7 +512,7 @@ fn tag_list(ui: &mut Ui, cx: &mut Cx, target: Option<&Target>) -> Next {
         None => vec![],
     };
     if cx.library.tags.is_empty() {
-        ui.label(egui::RichText::new("No tags yet").font(theme::body()).color(c.text_faint));
+        ui.label(egui::RichText::new(crate::lang::t("No tags yet")).font(theme::body()).color(c.text_faint));
     } else {
         Frame::new().fill(c.bg).corner_radius(16).inner_margin(4).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -574,23 +574,23 @@ fn tag_list(ui: &mut Ui, cx: &mut Cx, target: Option<&Target>) -> Next {
     let buttons = actions(
         ui,
         |ui| {
-            let add = button(ui, &c, "New tag", Some(sym::Add), ButtonKind::Text, true).clicked();
+            let add = button(ui, &c, crate::lang::t("New tag"), Some(sym::Add), ButtonKind::Text, true).clicked();
             add.then(|| Next::Go(new_tag(target.cloned())))
         },
-        |ui| button(ui, &c, "Done", None, ButtonKind::Primary, true).clicked().then_some(Next::Close),
+        |ui| button(ui, &c, crate::lang::t("Done"), None, ButtonKind::Primary, true).clicked().then_some(Next::Close),
     );
     next.unwrap_or(buttons)
 }
 
 fn tag_edit(ui: &mut Ui, cx: &mut Cx, tag: &Option<Id>, name: &mut String, picked: &mut Option<Rgba>, back: &Option<Target>, first: &mut bool) -> Next {
     let c = cx.colors;
-    title(ui, &c, if tag.is_some() { "Edit tag" } else { "New tag" }, None);
+    title(ui, &c, if tag.is_some() { crate::lang::t("Edit tag") } else { crate::lang::t("New tag") }, None);
     let lead = (sym::Sell, picked.map_or(c.text_muted, color), picked.is_some());
-    let entered = name_field(ui, &c, name, first, "Tag name", Some(lead));
+    let entered = name_field(ui, &c, name, first, crate::lang::t("Tag name"), Some(lead));
     let trimmed = name.trim().to_owned();
     let taken = cx.library.tags.iter().any(|t| Some(&t.id) != tag.as_ref() && t.name.to_lowercase() == trimmed.to_lowercase());
     if taken {
-        ui.label(egui::RichText::new("There's already a tag with this name").font(theme::meta()).color(c.danger));
+        ui.label(egui::RichText::new(crate::lang::t("There's already a tag with this name")).font(theme::meta()).color(c.danger));
     }
     tag_colours(ui, &c, picked);
     let list = match back {
@@ -598,7 +598,7 @@ fn tag_edit(ui: &mut Ui, cx: &mut Cx, tag: &Option<Id>, name: &mut String, picke
         None => Dialog::Tags,
     };
     let ok = !trimmed.is_empty() && !taken;
-    let label = if tag.is_some() { "Save" } else { "Create" };
+    let label = if tag.is_some() { crate::lang::t("Save") } else { crate::lang::t("Create") };
     let next = confirm(ui, &c, label, ButtonKind::Primary, ok, entered, || {
         match tag {
             Some(id) => {
@@ -628,12 +628,12 @@ fn tag_delete(ui: &mut Ui, cx: &mut Cx, id: &str) -> Next {
     let Some(tag) = cx.library.tag(id) else { return Next::Go(Dialog::Tags) };
     let question = format!("Delete tag \"{}\"?", tag.name);
     let message = match cx.library.tag_use_count(id) {
-        0 => "No folder or notebook has this tag.".into(),
+        0 => crate::lang::t("No folder or notebook has this tag.").into(),
         n => format!("It's removed from {}. The folders and notebooks themselves stay.", plural(n, "item")),
     };
     title(ui, &c, &question, None);
     ui.add(egui::Label::new(egui::RichText::new(message).font(theme::body()).color(c.text_muted)).wrap());
-    let next = confirm(ui, &c, "Delete", ButtonKind::Danger, true, false, || {
+    let next = confirm(ui, &c, crate::lang::t("Delete"), ButtonKind::Danger, true, false, || {
         cx.library.remove_tag(id);
         *cx.library_changed = true;
         Next::Close
@@ -646,24 +646,36 @@ fn tag_delete(ui: &mut Ui, cx: &mut Cx, id: &str) -> Next {
 
 fn settings(ui: &mut Ui, cx: &mut Cx) -> Next {
     let c = cx.colors;
-    title(ui, &c, "Settings", None);
-    ui.label(egui::RichText::new("Theme").font(theme::body()).color(c.text_muted));
+    let t=&mut cx.settings.tools;
+    title(ui, &c, crate::lang::t("Settings"), None);
+    let langs=[(None,"English"),(None,"Türkçe")];
+    if let Some(i)=widgets::segmented(ui,&c,38.,&langs,t.turkish as usize){t.turkish=i==1;}
+    let tr=t.turkish;
+    ui.add(egui::Slider::new(&mut t.stabilize,0..=10).text(if tr{"Titreme düzeltme"}else{"Stabilization"}));
+    ui.checkbox(&mut t.hold,if tr{"Bekletince düz çizgi (0,5 sn)"}else{"Hold for straight line (0.5 s)"});
+    ui.add_enabled_ui(t.hold,|ui|{ui.checkbox(&mut t.snap,if tr{"45° katlarına kilitle"}else{"Snap near 45° increments"});});
+    ui.checkbox(&mut t.shapes,if tr{"Bekletince şekli düzelt"}else{"Hold to refine shapes"});
+    ui.checkbox(&mut t.straight_marker,if tr{"Düz fosforlu kalem"}else{"Straight highlighter"});
+    ui.checkbox(&mut t.handwriting,if tr{"El yazısını metne dönüştür"}else{"Convert handwriting to text"});
+    if t.handwriting {ui.label(if tr{"Windows Türkçe el yazısı tanıyıcısını kullanır."}else{"Uses the Windows English handwriting recognizer."});}
+    ui.separator();
+    ui.label(egui::RichText::new(crate::lang::t("Theme")).font(theme::body()).color(c.text_muted));
     let modes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
-    let names = [(None, "System"), (None, "Light"), (None, "Dark")];
+    let names = [(None, crate::lang::t("System")), (None, crate::lang::t("Light")), (None, crate::lang::t("Dark"))];
     let current = modes.iter().position(|m| *m == cx.settings.theme).unwrap_or(0);
     if let Some(i) = widgets::segmented(ui, &c, 48.0, &names, current) {
         cx.settings.theme = modes[i];
     }
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-    text(ui.painter(), pos2(rect.left(), rect.center().y - 10.0), Align2::LEFT_CENTER, "Pure black", theme::label_strong(), c.text, 250.0);
-    let hint = "True black backgrounds in the dark theme";
+    text(ui.painter(), pos2(rect.left(), rect.center().y - 10.0), Align2::LEFT_CENTER, crate::lang::t("Pure black"), theme::label_strong(), c.text, 250.0);
+    let hint = crate::lang::t("True black backgrounds in the dark theme");
     text(ui.painter(), pos2(rect.left(), rect.center().y + 11.0), Align2::LEFT_CENTER, hint, theme::meta(), c.text_muted, 320.0);
     let knob = Rect::from_min_size(pos2(rect.right() - 44.0, rect.center().y - 13.0), vec2(44.0, 26.0));
     let mut right = ui.new_child(UiBuilder::new().max_rect(knob));
     if widgets::switch(&mut right, &c, cx.settings.pure_black).clicked() {
         cx.settings.pure_black = !cx.settings.pure_black;
     }
-    actions(ui, |_| None, |ui| button(ui, &c, "Done", None, ButtonKind::Primary, true).clicked().then_some(Next::Close))
+    actions(ui, |_| None, |ui| button(ui, &c, crate::lang::t("Done"), None, ButtonKind::Primary, true).clicked().then_some(Next::Close))
 }
 
 fn body(dialog: &mut Dialog, ui: &mut Ui, cx: &mut Cx) -> Next {
@@ -671,12 +683,12 @@ fn body(dialog: &mut Dialog, ui: &mut Ui, cx: &mut Cx) -> Next {
     match dialog {
         Dialog::NewNotebook { name, kind, style, folder, first } => new_notebook(ui, cx, name, kind, style, folder, first),
         Dialog::NewFolder { name, color: picked, parent, then_move, first } => {
-            title(ui, &c, "New folder", None);
-            let entered = name_field(ui, &c, name, first, "Name", Some((sym::Folder, color(*picked).lerp_to_gamma(Color32::WHITE, 0.22), true)));
+            title(ui, &c, crate::lang::t("New folder"), None);
+            let entered = name_field(ui, &c, name, first, crate::lang::t("Name"), Some((sym::Folder, color(*picked).lerp_to_gamma(Color32::WHITE, 0.22), true)));
             colour_row(ui, &c, picked);
-            line(ui, &c, "Inside", 36.0, |ui| folder_picker(ui, &c, cx.library, "INSIDE", parent));
+            line(ui, &c, crate::lang::t("Inside"), 36.0, |ui| folder_picker(ui, &c, cx.library, crate::lang::t("INSIDE"), parent));
             let ok = !name.trim().is_empty();
-            let next = confirm(ui, &c, "Create", ButtonKind::Primary, ok, entered, || {
+            let next = confirm(ui, &c, crate::lang::t("Create"), ButtonKind::Primary, ok, entered, || {
                 let own = (*picked != FOLDER_BLUE).then_some(*picked);
                 let id = cx.library.add_folder(name.trim(), parent.clone(), own);
                 *cx.library_changed = true;
@@ -692,10 +704,10 @@ fn body(dialog: &mut Dialog, ui: &mut Ui, cx: &mut Cx) -> Next {
         }
         Dialog::Rename { target, name, first } => {
             let folder = matches!(target, Target::Folder(_));
-            title(ui, &c, if folder { "Rename folder" } else { "Rename notebook" }, None);
-            let entered = name_field(ui, &c, name, first, "Name", None);
+            title(ui, &c, if folder { crate::lang::t("Rename folder") } else { crate::lang::t("Rename notebook") }, None);
+            let entered = name_field(ui, &c, name, first, crate::lang::t("Name"), None);
             let ok = !name.trim().is_empty();
-            confirm(ui, &c, "Rename", ButtonKind::Primary, ok, entered, || {
+            confirm(ui, &c, crate::lang::t("Rename"), ButtonKind::Primary, ok, entered, || {
                 match target {
                     Target::Folder(id) => {
                         if let Some(f) = cx.library.folder_mut(id) {
@@ -720,9 +732,9 @@ fn body(dialog: &mut Dialog, ui: &mut Ui, cx: &mut Cx) -> Next {
         Dialog::TagDelete(id) => tag_delete(ui, cx, id),
         Dialog::Settings => settings(ui, cx),
         Dialog::Message(message) => {
-            title(ui, &c, "Something went wrong", None);
+            title(ui, &c, crate::lang::t("Something went wrong"), None);
             ui.add(egui::Label::new(egui::RichText::new(message.as_str()).font(theme::body()).color(c.text_muted)).wrap());
-            actions(ui, |_| None, |ui| button(ui, &c, "OK", None, ButtonKind::Primary, true).clicked().then_some(Next::Close))
+            actions(ui, |_| None, |ui| button(ui, &c, crate::lang::t("OK"), None, ButtonKind::Primary, true).clicked().then_some(Next::Close))
         }
     }
 }

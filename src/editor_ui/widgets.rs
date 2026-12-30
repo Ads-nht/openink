@@ -106,7 +106,7 @@ pub fn card_header(ui: &mut Ui, c: &Colors, symbol: &str, title: &str) -> bool {
     let response = ui.interact(close, ui.scope_id().with("close"), Sense::click());
     ui.painter().circle_filled(close.center(), 17.0, if response.hovered() { c.outline } else { c.field });
     theme::icon(ui.painter(), close.center(), sym::Close, 18.0, c.text_muted, false);
-    response.on_hover_text("Close").clicked()
+    response.on_hover_text(crate::lang::t("Close")).clicked()
 }
 
 /// A thin ring that shows what a click would hit, for things that are already filled.
@@ -230,7 +230,7 @@ pub fn step_slider(ui: &mut Ui, c: &Colors, value: &mut i32, min: i32, max: i32,
 /// − slider + for a width in points; the slider is quadratic, so thin widths have room.
 pub fn width_slider(ui: &mut Ui, c: &Colors, slider_width: f32, width: &mut f32, (min, max, step): (f32, f32, f32)) -> bool {
     let snap = |w: f32| ((w / step).round() * step).clamp(min, max);
-    if circle_button(ui, c, 32.0, sym::Remove, 16.0, false, c.field, "Thinner").clicked() {
+    if circle_button(ui, c, 32.0, sym::Remove, 16.0, false, c.field, crate::lang::t("Thinner")).clicked() {
         *width = snap(((*width / step - 0.01).ceil() - 1.0) * step);
     }
     let mut position = ((*width - min) / (max - min)).max(0.0).sqrt();
@@ -239,7 +239,7 @@ pub fn width_slider(ui: &mut Ui, c: &Colors, slider_width: f32, width: &mut f32,
         *width = snap(min + (max - min) * position * position);
     }
     let mut finished = done;
-    if circle_button(ui, c, 32.0, sym::Add, 16.0, false, c.field, "Thicker").clicked() {
+    if circle_button(ui, c, 32.0, sym::Add, 16.0, false, c.field, crate::lang::t("Thicker")).clicked() {
         *width = snap(((*width / step + 0.01).floor() + 1.0) * step);
         finished = true;
     }

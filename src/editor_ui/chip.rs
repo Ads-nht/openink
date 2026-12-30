@@ -35,14 +35,14 @@ impl EditorUi {
                     let part = words(ui, c, &zoom, Weight::Medium.at(13.0), c.text_muted, (10.0, 10.0));
                     let anchor = part.rect;
                     self.debug_anchor("zoom", anchor);
-                    if part.on_hover_text("Zoom").clicked() {
+                    if part.on_hover_text(crate::lang::t("Zoom")).clicked() {
                         self.popup = Popup::Zoom(anchor);
                     }
                     if canvas.zoom_locked {
                         let (rect, response) = ui.allocate_exact_size(vec2(28.0, 36.0), Sense::click());
                         ui.painter().circle(rect.center(), 14.0, c.primary_soft, Stroke::new(1.0, c.primary));
                         theme::icon(ui.painter(), rect.center(), sym::Lock, 16.0, c.on_primary_soft, false);
-                        if response.on_hover_text("Zoom locked: tap to unlock").clicked() {
+                        if response.on_hover_text(crate::lang::t("Zoom locked: tap to unlock")).clicked() {
                             canvas.zoom_locked = false;
                         }
                     }
@@ -57,7 +57,7 @@ impl EditorUi {
         let part = words(ui, c, &count, Weight::SemiBold.at(13.0), c.text, (14.0, 6.0));
         let anchor = part.rect;
         self.debug_anchor("goto", anchor);
-        if part.on_hover_text("Go to page").clicked() {
+        if part.on_hover_text(crate::lang::t("Go to page")).clicked() {
             self.popup = Popup::GoToPage(anchor);
         }
         let marked = canvas.book.pages[page].bookmarked;
@@ -67,7 +67,7 @@ impl EditorUi {
         }
         let tint = if marked { theme::BOOKMARK } else { c.text_muted };
         theme::icon(ui.painter(), rect.center(), sym::Bookmark, 20.0, tint, marked);
-        if response.on_hover_text(if marked { "Remove bookmark" } else { "Bookmark this page" }).clicked() {
+        if response.on_hover_text(if marked { crate::lang::t("Remove bookmark") } else { crate::lang::t("Bookmark this page") }).clicked() {
             canvas.toggle_bookmark(page);
         }
         ui.add_space(2.0);
@@ -77,7 +77,7 @@ impl EditorUi {
     pub(super) fn go_to_menu(&mut self, ctx: &egui::Context, anchor: Rect, canvas: &mut Canvas, c: &Colors) {
         self.show_popup(ctx, Place::AboveLeft(anchor), |this, ui| {
             widgets::menu(ui, c, 298.0, |ui| {
-                widgets::menu_label(ui, c, "Go to page");
+                widgets::menu_label(ui, c, crate::lang::t("Go to page"));
                 let current = canvas.current_page();
                 egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -104,7 +104,7 @@ impl EditorUi {
         self.show_popup(ctx, Place::AboveLeft(anchor), |this, ui| {
             widgets::menu(ui, c, 228.0, |ui| {
                 let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-                ui.painter().text(head.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, "Zoom", Weight::SemiBold.at(12.0), c.text_faint);
+                ui.painter().text(head.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, crate::lang::t("Zoom"), Weight::SemiBold.at(12.0), c.text_faint);
                 ui.painter().text(head.right_center() - vec2(12.0, 0.0), Align2::RIGHT_CENTER, "35%–600%", Weight::Normal.at(11.0), c.text_faint);
                 let mut done = false;
                 for percent in [50, 75, 100, 150, 200, 400] {
@@ -120,11 +120,11 @@ impl EditorUi {
                     widgets::menu_row(ui, c, 38.0, false, label, "", 20.0, |p, r, color| theme::icon(p, r.center(), symbol, 20.0, color, false))
                         .clicked()
                 };
-                if canvas.book.kind == Kind::Pages && row(ui, sym::FitScreen, "Zoom to fit page") {
+                if canvas.book.kind == Kind::Pages && row(ui, sym::FitScreen, crate::lang::t("Zoom to fit page")) {
                     canvas.fit_page();
                     done = true;
                 }
-                let (symbol, label) = if canvas.zoom_locked { (sym::LockOpen, "Unlock zoom") } else { (sym::Lock, "Lock zoom") };
+                let (symbol, label) = if canvas.zoom_locked { (sym::LockOpen, crate::lang::t("Unlock zoom")) } else { (sym::Lock, crate::lang::t("Lock zoom")) };
                 if row(ui, symbol, label) {
                     canvas.zoom_locked = !canvas.zoom_locked;
                     done = true;

@@ -188,7 +188,7 @@ fn draw(sheet: &Sheet, assets: &Path, background: bool) -> Result<Picture, Strin
         picture.pixels.fill([255; 4]);
         for y in 0..h {
             for x in 0..w {
-                let p = under.pixels()[(y * ph / h) * pw + x * pw / w].to_array();
+                let p = under.pixels()[(y * ph / h) * pw + x * pw / w].to_srgba_unmultiplied();
                 picture.over(y * w + x, p, 1.0, Blend::Normal);
             }
         }
@@ -211,6 +211,24 @@ fn draw(sheet: &Sheet, assets: &Path, background: bool) -> Result<Picture, Strin
             });
         }
         picture.fill_paths(view, &shapes, paper.color, Blend::Normal);
+    }
+    use super::regions::{layers,Layer};
+    for layer in layers(sheet,assets)?{
+        match layer{
+            Layer::Fill(c,paths)=>picture.fill_paths(view,&paths,c,Blend::Normal),
+            Layer::Region([x,y,rw,rh],img)=>{
+                let [pw,ph]=img.resolution();
+                let left=(x-view.origin[0])*scale;
+                let top=(y-view.origin[1])*scale;
+                for iy in top.max(0.) as usize..((top+rh*scale).ceil() as usize).min(h){
+                    for ix in left.max(0.) as usize..((left+rw*scale).ceil() as usize).min(w){
+                        let u=(((ix as f32-left)*pw as f32/(rw*scale)) as usize).min(pw-1);
+                        let v=(((iy as f32-top)*ph as f32/(rh*scale)) as usize).min(ph-1);
+                        picture.over(iy*w+ix,img.pixels()[v*pw+u].to_srgba_unmultiplied(),1.,Blend::Normal);
+                    }
+                }
+            }
+        }
     }
     let (marker, ink) = sheet.fills();
     let blend = match (background, sheet.pdf.is_none() && sheet.style.is_dark()) {

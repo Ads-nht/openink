@@ -72,7 +72,7 @@ impl TasksPage {
     }
 
     /// OPENINK_VIEW=tasks:<inbox|upcoming|completed|sheet|picker|time|list|move>.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn debug(&mut self, tasks: &Tasks, arg: &str) {
         let first = tasks.tasks.iter().find(|t| !t.done && !t.subtasks.is_empty()).or(tasks.tasks.first());
         match arg {
@@ -101,7 +101,7 @@ impl TasksPage {
         let mut open_page = None;
 
         let y = rect.top() + 45.0;
-        let title = text(ui.painter(), pos2(rect.left() + PAD, y), Align2::LEFT_CENTER, "Tasks", theme::screen_title(), c.text, 300.0);
+        let title = text(ui.painter(), pos2(rect.left() + PAD, y), Align2::LEFT_CENTER, crate::lang::t("Tasks"), theme::screen_title(), c.text, 300.0);
         let count = cx.tasks.open_count();
         if count > 0 {
             let at = pos2(title.right() + 10.0, y + 3.0);
@@ -109,7 +109,7 @@ impl TasksPage {
         }
         let field = Rect::from_min_size(pos2(rect.right() - PAD - 300.0, y - 23.0), vec2(300.0, 46.0));
         let tint = if self.search.is_empty() { c.text_muted } else { c.primary };
-        let look = FieldLook { hint: "Search tasks", font: theme::label(), radius: 23.0, icon: Some((sym::Search, tint, false)), take_focus: false };
+        let look = FieldLook { hint: crate::lang::t("Search tasks"), font: theme::label(), radius: 23.0, icon: Some((sym::Search, tint, false)), take_focus: false };
         widgets::text_field(ui, field, "task-search", &c, &mut self.search, look);
 
         let body = Rect::from_min_max(pos2(rect.left() + PAD, rect.top() + 86.0), pos2(rect.right() - PAD, rect.bottom()));
@@ -209,7 +209,7 @@ impl TasksPage {
         ui.scope_builder(UiBuilder::new().id_salt("task-lists").max_rect(inner), |ui| {
             egui::ScrollArea::vertical().id_salt("task-lists").show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
-                caps_line(ui, c, "SMART LISTS");
+                caps_line(ui, c, crate::lang::t("SMART LISTS"));
                 for (view, symbol) in SMART {
                     let on = self.view == view;
                     let response = list_row(ui, c, tasks.title(&view), tasks.count(&view, now), on);
@@ -221,7 +221,7 @@ impl TasksPage {
                 }
                 let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
                 ui.painter().hline(line.x_range().shrink(8.0), line.center().y, Stroke::new(1.0, c.outline));
-                caps_line(ui, c, "LISTS");
+                caps_line(ui, c, crate::lang::t("LISTS"));
                 let mut held = None;
                 for l in tasks.sorted_lists() {
                     let view = View::List(l.id.clone());
@@ -252,7 +252,7 @@ impl TasksPage {
                 hover_veil(ui.painter(), row, 12.0, c, &response);
                 let y = row.center().y;
                 icon(ui.painter(), pos2(row.left() + 24.0, y), sym::Add, 20.0, c.primary, false);
-                text(ui.painter(), pos2(row.left() + 46.0, y), Align2::LEFT_CENTER, "New list", theme::label_strong(), c.primary, 160.0);
+                text(ui.painter(), pos2(row.left() + 46.0, y), Align2::LEFT_CENTER, crate::lang::t("New list"), theme::label_strong(), c.primary, 160.0);
                 if response.clicked() {
                     self.list_dialog = Some(ListDialog::new(None));
                 }
@@ -280,7 +280,7 @@ impl TasksPage {
                     self.go(view);
                 }
             }
-            if widgets::link(ui, ui.cursor().left_top() + vec2(90.0, 17.0), "new-list", c, "New list", false).clicked() {
+            if widgets::link(ui, ui.cursor().left_top() + vec2(90.0, 17.0), "new-list", c, crate::lang::t("New list"), false).clicked() {
                 self.list_dialog = Some(ListDialog::new(None));
             }
         });
@@ -301,7 +301,7 @@ impl TasksPage {
             open.sort_by(|a, b| a.position.total_cmp(&b.position));
             (open, tasks.tasks.iter().filter(|t| t.done && has(&t.title)).collect())
         };
-        let title = if query.is_empty() { tasks.title(&self.view) } else { "Results" };
+        let title = if query.is_empty() { tasks.title(&self.view) } else { crate::lang::t("Results") };
         if !open.is_empty() || (self.view != View::Completed && finished.is_empty()) {
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
             let at = pos2(line.left() + 6.0, line.center().y + 2.0);
@@ -366,23 +366,23 @@ impl TasksPage {
             let title = format!("No tasks match “{}”", self.search.trim());
             empty(ui, &c, sym::Search, (c.field, c.text_muted), &title, "Try other words.");
         } else if tasks.tasks.is_empty() {
-            empty(ui, &c, sym::Checklist, (c.primary_soft, c.on_primary_soft), "No tasks yet", "Add one above.");
+            empty(ui, &c, sym::Checklist, (c.primary_soft, c.on_primary_soft), crate::lang::t("No tasks yet"), crate::lang::t("Add one above."));
             ui.vertical_centered(|ui| {
-                focus_add = self.view != View::Completed && button(ui, &c, "Add a task", Some(sym::Add), ButtonKind::Primary, true).clicked();
+                focus_add = self.view != View::Completed && button(ui, &c, crate::lang::t("Add a task"), Some(sym::Add), ButtonKind::Primary, true).clicked();
             });
         } else {
             match &self.view {
                 View::Today => {
                     let green = Color32::from_rgb(0x3D, 0xD6, 0x8C);
                     let hint = match finished.len() {
-                        0 => "Nothing is due today.".into(),
+                        0 => crate::lang::t("Nothing is due today.").into(),
                         1 => "1 completed task today.".into(),
                         n => format!("{n} completed tasks today."),
                     };
-                    empty(ui, &c, sym::CheckCircle, (green.gamma_multiply(0.18), green), "All caught up for today", &hint);
+                    empty(ui, &c, sym::CheckCircle, (green.gamma_multiply(0.18), green), crate::lang::t("All caught up for today"), &hint);
                 }
                 View::Completed if finished.is_empty() => {
-                    empty(ui, &c, sym::CheckCircle, (c.field, c.text_muted), "Nothing completed yet", "Ticked tasks gather here.");
+                    empty(ui, &c, sym::CheckCircle, (c.field, c.text_muted), crate::lang::t("Nothing completed yet"), crate::lang::t("Ticked tasks gather here."));
                 }
                 View::Completed => {}
                 view => {
@@ -408,7 +408,7 @@ impl TasksPage {
             if self.show_done {
                 let area = Rect::from_min_max(pos2(head.right() - 220.0, y - 23.0), pos2(head.right() - 10.0, y + 23.0));
                 let mut end = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-                if button(&mut end, &c, "Clear completed", None, ButtonKind::Text, true).clicked() {
+                if button(&mut end, &c, crate::lang::t("Clear completed"), None, ButtonKind::Text, true).clicked() {
                     clear = Some(finished.iter().map(|t| t.id.clone()).collect::<Vec<_>>());
                 }
             }
@@ -453,7 +453,7 @@ impl TasksPage {
         open_page
     }
 
-    /// The "Add a task…" card: field, Add button, due chips and the list it goes into.
+    /// The crate::lang::t("Add a task…") card: field, Add button, due chips and the list it goes into.
     fn add_card(&mut self, ui: &mut Ui, tasks: &mut Tasks, c: &Colors, now: Now) {
         if self.add.preset.as_ref() != Some(&self.view) {
             self.add.preset = Some(self.view.clone());
@@ -479,7 +479,7 @@ impl TasksPage {
             let ready = !self.add.text.trim().is_empty();
             let area = Rect::from_min_max(pos2(row.right() - 90.0, row.top()), row.max);
             let mut end = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-            add |= button(&mut end, c, "Add", None, ButtonKind::Primary, ready).clicked();
+            add |= button(&mut end, c, crate::lang::t("Add"), None, ButtonKind::Primary, ready).clicked();
             let line = Rect::from_min_max(pos2(row.left() + 44.0, row.top()), pos2(row.right() - 98.0, row.bottom()));
             let whole = ui.interact(line, egui::Id::unique("add-task-area"), Sense::click());
             hover_veil(ui.painter(), line.expand2(vec2(6.0, -4.0)), 10.0, c, &whole);
@@ -503,7 +503,7 @@ impl TasksPage {
                     }
                 }
                 let custom = self.add.due.filter(|d| self.add.minute.is_some() || quick.iter().all(|q| q.1 != *d));
-                let label = custom.map_or("Pick date".into(), |d| tasks::day_and_time(d, self.add.minute, now.day));
+                let label = custom.map_or(crate::lang::t("Pick date").into(), |d| tasks::day_and_time(d, self.add.minute, now.day));
                 if tasks_ui::chip(ui, c, &label, custom.is_some(), Some(sym::CalendarToday)).clicked() {
                     self.add.picker = Some(DuePicker::new(self.add.due, self.add.minute));
                 }

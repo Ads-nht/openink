@@ -195,11 +195,11 @@ impl Tasks {
 
     pub fn title(&self, view: &View) -> &str {
         match view {
-            View::Inbox => "Inbox",
-            View::Today => "Today",
-            View::Upcoming => "Upcoming",
-            View::Completed => "Completed",
-            View::List(id) => self.list(Some(id)).map_or("List", |l| &l.name),
+            View::Inbox => crate::lang::t("Inbox"),
+            View::Today => crate::lang::t("Today"),
+            View::Upcoming => crate::lang::t("Upcoming"),
+            View::Completed => crate::lang::t("Completed"),
+            View::List(id) => self.list(Some(id)).map_or(crate::lang::t("List"), |l| &l.name),
         }
     }
 
@@ -404,12 +404,12 @@ fn clock_as(minute: u32, h24: bool) -> String {
     }
 }
 
-/// "Today", "Tomorrow", "Yesterday", "Friday" (within a week), "12 Dec" or "12 Dec 2027".
+/// crate::lang::t("Today"), crate::lang::t("Tomorrow"), crate::lang::t("Yesterday"), "Friday" (within a week), "12 Dec" or "12 Dec 2027".
 pub fn day_name(day: i64, today: i64) -> String {
     match day - today {
-        0 => "Today".into(),
-        1 => "Tomorrow".into(),
-        -1 => "Yesterday".into(),
+        0 => crate::lang::t("Today").into(),
+        1 => crate::lang::t("Tomorrow").into(),
+        -1 => crate::lang::t("Yesterday").into(),
         2..=6 => WEEKDAYS[weekday(day)].into(),
         _ => {
             let (year, month, d) = date(day);
@@ -443,10 +443,10 @@ pub fn link_label(title: &str, link: &Link) -> String {
     }
 }
 
-/// Inside its notebook: "p. 12" or "Canvas".
+/// Inside its notebook: "p. 12" or crate::lang::t("Canvas").
 pub fn page_label(link: &Link) -> Option<String> {
     link.page_id.as_ref()?;
-    Some(if link.page_number > 0 { format!("p. {}", link.page_number) } else { "Canvas".into() })
+    Some(if link.page_number > 0 { format!("p. {}", link.page_number) } else { crate::lang::t("Canvas").into() })
 }
 
 #[cfg(test)]
@@ -531,7 +531,7 @@ mod tests {
     #[test]
     fn days_and_times_read_like_openink() {
         let today = day(2026, 12, 31);
-        assert_eq!(day_name(today + 1, today), "Tomorrow");
+        assert_eq!(day_name(today + 1, today), crate::lang::t("Tomorrow"));
         assert_eq!(day_name(today + 2, today), "Saturday");
         assert_eq!(day_name(day(2026, 12, 3), today), "3 Dec");
         assert_eq!(day_name(day(2027, 3, 3), today), "3 Mar 2027");
@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn deleting_a_list_and_reordering_keep_the_tasks() {
         let mut tasks = Tasks::default();
-        let list = tasks.add_list("Home", [0; 4]);
+        let list = tasks.add_list(crate::lang::t("Home"), [0; 4]);
         let a = tasks.add(NewTask { title: "a".into(), list_id: Some(list.clone()), ..Default::default() });
         let b = add(&mut tasks, "b", None, None);
         tasks.delete_list(&list);

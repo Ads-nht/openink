@@ -46,10 +46,10 @@ impl Template {
 
     pub fn label(self) -> &'static str {
         match self {
-            Template::Blank => "Blank",
-            Template::Ruled => "Ruled",
-            Template::Grid => "Grid",
-            Template::Dotted => "Dotted",
+            Template::Blank => crate::lang::t("Blank"),
+            Template::Ruled => crate::lang::t("Ruled"),
+            Template::Grid => crate::lang::t("Grid"),
+            Template::Dotted => crate::lang::t("Dotted"),
         }
     }
 }
@@ -248,8 +248,27 @@ pub struct PdfPage {
     pub index: u32,
 }
 
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Copy)]
+pub enum Content { Picture, Text, Ellipse, Rectangle }
+
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq)]
+pub struct Object {
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub original:Vec<u8>,
+    /// Original region and destination in page points (x,y,width,height).
+    pub source:Option<[f32;4]>,
+    pub rect:[f32;4],
+    pub kind:Content,
+    pub text:String,
+    pub color:Rgba,
+    pub fill:Rgba,
+    pub background:Rgba,
+    pub width:f32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Page {
+    pub objects:Vec<Object>,
     pub id: Id,
     pub style: PageStyle,
     pub bookmarked: bool,
@@ -276,6 +295,8 @@ pub struct Notebook {
 
 #[derive(Serialize, Deserialize)]
 struct PageEntry {
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    objects:Vec<Object>,
     id: Id,
     #[serde(default)]
     style: PageStyle,
@@ -325,7 +346,9 @@ impl Store {
 
     /// Copies a PDF into a notebook and returns a page for each of its pages, not yet added.
     pub fn add_pdf(&self, id: &str, source: &Path) -> Result<Vec<Page>, String> {
-        let asset = format!("{}.pdf", new_id());
+        let ext=source.extension().and_then(|s|s.to_str()).unwrap_or("pdf").to_ascii_lowercase();
+        let ext=match ext.as_str(){"png"=>"png","jpg"|"jpeg"=>"jpg",_=>"pdf"};
+        let asset = format!("{}.{ext}", new_id());
         let target = self.assets(id).join(&asset);
         fs::create_dir_all(self.assets(id)).and_then(|_| fs::copy(source, &target)).map_err(|e| e.to_string())?;
         let sizes = crate::pdf::page_sizes(&target).inspect_err(|_| {
@@ -407,7 +430,7 @@ impl Store {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
                 Err(e) => return Err(e),
             };
-            pages.push(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false });
+            pages.push(Page { objects:p.objects,id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false });
         }
         Ok(Notebook { id: id.into(), kind: file.kind, pages, assets: self.assets(id) })
     }
@@ -422,7 +445,7 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
             Err(e) => return Err(e),
         };
-        Ok(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false })
+        Ok(Page { objects:p.objects,id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false })
     }
 
     /// Copies a notebook under a new name, next to the original.
@@ -473,7 +496,7 @@ impl Store {
             write_atomically(&dir.join(format!("{}.ink", p.id)), &encode(&p.strokes))?;
             p.dirty = false;
         }
-        let pages = book.pages.iter().map(|p| PageEntry { id: p.id.clone(), style: p.style, bookmarked: p.bookmarked, pdf: p.pdf.clone() }).collect();
+        let pages = book.pages.iter().map(|p| PageEntry { objects:p.objects.clone(),id: p.id.clone(), style: p.style, bookmarked: p.bookmarked, pdf: p.pdf.clone() }).collect();
         write_atomically(&dir.join("notebook.json"), &serde_json::to_vec_pretty(&NotebookFile { version: 1, kind: book.kind, pages })?)
     }
 
@@ -659,6 +682,26 @@ mod tests {
         lib.notebooks = vec![NotebookMeta { id: "n".into(), folder: Some("b".into()), ..Default::default() }];
         lib.remove_folder("b");
         assert_eq!(lib.notebooks[0].folder.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn picture_objects_roundtrip(){
+        let s=store("pictures");
+        let mut lib=Library::default();
+        for ext in ["jpg","png"]{
+            let file=s.root().join(format!("Öğüt.{ext}"));
+            image::RgbImage::from_pixel(160,80,image::Rgb([155,0,0])).save(&file).unwrap();
+            let id=s.import_pdf(&mut lib,None,&file).unwrap();
+            let mut b=s.open(&id).unwrap();
+            let p=&mut b.pages[0];
+            let pdf=p.pdf.as_ref().unwrap();
+            let crop=crate::pdf::region(&b.assets.join(&pdf.asset),0,[800.,400.],[10.,10.,80.,40.]).unwrap();
+            assert!(crop.pixels()[0].r()>130);
+            p.objects.push(Object{original:vec![],source:Some([10.,10.,80.,40.]),rect:[20.,20.,180.,40.],text:"Rehber ığüşöç İĞÜŞÖÇ".into(),kind:Content::Text,color:[20;4],background:[255;4],fill:[0;4],width:2.});
+            s.save_notebook(&mut b).unwrap();
+            assert_eq!(s.open(&id).unwrap().pages[0].objects,b.pages[0].objects);
+        }
+        fs::remove_dir_all(s.root()).unwrap();
     }
 
     #[test]

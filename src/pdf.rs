@@ -21,6 +21,14 @@ const LARGEST: u32 = 2560;
 /// Windows measures pages in 1/96 inch, we in 1/72.
 const POINTS: f32 = 0.75;
 
+pub(crate) fn is_picture(file:&Path)->bool {matches!(file.extension().and_then(|s|s.to_str()),Some("png"|"jpg"|"jpeg"))}
+fn load_picture(path:&Path)->image::ImageResult<image::DynamicImage>{
+    let mut reader=image::ImageReader::open(path)?;
+    let mut limits=image::Limits::default();
+    limits.max_image_width=Some(16384);limits.max_image_height=Some(16384);limits.max_alloc=Some(256*1024*1024);
+    reader.limits(limits);
+    reader.decode()
+}
 fn open(path: &Path) -> windows::core::Result<PdfDocument> {
     #[cfg(test)]
     crate::quick_exit::install();
@@ -32,6 +40,11 @@ fn open(path: &Path) -> windows::core::Result<PdfDocument> {
 
 /// Width and height of every page, in points. Err: a message for the user.
 pub fn page_sizes(path: &Path) -> Result<Vec<[f32; 2]>, String> {
+    if is_picture(path){
+        let img=load_picture(path).map_err(|e|e.to_string())?;
+        let k=800./img.width().max(img.height()) as f32;
+        return Ok(vec![[img.width() as f32*k,img.height() as f32*k]]);
+    }
     const WRONG_PASSWORD: i32 = 0x8007052Bu32 as i32;
     let read = || {
         let pdf = open(path)?;
@@ -52,6 +65,12 @@ pub fn page_sizes(path: &Path) -> Result<Vec<[f32; 2]>, String> {
 
 /// One page as a picture `width` pixels wide, for exports. Call off the UI thread.
 pub fn render_page(path: &Path, page: u32, width: u32) -> Result<ColorImage, String> {
+    if is_picture(path) {
+        let img=load_picture(path).map_err(|e| e.to_string())?;
+        let h=(width as f64*img.height() as f64/img.width() as f64).round().clamp(1.,8192.) as u32;
+        let rgba=img.resize_exact(width.clamp(1,8192),h,image::imageops::FilterType::Triangle).to_rgba8();
+        return Ok(ColorImage::from_rgba_unmultiplied([rgba.width() as usize,h as usize],rgba.as_raw()));
+    }
     let wrong = |e: &dyn std::fmt::Display| format!("PDF page {} couldn't be drawn: {e}", page + 1);
     let pdf = open(path).map_err(|e| wrong(&e))?;
     render(&pdf, page, width, None).map_err(|e| wrong(&e))
@@ -74,6 +93,24 @@ fn render(pdf: &PdfDocument, page: u32, width: u32, part: Option<[f32; 4]>) -> R
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes)?;
     decode_png(&bytes)
+}
+
+/// Render just the selected region for local OCR and shape analysis.
+pub fn region(file:&Path,page:u32,size:[f32;2],rect:[f32;4])->Option<ColorImage>{
+    let [x,y,w,h]=rect;
+    if w<=0. || h<=0. {return None}
+    if is_picture(file){
+        let img=load_picture(file).ok()?;
+        let k=img.width() as f32/size[0];
+        let l=(x*k).max(0.) as u32;
+        let t=(y*k).max(0.) as u32;
+        if l>=img.width()||t>=img.height(){return None}
+        let crop=img.crop_imm(l,t,((w*k).ceil() as u32).clamp(1,img.width()-l),((h*k).ceil() as u32).clamp(1,img.height()-t));
+        let img=crop.thumbnail(2048,2048).to_rgba8();
+        return Some(ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw()))
+    }
+    let width=(w*(2048./w.max(h)).min(4.)).round().max(1.) as u32;
+    render(&open(file).ok()?,page,width,Some(rect)).ok()
 }
 
 fn decode_png(bytes: &[u8]) -> Result<ColorImage, Box<dyn std::error::Error>> {
@@ -138,6 +175,16 @@ impl Pdfs {
                 waiting.extend(inbox.try_iter());
                 // The newest first: that's what is on screen now.
                 let job = waiting.pop().unwrap();
+                if is_picture(&job.file){
+                    let tex=load_picture(&job.file).ok().map(|img|{
+                        let img=img.thumbnail(job.width,4096).to_rgba8();
+                        let pixels=ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw());
+                        ctx.load_texture("image",pixels,TextureOptions::LINEAR)
+                    });
+                    if report.send((job,tex)).is_err(){return}
+                    ctx.request_repaint();
+                    continue;
+                }
                 let at = open_files.iter().position(|(f, _)| *f == job.file);
                 let entry = match at {
                     Some(i) => Some(open_files.remove(i)),
@@ -210,7 +257,7 @@ impl Pdfs {
         }
 
         let key = (file.to_owned(), page);
-        if needed <= LARGEST as f32 * 1.05 {
+        if is_picture(file) || needed <= LARGEST as f32 * 1.05 {
             self.details.remove(&key);
             return;
         }

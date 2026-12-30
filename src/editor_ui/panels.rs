@@ -22,53 +22,53 @@ impl EditorUi {
                 ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
                 let page = canvas.current_page();
                 let paged = canvas.book.kind == Kind::Pages;
-                if !canvas.view_only && panel_row(ui, &c, sym::IosShare, "Export", "PDF or pictures", true).clicked() {
+                if !canvas.view_only && panel_row(ui, &c, sym::IosShare, crate::lang::t("Export"), crate::lang::t("PDF or pictures"), true).clicked() {
                     *action = Some(Action::Export(None));
                     this.popup = Popup::None;
                 }
                 if paged {
-                    let title = format!("PAGE {} OF {}", page + 1, canvas.book.pages.len());
+                    let title = if crate::lang::TR.get(){format!("SAYFA {} / {}",page+1,canvas.book.pages.len())}else{format!("PAGE {} OF {}", page + 1, canvas.book.pages.len())};
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));
                 }
                 let marked = canvas.book.pages[page].bookmarked;
                 if !canvas.view_only {
-                    let sub = if paged { "Paper colour, lines" } else { "Canvas paper and lines" };
-                    let title = if paged { "Page template" } else { "Canvas template" };
+                    let sub = if paged { crate::lang::t("Paper colour, lines") } else { crate::lang::t("Canvas paper and lines") };
+                    let title = if paged { crate::lang::t("Page template") } else { crate::lang::t("Canvas template") };
                     if panel_row(ui, &c, sym::Palette, title, sub, true).clicked() {
                         this.template = Some(canvas.book.pages[page].style);
                         this.popup = Popup::None;
                     }
                 }
                 if paged {
-                    let (title, sub) = if marked { ("Remove bookmark", "This page is bookmarked") } else { ("Bookmark this page", "To find it again") };
+                    let (title, sub) = if marked { (crate::lang::t("Remove bookmark"), crate::lang::t("This page is bookmarked")) } else { (crate::lang::t("Bookmark this page"), crate::lang::t("To find it again")) };
                     if panel_row(ui, &c, sym::Bookmark, title, sub, false).clicked() {
                         canvas.toggle_bookmark(page);
                     }
                 }
-                if panel_row(ui, &c, sym::Checklist, "Tasks", "To-dos of this notebook", true).clicked() {
+                if panel_row(ui, &c, sym::Checklist, crate::lang::t("Tasks"), crate::lang::t("To-dos of this notebook"), true).clicked() {
                     this.tasks.get_or_insert_default();
                     this.popup = Popup::None;
                 }
                 if canvas.view_only {
                     return;
                 }
-                if paged && panel_row(ui, &c, sym::NoteAdd, "Add page", "After this one", false).clicked() {
+                if paged && panel_row(ui, &c, sym::NoteAdd, crate::lang::t("Add page"), crate::lang::t("After this one"), false).clicked() {
                     canvas.add_page(page);
                     this.popup = Popup::None;
                 }
-                if paged && panel_row(ui, &c, sym::PictureAsPdf, "Add PDF pages", "After this one", false).clicked() {
+                if paged && panel_row(ui, &c, sym::PictureAsPdf, crate::lang::t("Add PDF pages"), crate::lang::t("After this one"), false).clicked() {
                     *action = Some(Action::InsertPdf);
                     this.popup = Popup::None;
                 }
                 ui.horizontal(|ui| {
                     let several = paged && canvas.book.pages.len() > 1;
                     let each = if several { (ui.available_width() - 10.0) / 2.0 } else { ui.available_width() };
-                    let clear = if paged { "Clear page" } else { "Clear canvas" };
+                    let clear = if paged { crate::lang::t("Clear page") } else { crate::lang::t("Clear canvas") };
                     if small_action(ui, &c, each, sym::InkEraser, clear, c.text).clicked() {
                         this.confirm = Some(Confirm::Clear(page));
                         this.popup = Popup::None;
                     }
-                    if several && small_action(ui, &c, each, sym::Delete, "Delete page", c.danger).clicked() {
+                    if several && small_action(ui, &c, each, sym::Delete, crate::lang::t("Delete page"), c.danger).clicked() {
                         this.confirm = Some(Confirm::Delete(page));
                         this.popup = Popup::None;
                     }
@@ -83,7 +83,7 @@ impl EditorUi {
         let paged = canvas.book.kind == Kind::Pages;
         let mut close = false;
         let outside = widgets::popup(ctx, "template", Place::Centre, Some(c.scrim), |ui| {
-            let title = if paged { "Page template" } else { "Canvas template" };
+            let title = if paged { crate::lang::t("Page template") } else { crate::lang::t("Canvas template") };
             close = widgets::card(ui, &c, sym::Palette, title, |ui| {
                 preview(ui, &c, &style, !paged);
                 ui.horizontal(|ui| {
@@ -101,15 +101,15 @@ impl EditorUi {
                 });
                 if style.template != Template::Blank {
                     let mut density = style.density as i32;
-                    widgets::label_row(ui, &c, "Density", Some(&density.to_string()));
-                    widgets::step_slider(ui, &c, &mut density, 1, 10, 1, "Further apart", "Closer together");
+                    widgets::label_row(ui, &c, crate::lang::t("Density"), Some(&density.to_string()));
+                    widgets::step_slider(ui, &c, &mut density, 1, 10, 1, crate::lang::t("Further apart"), crate::lang::t("Closer together"));
                     style.density = density as u8;
                     let mut width = style.line_width as i32;
-                    widgets::label_row(ui, &c, "Line width", Some(&width.to_string()));
-                    widgets::step_slider(ui, &c, &mut width, 1, 10, 1, "Thinner", "Thicker");
+                    widgets::label_row(ui, &c, crate::lang::t("Line width"), Some(&width.to_string()));
+                    widgets::step_slider(ui, &c, &mut width, 1, 10, 1, crate::lang::t("Thinner"), crate::lang::t("Thicker"));
                     style.line_width = width as u8;
                 }
-                widgets::label_row(ui, &c, "Paper colour", None);
+                widgets::label_row(ui, &c, crate::lang::t("Paper colour"), None);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     for (paper, name) in theme::PAPERS {
@@ -127,15 +127,15 @@ impl EditorUi {
                 });
                 let width = ui.available_width();
                 if paged {
-                    if widgets::button(ui, &c, width, ButtonKind::Primary, None, "Apply to page", true).clicked() {
+                    if widgets::button(ui, &c, width, ButtonKind::Primary, None, crate::lang::t("Apply to page"), true).clicked() {
                         canvas.set_page_style(canvas.current_page(), style);
                         self.template = None;
                     }
-                    if widgets::button(ui, &c, width, ButtonKind::Secondary, None, "Apply to all", true).clicked() {
+                    if widgets::button(ui, &c, width, ButtonKind::Secondary, None, crate::lang::t("Apply to all"), true).clicked() {
                         canvas.set_all_page_styles(style);
                         self.template = None;
                     }
-                } else if widgets::button(ui, &c, width, ButtonKind::Primary, None, "Apply", true).clicked() {
+                } else if widgets::button(ui, &c, width, ButtonKind::Primary, None, crate::lang::t("Apply"), true).clicked() {
                     canvas.set_page_style(0, style);
                     self.template = None;
                 }
@@ -151,9 +151,9 @@ impl EditorUi {
     pub(super) fn confirm_dialog(&mut self, ctx: &egui::Context, canvas: &mut Canvas, c: &Colors) {
         let Some(confirm) = self.confirm else { return };
         let (title, message, yes) = match confirm {
-            Confirm::Clear(_) if canvas.book.kind == Kind::Canvas => ("Clear canvas?", "All ink and objects on it will be removed. You can undo this.", "Clear"),
-            Confirm::Clear(_) => ("Clear current page?", "All ink and objects on it will be removed. You can undo this.", "Clear"),
-            Confirm::Delete(_) => ("Delete page?", "The page and everything on it will be removed. You can undo this.", "Delete"),
+            Confirm::Clear(_) if canvas.book.kind == Kind::Canvas => (crate::lang::t("Clear canvas?"), crate::lang::t("All ink and objects on it will be removed. You can undo this."), crate::lang::t("Clear")),
+            Confirm::Clear(_) => (crate::lang::t("Clear current page?"), crate::lang::t("All ink and objects on it will be removed. You can undo this."), crate::lang::t("Clear")),
+            Confirm::Delete(_) => (crate::lang::t("Delete page?"), crate::lang::t("The page and everything on it will be removed. You can undo this."), crate::lang::t("Delete")),
         };
         let mut answer = None;
         let outside = widgets::popup(ctx, "confirm", Place::Centre, Some(c.scrim), |ui| {
@@ -166,7 +166,7 @@ impl EditorUi {
                     if dialog_button(ui, c, yes, true).clicked() {
                         answer = Some(true);
                     }
-                    if dialog_button(ui, c, "Cancel", false).clicked() {
+                    if dialog_button(ui, c, crate::lang::t("Cancel"), false).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -248,9 +248,9 @@ impl EditorUi {
                 ui.painter().circle_filled(menu.center(), 14.0, c.outline);
             }
             theme::icon(ui.painter(), menu.center(), sym::MoreVert, 18.0, c.text_muted, false);
-            if more.on_hover_text("Page options").clicked() {
+            if more.on_hover_text(crate::lang::t("Page options")).clicked() {
                 self.popup = Popup::PageMenu(i, menu);
-            } else if response.on_hover_text(format!("Page {}", i + 1)).clicked() {
+            } else if response.on_hover_text(if crate::lang::TR.get(){format!("Sayfa {}",i+1)}else{format!("Page {}", i + 1)}).clicked() {
                 canvas.go_to_page(i);
                 canvas.moved_at = ui.input(|input| input.time);
             }
@@ -274,7 +274,7 @@ impl EditorUi {
         let dot = pos2(row.center().x, row.top() + 26.0);
         ui.painter().circle_filled(dot, 14.0, c.primary);
         theme::icon(ui.painter(), dot, sym::Add, 19.0, c.on_primary, false);
-        ui.painter().text(pos2(row.center().x, row.top() + 57.0), Align2::CENTER_CENTER, "Add page", Weight::SemiBold.at(13.0), c.primary);
+        ui.painter().text(pos2(row.center().x, row.top() + 57.0), Align2::CENTER_CENTER, crate::lang::t("Add page"), Weight::SemiBold.at(13.0), c.primary);
         if response.clicked() {
             canvas.add_page(canvas.book.pages.len() - 1);
         }
@@ -291,7 +291,7 @@ impl EditorUi {
                     widgets::menu_row(ui, c, 38.0, false, label, "", 20.0, |p, r, color| theme::icon(p, r.center(), symbol, 20.0, color, false))
                         .clicked()
                 };
-                let mark = if canvas.book.pages[page].bookmarked { "Remove bookmark" } else { "Bookmark this page" };
+                let mark = if canvas.book.pages[page].bookmarked { crate::lang::t("Remove bookmark") } else { crate::lang::t("Bookmark this page") };
                 if row(ui, sym::Bookmark, mark) {
                     canvas.toggle_bookmark(page);
                     this.popup = Popup::None;
@@ -299,11 +299,11 @@ impl EditorUi {
                 if canvas.view_only {
                     return;
                 }
-                if row(ui, sym::Add, "Add page after") {
+                if row(ui, sym::Add, crate::lang::t("Add page after")) {
                     canvas.add_page(page);
                     this.popup = Popup::None;
                 }
-                if canvas.book.pages.len() > 1 && row(ui, sym::Delete, "Delete page") {
+                if canvas.book.pages.len() > 1 && row(ui, sym::Delete, crate::lang::t("Delete page")) {
                     this.confirm = Some(Confirm::Delete(page));
                     this.popup = Popup::None;
                 }
@@ -318,7 +318,8 @@ impl EditorUi {
         // Above the selection, below it when the bars are in the way.
         let above = selection.top() - 20.0 > paper.top() + 100.0 + 48.0;
         let y = if above { selection.top() - 20.0 } else { (selection.bottom() + 20.0).min(paper.bottom() - 56.0) };
-        let x = selection.center().x.clamp(paper.left() + 130.0, paper.right() - 130.0);
+        let edge=165f32.min(paper.width()*0.5);
+        let x = selection.center().x.clamp(paper.left() + edge, paper.right() - edge);
         let pivot = if above { Align2::CENTER_BOTTOM } else { Align2::CENTER_TOP };
         Area::new(egui::Id::unique("selection bar")).movable(false).fade_in(false).pivot(pivot).fixed_pos(pos2(x, y)).show(ctx, |ui| {
             widgets::surface(&c, 24.0, 10.0, Margin::symmetric(6, 4)).show(ui, |ui| {
@@ -330,20 +331,22 @@ impl EditorUi {
                         ui.painter().circle_filled(rect.center(), 19.0, c.field);
                     }
                     widgets::rainbow(ui.painter(), rect.center(), 11.0, 0.0);
-                    if colour.on_hover_text("Colour").clicked() {
+                    if colour.on_hover_text(crate::lang::t("Colour")).clicked() {
                         self.popup = Popup::SelectionColour(rect);
                     }
-                    let width = action(ui, &c, sym::LineWeight, "Thickness", c.text_muted);
+                    if action(ui,&c,sym::Remove,if cx.settings.tools.turkish{"Küçült"}else{"Shrink"},c.text_muted).clicked(){canvas.resize_selection(1./1.15);}
+                    if action(ui,&c,sym::Add,if cx.settings.tools.turkish{"Büyüt"}else{"Enlarge"},c.text_muted).clicked(){canvas.resize_selection(1.15);}
+                    let width = action(ui, &c, sym::LineWeight, crate::lang::t("Thickness"), c.text_muted);
                     if width.clicked() {
                         self.popup = Popup::SelectionWidth(width.rect);
                     }
-                    if action(ui, &c, sym::ContentCopy, "Copy", c.text_muted).clicked() {
+                    if action(ui, &c, sym::ContentCopy, crate::lang::t("Copy"), c.text_muted).clicked() {
                         canvas.copy_selection();
                     }
-                    if action(ui, &c, sym::ControlPointDuplicate, "Duplicate", c.text_muted).clicked() {
+                    if action(ui, &c, sym::ControlPointDuplicate, crate::lang::t("Duplicate"), c.text_muted).clicked() {
                         canvas.duplicate_selection();
                     }
-                    if action(ui, &c, sym::Delete, "Delete selection", c.danger).clicked() {
+                    if action(ui, &c, sym::Delete, crate::lang::t("Delete selection"), c.danger).clicked() {
                         canvas.delete_selection();
                     }
                 });

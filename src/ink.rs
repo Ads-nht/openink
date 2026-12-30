@@ -22,19 +22,19 @@ impl PenType {
 
     pub fn label(self) -> &'static str {
         match self {
-            PenType::Ballpoint => "Ballpoint",
-            PenType::Fountain => "Fountain",
-            PenType::Calligraphy => "Calligraphy",
-            PenType::Brush => "Brush",
+            PenType::Ballpoint => crate::lang::t("Ballpoint"),
+            PenType::Fountain => crate::lang::t("Fountain"),
+            PenType::Calligraphy => crate::lang::t("Calligraphy"),
+            PenType::Brush => crate::lang::t("Brush"),
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            PenType::Ballpoint => "Even lines for every day",
-            PenType::Fountain => "Livelier lines, fine ends",
-            PenType::Calligraphy => "Flat nib, thick and thin",
-            PenType::Brush => "Hair-thin to very thick",
+            PenType::Ballpoint => crate::lang::t("Even lines for every day"),
+            PenType::Fountain => crate::lang::t("Livelier lines, fine ends"),
+            PenType::Calligraphy => crate::lang::t("Flat nib, thick and thin"),
+            PenType::Brush => crate::lang::t("Hair-thin to very thick"),
         }
     }
 
@@ -70,10 +70,10 @@ impl LineStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            LineStyle::Solid => "Solid",
-            LineStyle::Dashed => "Dashed",
-            LineStyle::LongDash => "Long dash",
-            LineStyle::Dotted => "Dotted",
+            LineStyle::Solid => crate::lang::t("Solid"),
+            LineStyle::Dashed => crate::lang::t("Dashed"),
+            LineStyle::LongDash => crate::lang::t("Long dash"),
+            LineStyle::Dotted => crate::lang::t("Dotted"),
         }
     }
 

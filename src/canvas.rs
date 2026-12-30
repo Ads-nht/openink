@@ -6,6 +6,7 @@
 //! - world: points, all pages stacked (or the endless canvas itself).
 //! - screen: egui's logical pixels. `View` turns world into screen.
 
+mod objects;
 use crate::gpu::{Batch, Renderer};
 use crate::ink::{self, Bounds, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle, PenType, Pt, Rgba, Stroke, Tip};
 use crate::model::{Kind, Notebook, Page, PageStyle, Template};
@@ -103,6 +104,13 @@ pub struct Favourite {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tools {
+    pub turkish: bool,
+    pub stabilize: u8,
+    pub hold: bool,
+    pub snap: bool,
+    pub straight_marker: bool,
+    pub shapes: bool,
+    pub handwriting: bool,
     pub tool: Tool,
     pub pen: PenType,
     /// By `PenType as usize`.
@@ -127,6 +135,7 @@ pub struct Tools {
 impl Default for Tools {
     fn default() -> Self {
         Tools {
+            turkish:false, stabilize:0, hold:true, snap:true, straight_marker:false, shapes:true, handwriting:false,
             tool: Tool::Pen,
             pen: PenType::Ballpoint,
             pens: PenType::ALL.map(|p| PenSettings { color: INK_LIGHT[0], widths: Widths::new(p.widths().2), pressure: p.start_pressure() }),
@@ -183,10 +192,11 @@ enum Undo {
 }
 
 enum Gesture {
-    Draw { page: usize, stroke: Stroke, start_ms: f64 },
+    Draw { page: usize, stroke: Stroke, start_ms: f64, anchor: Vec2, since: std::time::Instant, held: bool, shape: Option<Vec<Pt>> },
     Erase { page: usize, before: Vec<Arc<Stroke>>, last: [f32; 2], from_button: bool },
     Lasso { page: usize, points: Vec<[f32; 2]> },
     MoveSelection { last: Pos2 },
+    MoveObject { last: Pos2 },
     Pan { last: Pos2 },
 }
 
@@ -216,6 +226,7 @@ const MAX_ZOOM: f32 = 6.0;
 const UNDO_STEPS: usize = 200;
 
 pub struct Canvas {
+    objects:objects::State,
     pub book: Notebook,
     pub selection: Option<Selection>,
     /// Shown dark: light paper turns dark and dark ink light. Stored colours stay as they are.
@@ -239,9 +250,13 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    #[cfg(feature="screenshots")]
+    pub fn preview_region(&mut self){self.select_object(0,&[[110.,170.],[290.,310.]]);}
+
     pub fn new(book: Notebook) -> Canvas {
         Canvas {
             book,
+            objects:Default::default(),
             selection: None,
             view_only: false,
             zoom_locked: false,
@@ -359,7 +374,13 @@ impl Canvas {
 
     pub fn clear_page(&mut self, i: usize) {
         self.selection = None;
-        self.replace_strokes(i, vec![]);
+        self.remember_pages();
+        self.objects=Default::default();
+        let page=&mut self.book.pages[i];
+        page.objects.clear();
+        page.strokes.clear();
+        page.dirty=true;
+        self.touch();
     }
 
     pub fn set_page_style(&mut self, i: usize, style: PageStyle) {
@@ -454,6 +475,20 @@ impl Canvas {
         self.select(s.page, chosen);
     }
 
+    pub fn resize_selection(&mut self,factor:f32) {
+        let Some(s)=&self.selection else{return};
+        let b=s.bounds;
+        if self.view_only || (b.x1-b.x0).max(b.y1-b.y0)*factor>50000. {return}
+        let center=vec2(b.x0+b.x1,b.y0+b.y1)*0.5;
+        self.edit_selection(|stroke|{
+            for p in &mut stroke.pts{
+                let v=center+(vec2(p.x,p.y)-center)*factor;
+                p.x=v.x;p.y=v.y;
+            }
+            stroke.width=(stroke.width*factor).clamp(0.1,200.);
+        });
+    }
+
     pub fn recolor_selection(&mut self, color: Rgba) {
         self.edit_selection(|s| {
             let alpha = s.color[3];
@@ -483,6 +518,7 @@ impl Canvas {
     fn swap(&mut self, u: Undo) -> Option<Undo> {
         self.selection = None;
         self.gesture = None;
+        self.objects=Default::default();
         self.touch();
         match u {
             Undo::Strokes { page, strokes } => {
@@ -613,7 +649,7 @@ impl Canvas {
             v.origin.x.clamp(-widest / 2.0 - side, widest / 2.0 + side - shown.x)
         };
         let first = -(top + 12.0) / v.scale;
-        // Room under the last page for the "Add page" button.
+        // Room under the last page for the crate::lang::t("Add page") button.
         let last = (height + 110.0 / v.scale - shown.y).max(first);
         v.origin.y = v.origin.y.clamp(first, last);
     }
@@ -668,7 +704,8 @@ impl Canvas {
         let over = response.contains_pointer();
         let before = self.view.map(|v| (v.scale, v.origin));
 
-        self.keys(ui, tools);
+        if self.objects.draft.is_none(){self.keys(ui, tools);}
+        self.update_objects(ui.ctx(),tools);
         self.wheel(ui, rect, over);
         for input in self.inputs(ui, rect, &response, pen) {
             self.handle(input, tools);
@@ -677,8 +714,20 @@ impl Canvas {
             self.moved_at = ui.input(|i| i.time);
         }
 
+        if let Some(Gesture::Draw{stroke,anchor,since,held,shape,..})=&mut self.gesture
+            && stroke.tip!=Tip::Highlighter && !*held && shape.is_none() && (tools.hold||tools.shapes) {
+            let delay=std::time::Duration::from_millis(500);
+            if since.elapsed()<delay {ui.ctx().request_repaint_after(delay.saturating_sub(since.elapsed()));}
+            else {
+                let scale=self.view.unwrap().scale;
+                if tools.shapes {*shape=crate::assist::guess(&stroke.pts,scale);}
+                let p=stroke.pts[0];
+                *held=shape.is_none() && tools.hold && (*anchor-vec2(p.x,p.y)).length()*scale>=40.;
+            }
+        }
         self.draw(ui, rect, tools, c, gpu, pdfs);
         self.add_page_button(ui, rect, c);
+        self.object_panel(ui.ctx(),tools.turkish);
         over
     }
 
@@ -830,6 +879,10 @@ impl Canvas {
     }
 
     fn start(&mut self, i: &Input, world: Vec2, tools: &mut Tools) {
+        if self.objects.draft.is_some() {
+            if !self.view_only && self.draft_contains(world){self.gesture=Some(Gesture::MoveObject{last:i.pos});}
+            return
+        }
         // Dragging beside the page scrolls.
         let Some(page) = self.page_at(world).filter(|_| !self.view_only) else {
             self.selection = None;
@@ -862,7 +915,7 @@ impl Canvas {
         self.selection = None;
         let (tip, color, width) = tools.brush(i.mouse);
         let first = Pt { x: at.x, y: at.y, pressure: i.pressure, t: 0.0 };
-        self.gesture = Some(Gesture::Draw { page, stroke: Stroke::new(tip, color, width, vec![first]), start_ms: i.time_ms });
+        self.gesture = Some(Gesture::Draw { page, stroke: Stroke::new(tip, color, width, vec![first]), start_ms: i.time_ms, anchor:at, since:std::time::Instant::now(), held:false, shape:None });
     }
 
     fn go_on(&mut self, i: &Input, world: Vec2, tools: &Tools) {
@@ -873,7 +926,12 @@ impl Canvas {
         };
         let at = world - origin;
         match &mut self.gesture {
-            Some(Gesture::Draw { stroke, start_ms, .. }) => {
+            Some(Gesture::Draw { stroke, start_ms, anchor,since,held,shape,.. }) => {
+                if shape.is_some(){return}
+                if !*held && (at-*anchor).length()*scale>4. {
+                    *anchor=at;
+                    *since=std::time::Instant::now();
+                }
                 let last = *stroke.pts.last().unwrap();
                 // Packets closer than half a pixel only add noise; keep the harder press.
                 if (at.x - last.x).hypot(at.y - last.y) * scale < 0.5 {
@@ -881,7 +939,9 @@ impl Canvas {
                     p.pressure = p.pressure.max(i.pressure);
                     return;
                 }
-                stroke.pts.push(Pt { x: at.x, y: at.y, pressure: i.pressure, t: (i.time_ms - *start_ms).max(0.0) as f32 });
+                let p=Pt { x: at.x, y: at.y, pressure: i.pressure, t: (i.time_ms - *start_ms).max(0.0) as f32 };
+                let p=if i.phase==Phase::Up || *held || stroke.tip==Tip::Highlighter {p}else{crate::assist::smooth(last,p,tools.stabilize,scale)};
+                stroke.pts.push(p);
             }
             Some(Gesture::Erase { page, last, .. }) => {
                 let (page, from) = (*page, *last);
@@ -895,6 +955,11 @@ impl Canvas {
                 } else {
                     points.push([at.x, at.y]);
                 }
+            }
+            Some(Gesture::MoveObject{last})=>{
+                let by=(i.pos-*last)/scale;
+                *last=i.pos;
+                if let Some(d)=&mut self.objects.draft{d.item.rect[0]+=by.x;d.item.rect[1]+=by.y;}
             }
             Some(Gesture::MoveSelection { last }) => {
                 let by = (i.pos - *last) / scale;
@@ -914,10 +979,17 @@ impl Canvas {
 
     fn finish(&mut self, tools: &mut Tools) {
         match self.gesture.take() {
-            Some(Gesture::Draw { page, mut stroke, .. }) => {
+            Some(Gesture::Draw { page, mut stroke, held,shape,.. }) => {
+                let recognize=tools.handwriting && !held && shape.is_none() && !stroke.is_highlighter();
+                if let Some(points)=shape {stroke.pts=points;}
+                else if held || (stroke.tip==Tip::Highlighter && tools.straight_marker) {
+                    stroke.pts=crate::assist::line(&stroke.pts,tools.snap,!held);
+                }
                 stroke.reshape();
                 let mut list = self.book.pages[page].strokes.clone();
-                list.push(Arc::new(stroke));
+                let stroke=Arc::new(stroke);
+                if recognize {self.queue_word(page,stroke.clone());}
+                list.push(stroke);
                 self.replace_strokes(page, list);
             }
             Some(Gesture::Erase { page, before, from_button, .. }) => {
@@ -941,9 +1013,10 @@ impl Canvas {
                 };
                 let chosen = self.book.pages[page].strokes.iter().filter(|s| hit(s)).cloned().collect();
                 self.select(page, chosen);
+                if self.selection.is_none(){self.select_object(page,&points);}
             }
             Some(Gesture::MoveSelection { .. }) => self.drop_selection(),
-            Some(Gesture::Pan { .. }) | None => {}
+            Some(Gesture::MoveObject{..}) | Some(Gesture::Pan { .. }) | None => {}
         }
     }
 
@@ -1005,6 +1078,7 @@ impl Canvas {
             if let Some(pdf) = &page.pdf {
                 pdfs.paint(&painter, paper, [page.style.width, page.style.height], &self.book.assets.join(&pdf.asset), pdf.index, resting);
             }
+            objects::paint(&painter.with_clip_rect(rect.intersect(paper)),page,&self.book.assets,to_screen(origin),v.scale,pdfs,self.objects.draft.as_ref());
             if page.bookmarked {
                 ribbon(&painter, paper);
             }
@@ -1027,10 +1101,14 @@ impl Canvas {
                 }
                 _ => batches.push(batch(page.id.clone(), page.strokes.clone(), Vec2::ZERO)),
             }
-            if let Some(Gesture::Draw { page: p, stroke, .. }) = &self.gesture
+            if let Some(Gesture::Draw { page: p, stroke,held,shape, .. }) = &self.gesture
                 && *p == i
             {
                 let mut live = stroke.clone();
+                if let Some(points)=shape {live.pts=points.clone();}
+                else if *held || (live.tip==Tip::Highlighter && tools.straight_marker) {
+                    live.pts=crate::assist::line(&live.pts,tools.snap,!*held);
+                }
                 live.reshape();
                 batches.push(batch("live".into(), vec![Arc::new(live)], Vec2::ZERO));
             }
@@ -1069,7 +1147,7 @@ impl Canvas {
         let p = ui.painter();
         p.rect(button, 22.0, if r.hovered() { c.field } else { c.card }, egui::Stroke::new(1.0, c.outline), egui::StrokeKind::Inside);
         crate::theme::icon(p, pos2(button.left() + 28.0, y), crate::sym::Add, 20.0, c.primary, false);
-        p.text(pos2(button.left() + 46.0, y), egui::Align2::LEFT_CENTER, "Add page", crate::theme::button(), c.text);
+        p.text(pos2(button.left() + 46.0, y), egui::Align2::LEFT_CENTER, crate::lang::t("Add page"), crate::theme::button(), c.text);
         if r.clicked() {
             self.add_page(last);
         }
@@ -1115,6 +1193,10 @@ fn ribbon(p: &egui::Painter, paper: Rect) {
     }));
 }
 
+pub fn paint_objects(p:&egui::Painter,page:&Page,assets:&std::path::Path,origin:Pos2,scale:f32,pdfs:&mut Pdfs){
+    objects::paint(p,page,assets,origin,scale,pdfs,None);
+}
+
 /// A whole page in small: paper, PDF and ink. `paper` has the page's proportions; `key` names the
 /// ink's buffers on the graphics card.
 pub fn paint_page(p: &egui::Painter, paper: Rect, page: &Page, assets: &std::path::Path, key: String, gpu: &Renderer, pdfs: &mut Pdfs) {
@@ -1125,6 +1207,7 @@ pub fn paint_page(p: &egui::Painter, paper: Rect, page: &Page, assets: &std::pat
     if let Some(pdf) = &page.pdf {
         pdfs.paint(&p, paper, [style.width, style.height], &assets.join(&pdf.asset), pdf.index, false);
     }
+    objects::paint(&p,page,assets,paper.min,scale,pdfs,None);
     let batch = Batch {
         key,
         strokes: page.strokes.clone(),
@@ -1238,6 +1321,41 @@ mod tests {
         assert_eq!((first.x, first.y), (50.0 + 297.5, 130.0));
         c.delete_selection();
         assert_eq!(c.book.pages[0].strokes.len(), 1);
+    }
+
+    #[test]
+    fn hold_in_canvas(){
+        let (mut c,mut t)=(canvas(),Tools::default());
+        let ctx=egui::Context::default();
+        let mut pdfs=Pdfs::new(ctx.clone());
+        let rect=Rect::from_min_size(Pos2::ZERO,c.size);
+        let input=|phase,x,y|Input{phase,pos:pos2(x,y),pressure:0.5,erase:false,mouse:false,time_ms:x as f64};
+        c.handle(input(Phase::Down,50.,100.),&mut t);
+        c.handle(input(Phase::Move,80.,155.),&mut t);
+        c.handle(input(Phase::Move,150.,202.),&mut t);
+        if let Some(Gesture::Draw{since,..})=&mut c.gesture{*since-=std::time::Duration::from_secs(1);}
+        let _=ctx.run_ui(egui::RawInput{screen_rect:Some(rect),..Default::default()},|ui|{
+            c.show(ui,rect,0.,&mut t,&[],&crate::theme::LIGHT,&Renderer::default(),&mut pdfs);
+        });
+        c.handle(input(Phase::Up,150.,202.),&mut t);
+        let pts=&c.book.pages[0].strokes[0].pts;
+        assert!(pts.len()>10);
+        assert!(pts.iter().all(|p|((p.x-pts[0].x)-(p.y-pts[0].y)).abs()<0.001));
+        pdfs.finish();
+    }
+
+    #[test]
+    fn straight_marker_and_resize(){
+        let (mut c,mut t)=(canvas(),Tools::default());
+        t.tool=Tool::Highlighter;t.straight_marker=true;
+        drag(&mut c,&mut t,&[(50.,100.),(90.,123.),(150.,103.)],false);
+        let s=c.book.pages[0].strokes[0].clone();
+        assert!(s.pts.iter().all(|p|p.y==100.));
+        c.select(0,vec![s.clone()]);c.resize_selection(1.5);
+        let pts=&c.book.pages[0].strokes[0].pts;
+        assert!((pts.last().unwrap().x-pts[0].x-150.).abs()<0.01);
+        c.undo();
+        assert_eq!(c.book.pages[0].strokes[0].pts,s.pts);
     }
 
     #[test]

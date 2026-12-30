@@ -48,14 +48,14 @@ impl EditorUi {
             let tile = Rect::from_center_size(pos2(rect.left() + 38.0, y), Vec2::splat(40.0));
             ui.painter().rect_filled(tile, 12.0, c.primary_soft);
             icon(ui.painter(), tile.center(), sym::Checklist, 22.0, c.on_primary_soft, false);
-            let drawn = text(ui.painter(), pos2(tile.right() + 12.0, y), egui::Align2::LEFT_CENTER, "Tasks", Weight::DisplaySemiBold.at(19.8), c.text, 160.0);
+            let drawn = text(ui.painter(), pos2(tile.right() + 12.0, y), egui::Align2::LEFT_CENTER, crate::lang::t("Tasks"), Weight::DisplaySemiBold.at(19.8), c.text, 160.0);
             let open = cx.tasks.tasks.iter().filter(mine).filter(|t| !t.done).count();
             if open > 0 {
                 let at = pos2(drawn.right() + 12.0, y + 1.0);
                 text(ui.painter(), at, egui::Align2::LEFT_CENTER, &open.to_string(), theme::count(), c.text_faint, 40.0);
             }
             let x = Rect::from_center_size(pos2(rect.right() - 32.0, y), Vec2::splat(40.0));
-            close = widgets::icon_button(ui, x, "close-tasks", &c, sym::Close, 22.0, c.text_muted, c.field, "Close").clicked();
+            close = widgets::icon_button(ui, x, "close-tasks", &c, sym::Close, 22.0, c.text_muted, c.field, crate::lang::t("Close")).clicked();
             ui.painter().hline(rect.x_range(), rect.top() + 66.0, Stroke::new(1.0, c.outline));
 
             let body = Rect::from_min_max(pos2(rect.left() + 16.0, rect.top() + 67.0), rect.max - vec2(16.0, 8.0));
@@ -65,7 +65,7 @@ impl EditorUi {
                     ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
                     ui.set_width(body.width());
                     ui.add_space(4.0);
-                    let places = [(None, "This notebook"), (None, "All tasks")];
+                    let places = [(None, crate::lang::t("This notebook")), (None, crate::lang::t("All tasks"))];
                     if let Some(i) = widgets::segmented(ui, &c, 46.0, &places, usize::from(panel.all)) {
                         panel.all = i == 1;
                     }
@@ -130,7 +130,7 @@ impl Panel {
         let line = Rect::from_min_max(pos2(rect.left() + 16.0, rect.top()), pos2(rect.right() - 50.0, rect.bottom()));
         let hint = format!("Add a task for {title}…");
         let room = widgets::text_width(ui.painter(), &hint, theme::label()) > line.width();
-        let hint = if room { "Add a task…".to_owned() } else { hint };
+        let hint = if room { crate::lang::t("Add a task…").to_owned() } else { hint };
         let field = tasks_ui::plain_field(ui, line, key, c, &mut self.text, &hint, theme::label(), false);
         if whole.clicked() {
             field.request_focus();
@@ -148,7 +148,7 @@ impl Panel {
         if entered {
             field.request_focus();
         }
-        if ready && (entered || button.on_hover_text("Add task").clicked()) {
+        if ready && (entered || button.on_hover_text(crate::lang::t("Add task")).clicked()) {
             tasks.add(NewTask { title: std::mem::take(&mut self.text), link: Some(link), ..Default::default() });
         }
     }
@@ -170,7 +170,7 @@ impl Panel {
         };
         let mut acts = vec![];
         if open.is_empty() {
-            let words = if all { "No open tasks." } else { "No tasks for this notebook yet. Add one above." };
+            let words = if all { crate::lang::t("No open tasks.") } else { "No tasks for this notebook yet. Add one above." };
             ui.label(egui::RichText::new(words).font(theme::body()).color(c.text_muted));
         }
         for t in open {

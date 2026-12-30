@@ -111,13 +111,13 @@ pub struct LibraryUi {
     jump: Option<char>,
     tasks: tasks_page::TasksPage,
     graph: graph_page::GraphPage,
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions,feature="screenshots"))]
     started: bool,
 }
 
 impl LibraryUi {
     pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, cx: &mut Cx) -> Option<Action> {
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions,feature="screenshots"))]
         self.debug_view(ui.ctx(), cx);
         // The folder or tag being looked at may be gone.
         if self.place.folder.as_ref().is_some_and(|f| cx.library.folder(f).is_none()) {
@@ -255,7 +255,7 @@ impl LibraryUi {
     }
 
     /// OPENINK_VIEW=<page or dialog>[,…]: start somewhere else, to take pictures of it.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions,feature="screenshots"))]
     fn debug_view(&mut self, ctx: &egui::Context, cx: &mut Cx) {
         if std::mem::replace(&mut self.started, true) {
             return;
@@ -406,6 +406,10 @@ fn path_text(lib: &Library, folder: Option<&str>) -> Option<String> {
 }
 
 fn plural(n: usize, one: &str) -> String {
+    if crate::lang::TR.get(){
+        let name=match one{"page"=>"sayfa","notebook"=>"defter","subfolder"=>"alt klasör",_=>"öğe"};
+        return format!("{n} {name}")
+    }
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 

@@ -209,6 +209,14 @@ pub fn install(ctx: &egui::Context) {
     }
     // Text fields and anything else that asks for the standard font get Inter too.
     fonts.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "inter-400".into());
+    // Use the system copy only. Never bundle proprietary Windows fonts.
+    let mut writing=fonts.families[&FontFamily::Proportional].clone();
+    if let Some(bytes)=std::env::var_os("WINDIR")
+        .and_then(|root|std::fs::read(std::path::PathBuf::from(root).join("Fonts/segoepr.ttf")).ok()){
+        fonts.font_data.insert("segoe-print".into(),Arc::new(FontData::from_owned(bytes)));
+        writing.insert(0,"segoe-print".into());
+    }
+    fonts.families.insert(FontFamily::Name("handwriting".into()),writing);
     ctx.set_fonts(fonts);
 }
 

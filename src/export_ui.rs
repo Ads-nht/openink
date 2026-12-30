@@ -68,7 +68,7 @@ impl Dialog {
         self.book.kind == Kind::Pages && self.book.pages.len() > 1
     }
 
-    /// The pages to export, as indices. Empty while "Choose pages" has no valid choice.
+    /// The pages to export, as indices. Empty while crate::lang::t("Choose pages") has no valid choice.
     fn pages(&self) -> Vec<usize> {
         let count = self.book.pages.len();
         match self.scope() {
@@ -142,7 +142,7 @@ fn write(
                 going()
             })?;
             export::write_file(path, &bytes).map_err(|e| failed(path, e))?;
-            Ok("PDF saved".into())
+            Ok(crate::lang::t("PDF saved").into())
         }
         _ => {
             for (done, &page) in pages.iter().enumerate() {
@@ -160,7 +160,7 @@ fn write(
                 };
                 export::write_file(&path, &bytes).map_err(|e| failed(&path, e))?;
             }
-            Ok(if pages.len() == 1 { "Picture saved".into() } else { format!("{} pictures saved", pages.len()) })
+            Ok(if pages.len() == 1 { crate::lang::t("Picture saved").into() } else { format!("{} pictures saved", pages.len()) })
         }
     }
 }
@@ -168,7 +168,7 @@ fn write(
 #[derive(Default)]
 pub struct ExportUi {
     dialog: Option<Dialog>,
-    /// "PDF saved", for a moment after the dialog has closed.
+    /// crate::lang::t("PDF saved"), for a moment after the dialog has closed.
     notice: Option<(String, Instant)>,
 }
 
@@ -264,7 +264,7 @@ impl ExportUi {
 /// Draws the dialog. True: close it.
 fn body(d: &mut Dialog, ui: &mut Ui, c: &Colors, window: isize) -> bool {
     let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    text(ui.painter(), title.min, Align2::LEFT_TOP, "Export", theme::dialog_title(), c.text, title.width());
+    text(ui.painter(), title.min, Align2::LEFT_TOP, crate::lang::t("Export"), theme::dialog_title(), c.text, title.width());
 
     let busy = d.running.is_some();
     let limit = ui.ctx().content_rect().height() - 190.0;
@@ -285,14 +285,14 @@ fn body(d: &mut Dialog, ui: &mut Ui, c: &Colors, window: isize) -> bool {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::hover());
     let mut left = ui.new_child(UiBuilder::new().max_rect(row).layout(Layout::left_to_right(Align::Center)));
     // Stops between two pages or pictures.
-    if button(&mut left, c, "Cancel", None, ButtonKind::Text, true).clicked() {
+    if button(&mut left, c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked() {
         if let Some(running) = &d.running {
             running.cancel.store(true, Ordering::Relaxed);
         }
         close = true;
     }
     let mut right = ui.new_child(UiBuilder::new().id_salt("end").max_rect(row).layout(Layout::right_to_left(Align::Center)));
-    let (label, symbol) = if folder { ("Save to folder…", sym::FolderOpen) } else { ("Save…", sym::IosShare) };
+    let (label, symbol) = if folder { (crate::lang::t("Save to folder…"), sym::FolderOpen) } else { (crate::lang::t("Save…"), sym::IosShare) };
     if button(&mut right, c, label, Some(symbol), ButtonKind::Primary, !busy && !pages.is_empty()).clicked() {
         save = true;
     }
@@ -313,11 +313,11 @@ fn choices(d: &mut Dialog, ui: &mut Ui, c: &Colors) {
     if d.can_choose() {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            caps(ui, c, "PAGES");
+            caps(ui, c, crate::lang::t("PAGES"));
             let all = format!("All {count} pages");
-            let mut scopes = vec![(Scope::Choose, "Choose pages"), (Scope::All, all.as_str())];
+            let mut scopes = vec![(Scope::Choose, crate::lang::t("Choose pages")), (Scope::All, all.as_str())];
             if d.current.is_some() {
-                scopes.insert(0, (Scope::This, "This page"));
+                scopes.insert(0, (Scope::This, crate::lang::t("This page")));
             }
             let labels: Vec<(Option<&str>, &str)> = scopes.iter().map(|(_, l)| (None, *l)).collect();
             let picked = scopes.iter().position(|(s, _)| *s == d.scope()).unwrap_or(0);
@@ -339,7 +339,7 @@ fn choices(d: &mut Dialog, ui: &mut Ui, c: &Colors) {
             let line = match d.scope() {
                 Scope::Choose if typed.is_none() => format!("Page numbers from 1 to {count}, for example 1-3, 5"),
                 _ if d.format == Format::Png => pictures(chosen),
-                Scope::All => "The whole notebook in one PDF.".into(),
+                Scope::All => crate::lang::t("The whole notebook in one PDF.").into(),
                 _ => format!("{} in one PDF.", if chosen == 1 { "1 page".into() } else { format!("{chosen} pages") }),
             };
             hint(ui, c, &line);
@@ -351,13 +351,13 @@ fn choices(d: &mut Dialog, ui: &mut Ui, c: &Colors) {
     let sub = match (d.background, d.format) {
         (true, _) => "Paper colour and its lines, grid or dots are included.",
         (false, Format::Png) => "Only ink and objects, on a transparent (see-through) background.",
-        (false, Format::Pdf) => "Ink and objects on plain white.",
+        (false, Format::Pdf) => crate::lang::t("Ink and objects on plain white."),
     };
-    switch_row(ui, c, "Include paper background", sub, &mut d.background);
+    switch_row(ui, c, crate::lang::t("Include paper background"), sub, &mut d.background);
 }
 
 fn pictures(n: usize) -> String {
-    if n == 1 { "One picture.".into() } else { format!("{n} pictures, one per page.") }
+    if n == 1 { crate::lang::t("One picture.").into() } else { format!("{n} pictures, one per page.") }
 }
 
 fn caps(ui: &mut Ui, c: &Colors, label: &str) {

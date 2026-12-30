@@ -14,7 +14,7 @@ use windows::core::{HSTRING, w};
 pub fn pick_pdfs(window: isize) -> Vec<PathBuf> {
     let pick = || unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF"), pszSpec: w!("*.pdf") }])?;
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF, JPG, PNG"), pszSpec: w!("*.pdf;*.jpg;*.jpeg;*.png") }])?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM)?;
         dialog.Show(Some(HWND(window as *mut _)))?;
         let items = dialog.GetResults()?;

@@ -122,7 +122,7 @@ impl EditorUi {
                 let fill = if x.hovered() { c.outline } else { c.card };
                 ui.painter().circle(at, 6.5, fill, Stroke::new(1.0, c.outline));
                 theme::icon(ui.painter(), at, sym::Close, 9.0, c.text, false);
-                removed = x.on_hover_text("Remove colour").clicked();
+                removed = x.on_hover_text(crate::lang::t("Remove colour")).clicked();
             }
             if removed {
                 remove = Some(i);
@@ -151,7 +151,7 @@ impl EditorUi {
                 ui.painter().circle_filled(at, outer * 0.4, c.card);
             }
             self.debug_anchor("wheel", rect);
-            if response.on_hover_text("Pick a colour").clicked() {
+            if response.on_hover_text(crate::lang::t("Pick a colour")).clicked() {
                 self.picker = Some(Picker::new(Target::Use, dark, current));
             }
         } else {
@@ -160,7 +160,7 @@ impl EditorUi {
                 let fill = if response.hovered() { c.field } else { Color32::TRANSPARENT };
                 ui.painter().circle(rect.center(), size * 0.4, fill, Stroke::new(1.0, c.outline));
                 theme::icon(ui.painter(), rect.center(), sym::Add, 16.0, c.primary, false);
-                if response.on_hover_text("Add a colour").clicked() {
+                if response.on_hover_text(crate::lang::t("Add a colour")).clicked() {
                     self.picker = Some(Picker::new(Target::Add, dark, current));
                 }
             }
@@ -170,11 +170,11 @@ impl EditorUi {
             ui.painter().circle_filled(rect.center(), 14.0, if changed && response.hovered() { c.outline } else { c.field });
             let tint = if changed { c.text_muted } else { c.text_faint };
             theme::icon(ui.painter(), rect.center(), sym::RestartAlt, 15.0, tint, false);
-            if response.on_hover_text("Back to the default colours").clicked() {
+            if response.on_hover_text(crate::lang::t("Back to the default colours")).clicked() {
                 *palette(t, dark) = default.to_vec();
             }
         }
-        let (symbol, tip) = if self.editing_palette { (sym::Check, "Done editing colours") } else { (sym::Edit, "Edit colours") };
+        let (symbol, tip) = if self.editing_palette { (sym::Check, crate::lang::t("Done editing colours")) } else { (sym::Edit, crate::lang::t("Edit colours")) };
         let pencil = widgets::circle_button(ui, &c, 28.0, symbol, 15.0, self.editing_palette, c.field, tip);
         if pencil.clicked() {
             self.editing_palette = !self.editing_palette;
@@ -194,9 +194,9 @@ impl EditorUi {
         let c = cx.colors;
         let Some(mut p) = self.picker.take() else { return };
         let (title, confirm) = match p.target {
-            Target::Use | Target::Selection => ("Pick a colour", "Use colour"),
-            Target::Replace(_) => ("Replace colour", "Replace"),
-            Target::Add => ("Add colour", "Add"),
+            Target::Use | Target::Selection => (crate::lang::t("Pick a colour"), crate::lang::t("Use colour")),
+            Target::Replace(_) => (crate::lang::t("Replace colour"), crate::lang::t("Replace")),
+            Target::Add => (crate::lang::t("Add colour"), crate::lang::t("Add")),
         };
         let mut done = None;
         widgets::popup(ctx, "picker", Place::Centre, Some(c.scrim), |ui| {
@@ -208,14 +208,14 @@ impl EditorUi {
                     done = Some(false);
                 }
                 wheel(ui, &mut p);
-                widgets::label_row(ui, &c, "Brightness", Some(&format!("{:.0}%", p.value * 100.0)));
+                widgets::label_row(ui, &c, crate::lang::t("Brightness"), Some(&format!("{:.0}%", p.value * 100.0)));
                 brightness(ui, &c, &mut p);
                 hex_row(ui, &c, &mut p);
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     if dialog_button(ui, &c, confirm, true).clicked() {
                         done = Some(true);
                     }
-                    if dialog_button(ui, &c, "Cancel", false).clicked() {
+                    if dialog_button(ui, &c, crate::lang::t("Cancel"), false).clicked() {
                         done = Some(false);
                     }
                 });

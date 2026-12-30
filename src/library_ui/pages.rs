@@ -81,14 +81,14 @@ pub fn main_area(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, search
 
 fn title_text(view: &View, what: Shown, searching: bool) -> (String, Option<usize>) {
     match what {
-        Shown::Tagged => ("Tagged".into(), None),
+        Shown::Tagged => (crate::lang::t("Tagged").into(), None),
         Shown::Folder(f) => (f.name.clone(), None),
-        Shown::Page(Nav::Home) if searching => ("Search".into(), None),
+        Shown::Page(Nav::Home) if searching => (crate::lang::t("Search").into(), None),
         Shown::Page(Nav::Home) => (time::greeting().into(), None),
-        Shown::Page(Nav::AllFolders) => ("All folders".into(), Some(view.lib.folders.iter().filter(|f| f.parent.is_none()).count())),
-        Shown::Page(Nav::AllNotebooks) => ("All notebooks".into(), Some(view.lib.notebooks.len())),
-        Shown::Page(Nav::Recent) => ("Recent".into(), None),
-        Shown::Page(Nav::Favourites) => ("Favourites".into(), None),
+        Shown::Page(Nav::AllFolders) => (crate::lang::t("All folders").into(), Some(view.lib.folders.iter().filter(|f| f.parent.is_none()).count())),
+        Shown::Page(Nav::AllNotebooks) => (crate::lang::t("All notebooks").into(), Some(view.lib.notebooks.len())),
+        Shown::Page(Nav::Recent) => (crate::lang::t("Recent").into(), None),
+        Shown::Page(Nav::Favourites) => (crate::lang::t("Favourites").into(), None),
         // These two draw their own pages.
         Shown::Page(Nav::Tasks | Nav::Graph) => (String::new(), None),
     }
@@ -109,7 +109,7 @@ fn top_bar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, what: Shown,
     let mut controls = ui.new_child(UiBuilder::new().max_rect(row).layout(Layout::right_to_left(Align::Center)));
     controls.spacing_mut().item_spacing.x = 10.0;
     let ui_r = &mut controls;
-    if searching && button(ui_r, &c, "Cancel", None, ButtonKind::Text, true).clicked() {
+    if searching && button(ui_r, &c, crate::lang::t("Cancel"), None, ButtonKind::Text, true).clicked() {
         view.cmds.push(Cmd::ClearSearch);
     }
     if !home || searching {
@@ -134,12 +134,12 @@ fn top_bar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, what: Shown,
     let width = wanted.min(room - needed).max(220.0).min(room - 140.0);
     let (field, _) = ui_r.allocate_exact_size(vec2(width, 46.0), Sense::hover());
     let hint = match what {
-        Shown::Folder(f) => format!("Search in {}", f.name),
-        Shown::Tagged => "Filter tagged".into(),
-        Shown::Page(Nav::Home) => "Search titles".into(),
-        Shown::Page(Nav::AllFolders) => "Filter folders".into(),
-        Shown::Page(Nav::Recent) => "Filter recent".into(),
-        Shown::Page(_) => "Filter notebooks".into(),
+        Shown::Folder(f) => if crate::lang::TR.get(){format!("{} içinde ara", f.name)}else{format!("Search in {}", f.name)},
+        Shown::Tagged => crate::lang::t("Filter tagged").into(),
+        Shown::Page(Nav::Home) => crate::lang::t("Search titles").into(),
+        Shown::Page(Nav::AllFolders) => crate::lang::t("Filter folders").into(),
+        Shown::Page(Nav::Recent) => crate::lang::t("Filter recent").into(),
+        Shown::Page(_) => crate::lang::t("Filter notebooks").into(),
     };
     let tint = if search.is_empty() { c.text_muted } else { c.primary };
     let look = FieldLook { hint: &hint, font: theme::label(), radius: 23.0, icon: Some((sym::Search, tint, false)), take_focus: false };
@@ -149,7 +149,7 @@ fn top_bar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, what: Shown,
     let mut x = left;
     if let Shown::Folder(f) = what {
         let back = Rect::from_center_size(pos2(x + 23.0, y), Vec2::splat(46.0));
-        if widgets::icon_button(ui, back, "back", &c, sym::ArrowBack, 22.0, c.text, c.field, "Back").clicked() {
+        if widgets::icon_button(ui, back, "back", &c, sym::ArrowBack, 22.0, c.text, c.field, crate::lang::t("Back")).clicked() {
             view.cmds.push(Cmd::OpenFolder(f.parent.clone()));
         }
         x += 46.0 + 14.0;
@@ -170,8 +170,8 @@ fn top_bar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, what: Shown,
 
     let mut bottom = row.bottom();
     let subtitle = match what {
-        Shown::Page(Nav::Recent) => Some("Notebooks you opened, newest first"),
-        Shown::Page(Nav::Favourites) => Some("Starred notebooks, wherever they are"),
+        Shown::Page(Nav::Recent) => Some(crate::lang::t("Notebooks you opened, newest first")),
+        Shown::Page(Nav::Favourites) => Some(crate::lang::t("Starred notebooks, wherever they are")),
         _ => None,
     };
     if let Some(s) = subtitle {
@@ -188,7 +188,7 @@ fn top_bar(view: &mut View, ui: &mut Ui, rect: Rect, place: &Place, what: Shown,
             }
         }
         let at = pos2(chips.cursor().left() + 60.0, area.center().y);
-        if widgets::link(&chips, at, "clear-tags", &c, "Clear", false).clicked() {
+        if widgets::link(&chips, at, "clear-tags", &c, crate::lang::t("Clear"), false).clicked() {
             view.cmds.push(Cmd::ClearTags);
         }
         bottom = area.bottom();
@@ -200,7 +200,7 @@ fn breadcrumbs(view: &mut View, ui: &Ui, at: egui::Pos2, end: f32, f: &Folder) {
     let c = view.c;
     let mut x = at.x;
     let above = view.lib.folder_path(f.parent.as_deref());
-    let crumbs = std::iter::once((None, "All folders")).chain(above.iter().map(|f| (Some(f.id.clone()), f.name.as_str())));
+    let crumbs = std::iter::once((None, crate::lang::t("All folders"))).chain(above.iter().map(|f| (Some(f.id.clone()), f.name.as_str())));
     for (id, name) in crumbs {
         let font = theme::count();
         let width = widgets::text_width(ui.painter(), name, font.clone());
@@ -223,7 +223,7 @@ fn view_toggle(view: &mut View, ui: &mut Ui) {
     let c = view.c;
     let (rect, _) = ui.allocate_exact_size(vec2(86.0, 46.0), Sense::hover());
     ui.painter().rect_filled(rect, 23.0, c.field);
-    for (i, (symbol, tip, list)) in [(sym::GridView, "Grid view", false), (sym::ViewAgenda, "List view", true)].into_iter().enumerate() {
+    for (i, (symbol, tip, list)) in [(sym::GridView, crate::lang::t("Grid view"), false), (sym::ViewAgenda, crate::lang::t("List view"), true)].into_iter().enumerate() {
         let r = Rect::from_min_size(rect.min + vec2(4.0 + i as f32 * 40.0, 4.0), Vec2::splat(38.0));
         let response = hit(ui, r, tip);
         let on = view.settings.list_view == list;
@@ -241,10 +241,10 @@ fn view_toggle(view: &mut View, ui: &mut Ui) {
 
 fn sort_look(sort: Sort) -> (&'static str, &'static str, &'static str) {
     match sort {
-        Sort::Modified => ("Modified", "Last modified", sym::Schedule),
-        Sort::Created => ("Date created", "Date created", sym::CalendarAddOn),
-        Sort::NameAsc => ("Name A–Z", "Name A–Z", sym::SortByAlpha),
-        Sort::NameDesc => ("Name Z–A", "Name Z–A", sym::SortByAlpha),
+        Sort::Modified => (crate::lang::t("Modified"), crate::lang::t("Last modified"), sym::Schedule),
+        Sort::Created => (crate::lang::t("Date created"), crate::lang::t("Date created"), sym::CalendarAddOn),
+        Sort::NameAsc => (crate::lang::t("Name A–Z"), crate::lang::t("Name A–Z"), sym::SortByAlpha),
+        Sort::NameDesc => (crate::lang::t("Name Z–A"), crate::lang::t("Name Z–A"), sym::SortByAlpha),
     }
 }
 
@@ -253,7 +253,7 @@ fn sort_pill(view: &mut View, ui: &mut Ui, can_group: bool) {
     let sort = view.settings.sort;
     let grouped = can_group && view.settings.group_by_folder;
     let (label, _, symbol) = sort_look(sort);
-    let (label, symbol) = if grouped { ("By folder", sym::FolderOpen) } else { (label, symbol) };
+    let (label, symbol) = if grouped { (crate::lang::t("By folder"), sym::FolderOpen) } else { (label, symbol) };
     let font = Weight::Medium.at(14.0);
     let width = 14.0 + 20.0 + 8.0 + widgets::text_width(ui.painter(), label, font.clone()) + 8.0 + 18.0 + 12.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 46.0), Sense::click());
@@ -266,7 +266,7 @@ fn sort_pill(view: &mut View, ui: &mut Ui, can_group: bool) {
     icon(p, pos2(rect.right() - 21.0, y), sym::ExpandMore, 18.0, c.text_muted, false);
     let cmds = &mut view.cmds;
     menu(&response, &c, 240.0, |ui| {
-        widgets::menu_label(ui, &c, "SORT");
+        widgets::menu_label(ui, &c, crate::lang::t("SORT"));
         for option in Sort::ALL {
             let (_, label, symbol) = sort_look(option);
             if menu_item(ui, &c, Item { label, icon: Some(symbol), selected: option == sort, ..Default::default() }) {
@@ -275,8 +275,8 @@ fn sort_pill(view: &mut View, ui: &mut Ui, can_group: bool) {
         }
         if can_group {
             menu_divider(ui, &c);
-            let description = grouped.then_some("Each folder in the order above");
-            let item = Item { label: "By folder", icon: Some(sym::FolderOpen), description, selected: grouped, ..Default::default() };
+            let description = grouped.then_some(crate::lang::t("Each folder in the order above"));
+            let item = Item { label: crate::lang::t("By folder"), icon: Some(sym::FolderOpen), description, selected: grouped, ..Default::default() };
             if menu_item(ui, &c, item) {
                 cmds.push(Cmd::GroupByFolder);
             }
@@ -307,7 +307,7 @@ fn strip(ui: &mut Ui, height: f32) -> Rect {
     rect.shrink2(vec2(MARGIN, 0.0))
 }
 
-/// Cards in rows. `extra` is one more cell at the end (a "New …" card).
+/// Cards in rows. `extra` is one more cell at the end (a crate::lang::t("New …") card).
 fn cells<T>(
     view: &mut View,
     ui: &mut Ui,
@@ -341,7 +341,7 @@ fn cells<T>(
 
 fn folder_grid(view: &mut View, ui: &mut Ui, grid: Grid, folders: &[&Folder], with_new: bool) {
     let new = |view: &mut View, ui: &Ui, rect: Rect| {
-        cards::new_card(view, ui, rect, sym::CreateNewFolder, "New folder", Dialog::new_folder());
+        cards::new_card(view, ui, rect, sym::CreateNewFolder, crate::lang::t("New folder"), Dialog::new_folder());
     };
     let extra: Option<&dyn Fn(&mut View, &Ui, Rect)> = if with_new { Some(&new) } else { None };
     cells(view, ui, grid, FOLDER_CARD_HEIGHT, folders, |v, ui, r, f| cards::folder_card(v, ui, r, f), extra);
@@ -351,7 +351,7 @@ fn notebook_grid(view: &mut View, ui: &mut Ui, grid: Grid, books: &[&NotebookMet
     let new = move |view: &mut View, ui: &Ui, rect: Rect| {
         // As tall as a cover, not as a whole card.
         let rect = Rect::from_min_size(rect.min, vec2(rect.width(), rect.width() * 236.0 / 198.0));
-        cards::new_card(view, ui, rect, sym::NoteAdd, "New notebook", Dialog::new_notebook(Kind::Pages));
+        cards::new_card(view, ui, rect, sym::NoteAdd, crate::lang::t("New notebook"), Dialog::new_notebook(Kind::Pages));
     };
     let extra: Option<&dyn Fn(&mut View, &Ui, Rect)> = if with_new { Some(&new) } else { None };
     let height = cards::notebook_card_height(grid.cell());
@@ -365,7 +365,7 @@ fn folder_list(view: &mut View, ui: &mut Ui, folders: &[&Folder], with_path: boo
         let meta = match path_text(view.lib, f.parent.as_deref()) {
             Some(path) if with_path => format!("in {path}"),
             _ => match view.lib.item_count(&f.id) {
-                0 => "Empty".into(),
+                0 => crate::lang::t("Empty").into(),
                 n => plural(n, "item"),
             },
         };
@@ -381,11 +381,11 @@ fn notebook_list(view: &mut View, ui: &mut Ui, books: &[&NotebookMeta], in_folde
         }
         let at = cards::Place { first: i == 0, last: i + 1 == books.len() };
         let second = if !in_folder {
-            path_text(view.lib, n.folder.as_deref()).unwrap_or_else(|| "Not in a folder".into())
+            path_text(view.lib, n.folder.as_deref()).unwrap_or_else(|| crate::lang::t("Not in a folder").into())
         } else if n.kind == Kind::Canvas {
-            "Infinite canvas".into()
+            crate::lang::t("Infinite canvas").into()
         } else {
-            format!("Edited {}", time::relative(n.modified, view.now))
+            if crate::lang::TR.get(){time::relative(n.modified,view.now)}else{format!("Edited {}", time::relative(n.modified, view.now))}
         };
         cards::notebook_row(view, ui, rect, n, at, &second);
     }
@@ -439,7 +439,7 @@ fn home(view: &mut View, ui: &mut Ui, grid: Grid) {
     }
     if !recent.is_empty() {
         ui.add_space(6.0);
-        if header(view, ui, "Jump back in", 0, Some("See all"), None) {
+        if header(view, ui, crate::lang::t("Jump back in"), 0, Some(crate::lang::t("See all")), None) {
             view.cmds.push(Cmd::Go(Nav::Recent));
         }
         ui.add_space(4.0);
@@ -461,15 +461,15 @@ fn home(view: &mut View, ui: &mut Ui, grid: Grid) {
     }
     today(view, ui);
     let top = folders_of(view, None);
-    let all = format!("All {} folders", top.len());
-    if header(view, ui, "Folders", top.len(), (top.len() > grid.preview()).then_some(all.as_str()), None) {
+    let all = if crate::lang::TR.get(){format!("Tüm klasörler ({})",top.len())}else{format!("All {} folders", top.len())};
+    if header(view, ui, crate::lang::t("Folders"), top.len(), (top.len() > grid.preview()).then_some(all.as_str()), None) {
         view.cmds.push(Cmd::Go(Nav::AllFolders));
     }
     folder_grid(view, ui, grid, &top[..top.len().min(grid.preview())], true);
     ui.add_space(22.0);
     let books = notebooks_where(view, |_| true);
-    let all = format!("All {} notebooks", books.len());
-    if header(view, ui, "Notebooks", books.len(), (books.len() > grid.preview()).then_some(all.as_str()), None) {
+    let all = if crate::lang::TR.get(){format!("Tüm defterler ({})",books.len())}else{format!("All {} notebooks", books.len())};
+    if header(view, ui, crate::lang::t("Notebooks"), books.len(), (books.len() > grid.preview()).then_some(all.as_str()), None) {
         view.cmds.push(Cmd::Go(Nav::AllNotebooks));
     }
     notebook_grid(view, ui, grid, &books[..books.len().min(grid.preview())], true);
@@ -484,7 +484,7 @@ fn today(view: &mut View, ui: &mut Ui) {
     if due.is_empty() {
         return;
     }
-    if header(view, ui, "Today", due.len(), Some("See all"), None) {
+    if header(view, ui, crate::lang::t("Today"), due.len(), Some(crate::lang::t("See all")), None) {
         view.cmds.push(Cmd::ShowTasks(tasks::View::Today));
     }
     ui.add_space(4.0);
@@ -513,7 +513,7 @@ fn today(view: &mut View, ui: &mut Ui) {
         let when = match (t.due_day, t.due_minute) {
             (Some(d), _) if late => format!("{} · Overdue", tasks::day_name(d, now.day)),
             (_, Some(m)) => tasks::clock(m),
-            _ => "Today".into(),
+            _ => crate::lang::t("Today").into(),
         };
         let font = if late { Weight::SemiBold.at(13.0) } else { Weight::Normal.at(13.0) };
         let fg = if late { c.danger } else { c.text_muted };
@@ -525,7 +525,7 @@ fn today(view: &mut View, ui: &mut Ui) {
         if let Some(link) = link {
             let r = Rect::from_center_size(pos2(rect.right() - 36.0, y), Vec2::splat(40.0));
             let key = ("today-page", &t.id);
-            if widgets::icon_button(ui, r, key, &c, sym::Description, 20.0, c.text_muted, c.field, "Open page").clicked() {
+            if widgets::icon_button(ui, r, key, &c, sym::Description, 20.0, c.text_muted, c.field, crate::lang::t("Open page")).clicked() {
                 view.cmds.push(Cmd::OpenPage(link.clone()));
             }
         }
@@ -543,20 +543,20 @@ fn search_results(view: &mut View, ui: &mut Ui, grid: Grid, typed: &str) {
     let books = notebooks_where(view, |n| matches(&n.title, &query));
     let total = found_folders.len() + books.len();
     if total == 0 {
-        let title = format!("Nothing matches “{typed}”");
-        empty(view, ui, sym::SearchOff, None, &title, "Titles and folder names were searched.", &[]);
+        let title = if crate::lang::TR.get(){format!("“{typed}” için sonuç yok")}else{format!("Nothing matches “{typed}”")};
+        empty(view, ui, sym::SearchOff, None, &title, crate::lang::t("Titles and folder names were searched."), &[]);
         return;
     }
     let line = strip(ui, 30.0);
     let count = if total == 1 { format!("1 match for “{typed}”") } else { format!("{total} matches for “{typed}”") };
     text(ui.painter(), line.left_center(), Align2::LEFT_CENTER, &count, theme::body(), view.c.text_muted, grid.width);
     if !found_folders.is_empty() {
-        header(view, ui, "Folders", found_folders.len(), None, None);
+        header(view, ui, crate::lang::t("Folders"), found_folders.len(), None, None);
         folder_list(view, ui, &found_folders, true);
         ui.add_space(16.0);
     }
     if !books.is_empty() {
-        header(view, ui, "In titles", books.len(), None, Some((sym::Title, view.c.text_muted)));
+        header(view, ui, crate::lang::t("In titles"), books.len(), None, Some((sym::Title, view.c.text_muted)));
         notebook_list(view, ui, &books, false);
     }
 }
@@ -568,11 +568,11 @@ fn folder_page(view: &mut View, ui: &mut Ui, grid: Grid, f: &Folder, query: &str
         ui.add_space(40.0);
         let tint = (folder_color(view.lib, f).gamma_multiply(0.18), folder_icon_color(view.lib, f));
         let buttons = [
-            ("New notebook", sym::NoteAdd, ButtonKind::Primary, Dialog::new_notebook(Kind::Pages)),
-            ("Folder", sym::CreateNewFolder, ButtonKind::Secondary, Dialog::new_folder()),
+            (crate::lang::t("New notebook"), sym::NoteAdd, ButtonKind::Primary, Dialog::new_notebook(Kind::Pages)),
+            (crate::lang::t("Folder"), sym::CreateNewFolder, ButtonKind::Secondary, Dialog::new_folder()),
         ];
-        let hint = "Add a notebook, or move notebooks here from another folder.";
-        empty(view, ui, sym::FolderOpen, Some(tint), "This folder is empty", hint, &buttons);
+        let hint = crate::lang::t("Add a notebook, or move notebooks here from another folder.");
+        empty(view, ui, sym::FolderOpen, Some(tint), crate::lang::t("This folder is empty"), hint, &buttons);
         return;
     }
     subfolders.retain(|f| matches(&f.name, query));
@@ -583,12 +583,12 @@ fn folder_page(view: &mut View, ui: &mut Ui, grid: Grid, f: &Folder, query: &str
     }
     let with_new = !view.settings.list_view && query.is_empty();
     if !subfolders.is_empty() || with_new {
-        header(view, ui, "Folders", subfolders.len(), None, None);
+        header(view, ui, crate::lang::t("Folders"), subfolders.len(), None, None);
         folders(view, ui, grid, &subfolders, with_new, false);
         ui.add_space(22.0);
     }
     if !books.is_empty() || with_new {
-        header(view, ui, "Notebooks", books.len(), None, None);
+        header(view, ui, crate::lang::t("Notebooks"), books.len(), None, None);
         if view.settings.list_view {
             list_header(view, ui);
         }
@@ -626,19 +626,19 @@ fn list_header(view: &mut View, ui: &mut Ui) {
         _ => None,
     };
     let next = if sort == Sort::NameAsc { Sort::NameDesc } else { Sort::NameAsc };
-    column(ui, rect.left() + 20.0 + 44.0 + 8.0, "NAME", arrow, Some(next));
+    column(ui, rect.left() + 20.0 + 44.0 + 8.0, crate::lang::t("NAME"), arrow, Some(next));
     if let (Some(tags), Some(pages)) = (cols.tags, cols.pages) {
-        column(ui, tags, "TAGS", None, None);
-        column(ui, pages, "PAGES", None, None);
+        column(ui, tags, crate::lang::t("TAGS"), None, None);
+        column(ui, pages, crate::lang::t("PAGES"), None, None);
     }
-    let label = if sort == Sort::Created { "CREATED" } else { "MODIFIED" };
+    let label = if sort == Sort::Created { crate::lang::t("CREATED") } else { crate::lang::t("MODIFIED") };
     column(ui, cols.date, label, (!by_name).then_some(sym::ArrowDownward), by_name.then_some(Sort::Modified));
 }
 
 fn all_folders(view: &mut View, ui: &mut Ui, grid: Grid, query: &str, jump: &mut Option<char>) {
     if view.lib.folders.is_empty() {
-        let buttons = [("New folder", sym::CreateNewFolder, ButtonKind::Primary, Dialog::new_folder())];
-        empty(view, ui, sym::Folder, None, "No folders yet", "Folders keep your notebooks together.", &buttons);
+        let buttons = [(crate::lang::t("New folder"), sym::CreateNewFolder, ButtonKind::Primary, Dialog::new_folder())];
+        empty(view, ui, sym::Folder, None, crate::lang::t("No folders yet"), crate::lang::t("Folders keep your notebooks together."), &buttons);
         return;
     }
     let mut list = if query.is_empty() {
@@ -692,7 +692,7 @@ fn jump_strip(view: &View, ui: &Ui, letters: impl Iterator<Item = char>, jump: &
 
 fn all_notebooks(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
     if view.lib.notebooks.is_empty() {
-        empty(view, ui, sym::MenuBook, None, "No notebooks yet", "Start one with the New button.", &[]);
+        empty(view, ui, sym::MenuBook, None, crate::lang::t("No notebooks yet"), crate::lang::t("Start one with the New button."), &[]);
         return;
     }
     let books = notebooks_where(view, |n| matches(&n.title, query));
@@ -725,12 +725,12 @@ fn all_notebooks(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
         ui.add_space(8.0);
         match folder {
             None => {
-                header(view, ui, "Not in a folder", group.len(), None, Some((sym::Inbox, view.c.text_muted)));
+                header(view, ui, crate::lang::t("Not in a folder"), group.len(), None, Some((sym::Inbox, view.c.text_muted)));
             }
             Some(f) => {
                 let title = path_text(view.lib, Some(&f.id)).unwrap_or_default();
                 let tint = folder_icon_color(view.lib, f);
-                if header(view, ui, &title, group.len(), Some("Open folder"), Some((sym::Folder, tint))) {
+                if header(view, ui, &title, group.len(), Some(crate::lang::t("Open folder")), Some((sym::Folder, tint))) {
                     view.cmds.push(Cmd::OpenFolder(Some(f.id.clone())));
                 }
             }
@@ -742,7 +742,7 @@ fn all_notebooks(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
 fn recent(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
     let opened: Vec<&NotebookMeta> = view.settings.recent.iter().filter_map(|id| view.lib.notebook(id)).collect();
     if opened.is_empty() {
-        empty(view, ui, sym::Schedule, None, "Nothing opened yet", "Notebooks you open show up here.", &[]);
+        empty(view, ui, sym::Schedule, None, crate::lang::t("Nothing opened yet"), crate::lang::t("Notebooks you open show up here."), &[]);
         return;
     }
     let books: Vec<&NotebookMeta> = opened.into_iter().filter(|n| matches(&n.title, query)).collect();
@@ -755,9 +755,9 @@ fn recent(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
 
 fn favourites(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
     if !view.lib.notebooks.iter().any(|n| n.favorite) {
-        let hint = "Star a notebook from its ⋮ menu to keep it here.";
+        let hint = crate::lang::t("Star a notebook from its ⋮ menu to keep it here.");
         let tint = (view.c.field, theme::STAR);
-        empty(view, ui, sym::Star, Some(tint), "No favourites yet", hint, &[]);
+        empty(view, ui, sym::Star, Some(tint), crate::lang::t("No favourites yet"), hint, &[]);
         return;
     }
     let books = notebooks_where(view, |n| n.favorite && matches(&n.title, query));
@@ -771,7 +771,7 @@ fn favourites(view: &mut View, ui: &mut Ui, grid: Grid, query: &str) {
     notebooks(view, ui, grid, &books, false, false);
     ui.add_space(12.0);
     let line = strip(ui, 44.0);
-    let label = "Star a notebook from its ⋮ menu to keep it here";
+    let label = crate::lang::t("Star a notebook from its ⋮ menu to keep it here");
     let font = Weight::Normal.at(13.5);
     let words = ui.painter().layout_job(widgets::with_marks(label, font, view.c.text_muted));
     let width = 14.0 + 20.0 + 10.0 + words.size().x + 16.0;
@@ -789,27 +789,27 @@ fn tagged(view: &mut View, ui: &mut Ui, grid: Grid, place: &Place, query: &str) 
     let books = notebooks_where(view, |n| picked(&n.tags) && matches(&n.title, query));
     if found.is_empty() && books.is_empty() {
         if query.is_empty() {
-            let hint = "Add tags with ⋯ → Tags… on a folder or notebook.";
-            empty(view, ui, sym::Sell, None, "Nothing with these tags yet", hint, &[]);
+            let hint = crate::lang::t("Add tags with ⋯ → Tags… on a folder or notebook.");
+            empty(view, ui, sym::Sell, None, crate::lang::t("Nothing with these tags yet"), hint, &[]);
         } else {
             nothing_matches(view, ui, query);
         }
         return;
     }
     if !found.is_empty() {
-        header(view, ui, "Folders", found.len(), None, None);
+        header(view, ui, crate::lang::t("Folders"), found.len(), None, None);
         folders(view, ui, grid, &found, false, true);
         ui.add_space(16.0);
     }
     if !books.is_empty() {
-        header(view, ui, "Notebooks", books.len(), None, None);
+        header(view, ui, crate::lang::t("Notebooks"), books.len(), None, None);
         notebooks(view, ui, grid, &books, false, false);
     }
 }
 
 fn nothing_matches(view: &mut View, ui: &mut Ui, query: &str) {
-    let title = format!("Nothing matches “{query}”");
-    empty(view, ui, sym::SearchOff, None, &title, "Titles and folder names were searched.", &[]);
+    let title = if crate::lang::TR.get(){format!("“{query}” için sonuç yok")}else{format!("Nothing matches “{query}”")};
+    empty(view, ui, sym::SearchOff, None, &title, crate::lang::t("Titles and folder names were searched."), &[]);
 }
 
 type Offer<'a> = (&'a str, &'a str, ButtonKind, Dialog);
@@ -889,13 +889,13 @@ fn welcome(view: &mut View, ui: &mut Ui) {
     line(67.0, 30.0, 2.0, grey);
     theme::app_mark(p, Rect::from_min_size(art + vec2(128.0, 90.0), Vec2::splat(44.0)));
     ui.add_space(14.0);
-    centred_line(ui, "Welcome to Openink", Weight::DisplaySemiBold.at(24.2), c.text, 34.0);
+    centred_line(ui, crate::lang::t("Welcome to Openink"), Weight::DisplaySemiBold.at(24.2), c.text, 34.0);
     ui.add_space(4.0);
-    centred_line(ui, "Start a notebook to write by hand.", theme::body(), c.text_muted, 22.0);
+    centred_line(ui, crate::lang::t("Start a notebook to write by hand."), theme::body(), c.text_muted, 22.0);
     ui.add_space(18.0);
     let buttons = [
-        ("New notebook", sym::NoteAdd, ButtonKind::Primary, Dialog::new_notebook(Kind::Pages)),
-        ("New folder", sym::CreateNewFolder, ButtonKind::Text, Dialog::new_folder()),
+        (crate::lang::t("New notebook"), sym::NoteAdd, ButtonKind::Primary, Dialog::new_notebook(Kind::Pages)),
+        (crate::lang::t("New folder"), sym::CreateNewFolder, ButtonKind::Text, Dialog::new_folder()),
     ];
     centred_buttons(view, ui, &buttons);
 }

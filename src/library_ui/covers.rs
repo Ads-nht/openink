@@ -70,6 +70,11 @@ pub fn paint(
     let (paper, origin, scale) = if endless {
         let mut bounds = Bounds::EMPTY;
         page.strokes.iter().for_each(|s| bounds.union(&s.bounds));
+        for item in &page.objects{
+            let [x,y,w,h]=item.rect;
+            bounds.add(x,y,0.);
+            bounds.add(x+w,y+h,0.);
+        }
         let (origin, scale) = if bounds.is_empty() {
             (frame.min, frame.width() / style.width)
         } else {
@@ -102,6 +107,7 @@ pub fn paint(
     if let Some(pdf) = &page.pdf {
         pdfs.paint(&inside, paper, [style.width, style.height], &store.assets(&meta.id).join(&pdf.asset), pdf.index, false);
     }
+    crate::canvas::paint_objects(&inside,page,&store.assets(&meta.id),origin,scale,pdfs);
     if !page.strokes.is_empty() {
         let shown = inside.clip_rect();
         let ppp = ui.ctx().pixels_per_point();

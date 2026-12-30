@@ -12,7 +12,7 @@ use eframe::egui::{self, Align2, Color32, Mesh, Rect, Response, Shape, Stroke, S
 /// The folder's ⋯ or notebook's ⋮ button with its menu.
 fn more_button(view: &mut View, ui: &Ui, centre: egui::Pos2, key: (&str, &str), symbol: &str, name: &str) -> Response {
     let rect = Rect::from_center_size(centre, Vec2::splat(32.0));
-    let tip = format!("More options for {name}");
+    let tip = if crate::lang::TR.get(){format!("{name} seçenekleri")}else{format!("More options for {name}")};
     widgets::icon_button(ui, rect, ("more", key), &view.c, symbol, 20.0, view.c.text_muted, Color32::TRANSPARENT, &tip)
 }
 
@@ -43,17 +43,17 @@ fn folder_menu(view: &mut View, button: &Response, f: &Folder) {
         ui.add_space(8.0);
         menu_divider(ui, &c);
         let target = Target::Folder(f.id.clone());
-        if menu_item(ui, &c, Item { label: "Tags…", icon: Some(sym::Sell), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Tags…"), icon: Some(sym::Sell), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::PickTags(target.clone())));
         }
-        if menu_item(ui, &c, Item { label: "Rename", icon: Some(sym::Edit), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Rename"), icon: Some(sym::Edit), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::rename(target.clone(), &f.name)));
         }
-        if menu_item(ui, &c, Item { label: "Move to…", icon: Some(sym::DriveFileMove), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Move to…"), icon: Some(sym::DriveFileMove), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::move_to(target.clone())));
         }
         menu_divider(ui, &c);
-        if menu_item(ui, &c, Item { label: "Delete folder", icon: Some(sym::Delete), danger: true, ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Delete folder"), icon: Some(sym::Delete), danger: true, ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::Delete(target)));
         }
     });
@@ -63,30 +63,30 @@ fn notebook_menu(view: &mut View, button: &Response, n: &NotebookMeta) {
     let c = view.c;
     let cmds = &mut view.cmds;
     menu(button, &c, 260.0, |ui| {
-        let label = if n.favorite { "Remove from favourites" } else { "Add to favourites" };
+        let label = if n.favorite { crate::lang::t("Remove from favourites") } else { crate::lang::t("Add to favourites") };
         let star = Item { label, icon: Some(sym::Star), icon_color: Some(theme::STAR), icon_filled: n.favorite, ..Default::default() };
         if menu_item(ui, &c, star) {
             cmds.push(Cmd::Favourite(n.id.clone()));
         }
         let target = Target::Notebook(n.id.clone());
-        if menu_item(ui, &c, Item { label: "Tags…", icon: Some(sym::Sell), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Tags…"), icon: Some(sym::Sell), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::PickTags(target.clone())));
         }
         menu_divider(ui, &c);
-        if menu_item(ui, &c, Item { label: "Rename", icon: Some(sym::Edit), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Rename"), icon: Some(sym::Edit), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::rename(target.clone(), &n.title)));
         }
-        if menu_item(ui, &c, Item { label: "Move to…", icon: Some(sym::DriveFileMove), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Move to…"), icon: Some(sym::DriveFileMove), ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::move_to(target.clone())));
         }
-        if menu_item(ui, &c, Item { label: "Duplicate", icon: Some(sym::ContentCopy), ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Duplicate"), icon: Some(sym::ContentCopy), ..Default::default() }) {
             cmds.push(Cmd::Duplicate(n.id.clone()));
         }
         if menu_item(ui, &c, Item { label: "Export…", icon: Some(sym::IosShare), ..Default::default() }) {
             cmds.push(Cmd::Export(n.id.clone()));
         }
         menu_divider(ui, &c);
-        if menu_item(ui, &c, Item { label: "Delete", icon: Some(sym::Delete), danger: true, ..Default::default() }) {
+        if menu_item(ui, &c, Item { label: crate::lang::t("Delete"), icon: Some(sym::Delete), danger: true, ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::Delete(target)));
         }
     });
@@ -148,7 +148,7 @@ pub fn folder_card(view: &mut View, ui: &Ui, rect: Rect, f: &Folder) {
 
     let p = ui.painter();
     icon(p, rect.min + vec2(31.0, 28.0), sym::Folder, 30.0, folder_icon_color(view.lib, f), true);
-    let meta = if items == 0 { "Empty".into() } else { plural(items, "item") };
+    let meta = if items == 0 { crate::lang::t("Empty").into() } else { plural(items, "item") };
     let bottom = rect.bottom() - 14.0;
     text(p, pos2(rect.left() + 16.0, bottom), Align2::LEFT_BOTTOM, &meta, theme::meta(), c.text_muted, rect.width() - 68.0);
     let mut job = egui::text::LayoutJob::simple(f.name.clone(), Weight::SemiBold.at(15.5), c.text, rect.width() - 68.0);
@@ -171,8 +171,8 @@ pub fn notebook_card_height(width: f32) -> f32 {
 fn meta_text(view: &View, n: &NotebookMeta) -> String {
     let when = time::relative(n.modified, view.now);
     match (n.kind, n.pages) {
-        (Kind::Canvas, _) => format!("Canvas · {when}"),
-        (_, 0) => format!("Edited {when}"),
+        (Kind::Canvas, _) => if crate::lang::TR.get(){format!("Tuval · {when}")}else{format!("Canvas · {when}")},
+        (_, 0) => if crate::lang::TR.get(){when.to_string()}else{format!("Edited {when}")},
         (_, pages) => format!("{} · {when}", plural(pages, "page")),
     }
 }
@@ -201,7 +201,7 @@ pub fn notebook_card(view: &mut View, ui: &Ui, rect: Rect, n: &NotebookMeta) {
         ui.painter().rect_filled(cover, 16.0, c.text.gamma_multiply(0.08));
     }
     if n.kind == Kind::Canvas {
-        badge(ui, cover.min + vec2(10.0, 10.0), sym::AllOut, "Canvas");
+        badge(ui, cover.min + vec2(10.0, 10.0), sym::AllOut, crate::lang::t("Canvas"));
     }
     if n.favorite {
         let centre = pos2(cover.right() - 23.0, cover.top() + 23.0);
@@ -228,7 +228,7 @@ pub fn notebook_card(view: &mut View, ui: &Ui, rect: Rect, n: &NotebookMeta) {
     }
 }
 
-/// The dashed "New …" card.
+/// The dashed crate::lang::t("New …") card.
 pub fn new_card(view: &mut View, ui: &Ui, rect: Rect, symbol: &str, label: &str, dialog: Dialog) {
     let c = view.c;
     let response = hit(ui, rect, ("new-card", label));
@@ -259,10 +259,10 @@ pub fn recent_card(view: &mut View, ui: &Ui, rect: Rect, n: &NotebookMeta) {
     let x = thumb.right() + 14.0;
     let room = rect.right() - x - 10.0;
     text(p, pos2(x, rect.top() + 22.0), Align2::LEFT_CENTER, &n.title, Weight::SemiBold.at(15.0), c.text, room);
-    let path = path_text(view.lib, n.folder.as_deref()).unwrap_or_else(|| "Not in a folder".into());
+    let path = path_text(view.lib, n.folder.as_deref()).unwrap_or_else(|| crate::lang::t("Not in a folder").into());
     text(p, pos2(x, rect.top() + 42.0), Align2::LEFT_CENTER, &path, theme::meta(), c.text_muted, room);
     icon(p, pos2(x + 7.0, rect.top() + 63.0), sym::Edit, 13.0, c.primary, false);
-    let edited = format!("Edited {}", time::relative(n.modified, view.now));
+    let edited = if crate::lang::TR.get(){time::relative(n.modified,view.now)}else{format!("Edited {}", time::relative(n.modified, view.now))};
     text(p, pos2(x + 19.0, rect.top() + 63.0), Align2::LEFT_CENTER, &edited, Weight::Medium.at(12.5), c.primary, room - 19.0);
     if response.clicked() {
         view.cmds.push(Cmd::Open(n.id.clone()));
@@ -326,7 +326,7 @@ pub fn notebook_row(view: &mut View, ui: &Ui, rect: Rect, n: &NotebookMeta, at: 
         let small = Rect::from_min_size(pos2(after, y - 20.0), vec2(64.0, 20.0));
         p.rect_filled(small, 10.0, c.field);
         icon(p, pos2(small.left() + 12.0, y - 10.0), sym::AllOut, 13.0, c.text_muted, false);
-        text(p, pos2(small.left() + 21.0, y - 10.0), Align2::LEFT_CENTER, "Canvas", theme::meta(), c.text_muted, 44.0);
+        text(p, pos2(small.left() + 21.0, y - 10.0), Align2::LEFT_CENTER, crate::lang::t("Canvas"), theme::meta(), c.text_muted, 44.0);
         after = small.right() + 8.0;
     }
     if n.favorite {
