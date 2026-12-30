@@ -592,6 +592,7 @@ internal class ToolbarState(
     val clearLabel: String, val onClear: () -> Unit,
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
+    val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
     /** Checkbox lines for the text box being typed in (null when none is open). */
     val onTextChecklist: (() -> Unit)? = null, val textChecklist: Boolean = false,
@@ -972,8 +973,9 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     }
                 }
                 Tool.SHAPE -> {
-                    ShapeOrder.forEach { k ->
-                        BarChoice(k.shortLabel, selected = k == shapeKind, onClick = { onShapeKind(k) }) { tint -> ShapeKindIcon(k, tint) }
+                    // The usual four, and the picked one if it came from the card with all shapes.
+                    (QuickShapes + shapeKind).distinct().forEach { k ->
+                        BarChoice(k.label, selected = k == shapeKind, onClick = { onShapeKind(k) }) { tint -> ShapeKindIcon(k, tint) }
                     }
                     BarDivider(vertical)
                     colours()
@@ -981,7 +983,10 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     WidthDots(WidthKind.SHAPE, widths.getValue(WidthKind.SHAPE), vertical) { onWidths(WidthKind.SHAPE, it) }
                     BarDivider(vertical)
                     tune("Shapes", Sym.Category) {
-                        ShapesCardContent(shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE)) { onWidths(WidthKind.SHAPE, it) }
+                        ShapesCardContent(
+                            shapeKind, onShapeKind, color, night, palette, paletteId, onColor, widths.getValue(WidthKind.SHAPE), { onWidths(WidthKind.SHAPE, it) },
+                            shapeLineStyle, onShapeLineStyle,
+                        )
                     }
                 }
                 Tool.TEXT -> {

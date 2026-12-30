@@ -56,6 +56,11 @@ object ElementCodec {
             is ShapeElement -> o.put("type", "shape").put("shape", e.shape.name)
                 .put("stroke", e.strokeArgb).put("strokeWidth", e.strokeWidth.toDouble())
                 .put("fill", e.fillArgb ?: JSONObject.NULL).put("lineStyle", e.lineStyle)
+                .apply {
+                    if (e.points.isNotEmpty()) put("points", JSONArray(e.points.map { it.toDouble() }))
+                    if (e.mirrored) put("mirrored", true)
+                    if (e.cornerRadius > 0f) put("cornerRadius", e.cornerRadius.toDouble())
+                }
             is StickyElement -> o.put("type", "sticky").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb).put("fill", e.fillArgb)
                 .put("baseHeight", e.baseHeight.toDouble())
@@ -135,6 +140,9 @@ object ElementCodec {
                 strokeWidth = o.optDouble("strokeWidth", 1.5).toFloat(),
                 fillArgb = if (o.isNull("fill")) null else o.optInt("fill"),
                 lineStyle = o.optString("lineStyle", "SOLID"),
+                points = o.optJSONArray("points")?.let { a -> (0 until a.length()).map { a.optDouble(it, 0.0).toFloat() } }.orEmpty(),
+                mirrored = o.optBoolean("mirrored"),
+                cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
             )
             "sticky" -> StickyElement(
                 id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(),

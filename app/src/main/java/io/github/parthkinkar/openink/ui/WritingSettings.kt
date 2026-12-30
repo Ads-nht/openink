@@ -140,7 +140,7 @@ private fun PenEraserSettings(settings: AppSettings, repo: SettingsRepository, l
     SettingsGroup {
         SwitchRow("notebooks_pressure", lit, "Pressure", "The ballpoint pen draws thicker when pressed. Set how much on its card.", settings.penPressure, repo::setPenPressure)
         SettingsInsetRule()
-        SwitchRow("notebooks_hold_straight", lit, "Hold to straighten", "Keep the pen still at the end of a line and it turns straight.", settings.holdToStraighten, repo::setHoldToStraighten)
+        SwitchRow("notebooks_hold_straight", lit, "Hold to straighten", "Keep the pen still at the end of a line and it turns straight, with its angle beside it.", settings.holdToStraighten, repo::setHoldToStraighten)
         SettingsInsetRule()
         SwitchRow("notebooks_scribble_erase", lit, "Scribble to erase", "Scribble over writing with the pen to erase it.", settings.scribbleToErase, repo::setScribbleToErase)
         SettingsInsetRule()
