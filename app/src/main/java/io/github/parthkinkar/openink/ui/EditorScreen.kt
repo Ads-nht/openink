@@ -74,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clipToBounds
@@ -112,7 +114,13 @@ import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.LinkMarkElement
+import io.github.parthkinkar.openink.model.LinkTarget
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.Page
+import io.github.parthkinkar.openink.model.TargetFilter
+import io.github.parthkinkar.openink.model.leadingTo
+import io.github.parthkinkar.openink.model.target
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.TapAction
@@ -149,6 +157,9 @@ private object ToolMemory {
     var widths = WidthKind.entries.associateWith { WidthPresets(it.defaults) }
     var eraserMode = EraserMode.PARTIAL
     var eraserSize = EraserSize.MEDIUM
+    var eraserFilter = TargetFilter.ERASER_START
+    var lassoFilter = TargetFilter.LASSO_DEFAULT
+    var lassoTouch = false
     var stylusOnly = false
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
     var penSeen = false
@@ -156,6 +167,7 @@ private object ToolMemory {
     var tape = TapeStyle()
     var shapeKind = ShapeKind.LINE
     var lineStyle = LineStyle.SOLID
+    var shapeLineStyle = LineStyle.SOLID
     var penType = PenType.BALLPOINT
     var nibAngle = NibAngle.DEFAULT
     /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
@@ -196,6 +208,10 @@ private object ToolMemory {
         }
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
+        fun filter(key: String, default: TargetFilter) = o.optJSONObject(key)?.let { s -> TargetFilter.read(default) { if (s.has(it)) s.optBoolean(it) else null } }
+        eraserFilter = TargetFilter.savedEraser(filter("eraserFilter", TargetFilter.ERASER_DEFAULT), inkOnlyKnown = o.optBoolean("eraserInkOnly"))
+        lassoFilter = filter("lassoFilter", lassoFilter) ?: lassoFilter
+        lassoTouch = o.optBoolean("lassoTouch", lassoTouch)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
@@ -206,6 +222,7 @@ private object ToolMemory {
         )
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
+        shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
         nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
         o.optJSONObject("penPressures")?.let { p ->
@@ -286,9 +303,10 @@ private object ToolMemory {
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
+        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
-        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
+        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -330,6 +348,9 @@ class EditorTools(saved: String) {
     var eraserSize by mutableStateOf(ToolMemory.eraserSize)
     var stylusOnly by mutableStateOf(ToolMemory.stylusOnly)
     var selectMode by mutableStateOf(ToolMemory.selectMode)
+    var eraserFilter by mutableStateOf(ToolMemory.eraserFilter)
+    var lassoFilter by mutableStateOf(ToolMemory.lassoFilter)
+    var lassoTouch by mutableStateOf(ToolMemory.lassoTouch)
     /** A tool was tapped twice: its settings card opens as soon as its bar is there. */
     var settingsFor by mutableStateOf<ToolId?>(null)
     /** Where that tool was tapped, in the window. */
@@ -337,6 +358,7 @@ class EditorTools(saved: String) {
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
+    var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
     var penType by mutableStateOf(ToolMemory.penType)
     var nibAngle by mutableStateOf(ToolMemory.nibAngle)
     var penPressures by mutableStateOf(ToolMemory.penPressures)
@@ -423,11 +445,15 @@ fun EditorScreen(
     var widths by tools::widths
     var eraserMode by tools::eraserMode
     var eraserSize by tools::eraserSize
+    var eraserFilter by tools::eraserFilter
+    var lassoFilter by tools::lassoFilter
+    var lassoTouch by tools::lassoTouch
     var stylusOnly by tools::stylusOnly
     var selectMode by tools::selectMode
     var tape by tools::tape
     var shapeKind by tools::shapeKind
     var lineStyle by tools::lineStyle
+    var shapeLineStyle by tools::shapeLineStyle
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
     fun penSpec(type: PenType) = PenSpec(
         type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
@@ -446,6 +472,7 @@ fun EditorScreen(
     var tableValue by remember { mutableStateOf(TextFieldValue("")) }
     var tableTick by remember { mutableIntStateOf(0) }
     var tablePlusMenu by remember { mutableStateOf(false) }
+    var shapeTick by remember { mutableIntStateOf(0) }
     // The ruler (an add-on to every tool, kept between notebooks), its live angle while turning,
     // and whether the options bar shows the ruler's settings or the tool's.
     var ruler by tools::ruler
@@ -484,6 +511,8 @@ fun EditorScreen(
     var linkAnchor by remember { mutableStateOf<InkSurfaceView.LinkAnchor?>(null) }
     var linkChange by remember { mutableStateOf<Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>?>(null) }
     var linkTap by remember { mutableStateOf<LinkTap?>(null) }
+    /** Set while the user goes to the place on this canvas a link should open: makes the link. */
+    var linkPlacing by remember(notebookId) { mutableStateOf<((LinkTarget) -> Unit)?>(null) }
     /** AI panel (summarize / explain): null = closed, else where it was opened from. */
     var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
@@ -498,9 +527,46 @@ fun EditorScreen(
     /** Pages picked in the page manager for "Export" (null = no dialog). */
     var exportPageIds by remember { mutableStateOf<Set<String>?>(null) }
     var showTemplateEditor by remember { mutableStateOf(false) }
+    /** The page the template editor is for, picked in the Pages bar (null: the page on screen). */
+    var templateFor by remember { mutableStateOf<String?>(null) }
+    /** The page to delete from the Pages bar, once confirmed. */
+    var deletingPage by remember { mutableStateOf<String?>(null) }
     /** The page being saved as a template of the user's own. */
     var templatePageId by remember { mutableStateOf<String?>(null) }
     var showPageManager by remember { mutableStateOf(false) }
+    // The rail belongs to this notebook/pane. Remember the user's choice even when a
+    // temporarily narrow pane cannot fit it; do not persist an automatic hide.
+    // A tab kept in memory brings its bar with it, so nothing moves when it comes back.
+    var pagesRailOpen by remember(notebookId) { mutableStateOf(kept?.pagesBarOpen ?: false) }
+    var railPreferenceLoaded by remember(notebookId) { mutableStateOf(kept != null) }
+    var railPages by remember(notebookId) { mutableStateOf((kept?.surface as? PagedCanvasView)?.takeIf { kept.pagesBarOpen }?.pageList().orEmpty()) }
+    var railThumbnailVersions by remember(notebookId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    // Main-thread counters only. The rail owns bitmap jobs; the editor tracks only
+    // stable page identities and completed edits, not ink or preview bitmaps.
+    val railTracking = remember(notebookId) { booleanArrayOf(false) }
+    val railVersion = remember(notebookId) { longArrayOf(0L) }
+    val railDrafts = remember(notebookId) { mutableSetOf<String>() }
+    fun refreshRailPages(canvas: PagedCanvasView) {
+        if (!railTracking[0]) return
+        val next = canvas.pageList()
+        val before = railPages.associateBy { it.id }
+        val versions = railThumbnailVersions.toMutableMap()
+        versions.keys.retainAll(next.mapTo(HashSet()) { it.id })
+        val drafts = next.mapNotNullTo(HashSet()) { page -> page.id.takeIf(canvas::isDraft) }
+        for (page in next) {
+            val old = before[page.id]
+            // Bookmarks and reorder just change the card. Only changed backgrounds,
+            // page appearance, fresh pages and draft promotion need a new image.
+            if (old == null || old.style != page.style || old.pdf != page.pdf
+                || (page.id in railDrafts) != (page.id in drafts)) {
+                versions[page.id] = ++railVersion[0]
+            }
+        }
+        railDrafts.clear()
+        railDrafts += drafts
+        railPages = next
+        railThumbnailVersions = versions.toMap()
+    }
     // Cropping a picture: the canvas shows the crop frame, the editor its buttons.
     var cropping by remember { mutableStateOf(false) }
     var zoomLocked by remember(notebookId) { mutableStateOf(kept?.zoomLocked ?: false) }
@@ -523,8 +589,20 @@ fun EditorScreen(
         view.apply {
             // Undo/redo can change the paper (template), so the pen palette re-checks it too.
             onHistoryChanged = { u, r -> canUndo = u; canRedo = r; viewportTick++ }
-            onRegionModified = { session.regionModified(it); marksTick++ }
-            onStructureChanged = { session.structureChanged(); marksTick++; if (!pane.second) split.pagesChanged() }
+            onRegionModified = { id ->
+                session.regionModified(id)
+                marksTick++
+                // A committed edit invalidates just its page. No scanning snapshots
+                // or rendering on the ink path, and no work while the rail is hidden.
+                if (railTracking[0] && this is PagedCanvasView) {
+                    railThumbnailVersions = railThumbnailVersions + (id to ++railVersion[0])
+                }
+            }
+            onStructureChanged = {
+                session.structureChanged(); marksTick++
+                if (this is PagedCanvasView) refreshRailPages(this)
+                if (!pane.second) split.pagesChanged()
+            }
             onViewportChanged = { viewportTick++; if (!pane.second) split.follow() }
             onTouched = { stylus -> split.touched(pane.second, stylus) }
             onSelectionChanged = { selectionTick++ }
@@ -534,6 +612,7 @@ fun EditorScreen(
             // Pictures decode in the background; redraw when each one is ready.
             if (kept == null) assets = AssetCache(app.notebookStore.assetsDir(notebookId)) { refresh() }
             if (this is PagedCanvasView) {
+                onTransientPageListChanged = { refreshRailPages(this) }
                 assetsDir = app.notebookStore.assetsDir(notebookId)
                 val pageReady: () -> Unit = {
                     refresh()
@@ -548,7 +627,12 @@ fun EditorScreen(
     DisposableEffect(surface) {
         pane.host.addView(surface, android.widget.FrameLayout.LayoutParams(area.rect.width, area.rect.height).apply { leftMargin = area.rect.left; topMargin = area.rect.top })
         if (kept != null) surface.notifyHistory()
-        onDispose { pane.host.removeView(surface); split.closed(pane.second, surface) }
+        onDispose {
+            railTracking[0] = false
+            (surface as? PagedCanvasView)?.onTransientPageListChanged = {}
+            pane.host.removeView(surface)
+            split.closed(pane.second, surface)
+        }
     }
     LaunchedEffect(surface, area.rect) {
         surface.layoutParams = (surface.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
@@ -778,6 +862,7 @@ fun EditorScreen(
 
     SideEffect {
         surface.onTableSelectionChanged = { tableTick++ }
+        surface.onShapeEditChanged = { shapeTick++ }
         surface.onTableCreate = { l, t, w, h -> createTable(l, t, w, h) }
         surface.onTableCellTap = { key, t, r, c ->
             commitTableTyping()
@@ -892,28 +977,34 @@ fun EditorScreen(
         surface.clearPrintedArea()
         surface.clearTextSelection()
         surface.clearTableSelection()
+        surface.endShapeEdit()
     }
 
     val viewOnlyNow by rememberUpdatedState(viewOnly)
     LaunchedEffect(notebookId) {
         if (meta != null) app.settings.noteOpened(notebookId)
-        val saved = if (kept != null) null else withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
-        if (kept == null) session.load()
-        if (saved != null) {
-            zoomLocked = saved.zoomLocked
-            // Reopen where the notebook was left, unless a search result says where to go.
-            if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null) surface.restoreView(saved)
+        // A kept tab still has its view, its zoom and its Pages bar.
+        if (kept == null) {
+            val saved = withContext(DiskDispatcher) { app.viewStates.get(notebookId) }
+            session.load()
+            if (saved != null) {
+                zoomLocked = saved.zoomLocked
+                // Reopen where the notebook was left, unless a search result says where to go.
+                if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null && noteJump?.spot == null) surface.restoreView(saved)
+            }
+            pagesRailOpen = surface is PagedCanvasView && saved?.pagesRailOpen == true
+            railPreferenceLoaded = true
         }
         loaded = true
         split.loaded(pane.second, OpenPane(notebookId, surface, session::flush, { !viewOnlyNow }, { notesHidden }, { hideNotesNow(it) }))
-        noteJump?.let { j -> if (j.pageId != null || j.pageIndex != null) surface.post { showPlace(surface, j.pageId, j.pageIndex, j.y) } }
+        noteJump?.let { j -> if (j.pageId != null || j.pageIndex != null || j.spot != null) surface.post { showPlace(surface, j.pageId, j.pageIndex, j.spot) } }
         taskJump?.regionKey?.let { key -> surface.post { surface.showTaskPlace(key, taskJump.markId) } }
     }
 
-    /** Remembers the position, zoom and zoom lock (this tablet only), for reopening the notebook. */
+    /** Remembers position, zoom, zoom lock and Pages rail (this tablet only). */
     fun saveView() {
-        if (!loaded || app.library.state.value.notebook(notebookId) == null) return // still the opening view, not where the user left it (or empty side notes)
-        val view = surface.currentView(zoomLocked) ?: return
+        if (!loaded || !railPreferenceLoaded || app.library.state.value.notebook(notebookId) == null) return // still the opening view, not where the user left it (or empty side notes)
+        val view = surface.currentView(zoomLocked)?.copy(pagesRailOpen = pagesRailOpen) ?: return
         app.appScope.launch(DiskDispatcher) { app.viewStates.put(notebookId, view) }
     }
     val saveViewNow by rememberUpdatedState(::saveView)
@@ -952,23 +1043,55 @@ fun EditorScreen(
 
     // ---- Links to other notes --------------------------------------------------------------------
 
-    SideEffect { surface.onLinkMarkTap = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) } }
-
     /** Opens a linked or related note, leaving a way back here. */
-    fun followNote(id: String, pageId: String?, pageIndex: Int?, y: Float? = null) {
+    fun followNote(id: String, pageId: String?, pageIndex: Int?, spot: LinkTarget.Spot? = null) {
         if (app.library.state.value.notebook(id) == null) return
         commitTyping()
-        if (split.showElsewhere(pane.second, id, pageId, pageIndex, y)) return // it's open beside this one
+        if (split.showElsewhere(pane.second, id, pageId, pageIndex, spot)) return // it's open beside this one
         val here = (surface as? PagedCanvasView)?.currentPageIndex()
         val label = "Back to ${title.ifEmpty { "the last note" }}" + if (here != null) " · p. ${here + 1}" else ""
         if (id == notebookId) {
-            val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } ?: return
+            val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id }
+            if (key == null && spot == null) return
             NoteJump.push(NoteJump.Back(notebookId, label, here, surface.currentView(zoomLocked), notebookId))
-            showPlace(surface, key, null, y)
+            showPlace(surface, key, null, spot)
         } else {
             NoteJump.push(NoteJump.Back(notebookId, label, here, null, id))
-            NoteJump.open(NoteJump.Target(id, pageId, pageIndex, y))
+            NoteJump.open(NoteJump.Target(id, pageId, pageIndex, spot))
             onOpenNotebook(id)
+        }
+    }
+
+    /** This notebook's pages as they are now; none on a canvas. */
+    fun ownPages() = (surface as? PagedCanvasView)?.pageList()?.map { it.id }.orEmpty()
+
+    /** Goes where a link leads. */
+    fun openLink(mark: LinkMarkElement) {
+        when (val to = mark.target(notebookId)) {
+            is LinkTarget.ExternalUrl -> openLinkUrl(context, to.url)
+            is LinkTarget.InternalPage -> followNote(notebookId, to.pageId, null, to.spot)
+            is LinkTarget.Notebook -> followNote(to.notebookId, to.pageId, null, to.spot)
+        }
+    }
+
+    /** Opens a link, or its card when what it leads to is gone. */
+    fun tapLink(key: String, mark: LinkMarkElement, x: Float, y: Float) {
+        scope.launch {
+            if (linkTarget(app, mark, notebookId, ownPages()).targetMissing) linkTap = LinkTap(key, mark, x, y) else openLink(mark)
+        }
+    }
+
+    SideEffect {
+        // A tap opens the link; with that switched off (Settings), it only offers to while writing. Holding always shows the card.
+        surface.linkTapsAnywhere = settings.tapOpensLinks
+        surface.onLinkMarkHold = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) }
+        surface.onLinkMarkTap = { key, mark, x, y -> if (viewOnly || tool == Tool.LASSO || settings.tapOpensLinks) tapLink(key, mark, x, y) else linkTap = LinkTap(key, mark, x, y) }
+        surface.linkMarkName = { mark ->
+            when (val to = mark.target(notebookId)) {
+                is LinkTarget.ExternalUrl -> to.url.removePrefix("mailto:").removePrefix("https://").removePrefix("http://")
+                is LinkTarget.InternalPage -> to.pageId?.let { surface.regionNumber(it) }?.let { "Page $it" } ?: if (surface is PagedCanvasView) "A deleted page" else "A place on this canvas"
+                is LinkTarget.Notebook -> app.library.state.value.notebook(to.notebookId)?.title ?: "A deleted note"
+            }
         }
     }
 
@@ -1067,7 +1190,7 @@ fun EditorScreen(
         val left = typed.cx - typed.width / 2
         val area = android.graphics.RectF(left, top, left + TextMeasure.textRight(typed), top + TextMeasure.height(typed))
         commitText()
-        linkAnchor = InkSurfaceView.LinkAnchor(area, (typed.fontSize * 1.1f).coerceIn(13f, 20f))
+        linkAnchor = InkSurfaceView.LinkAnchor(area, (typed.fontSize * 1.1f).coerceIn(13f, 20f), objects = setOf(typed.id))
     }
 
     // Save when the app goes to the background, and when this screen closes.
@@ -1086,6 +1209,7 @@ fun EditorScreen(
             surface.clearPrintedArea()
             surface.clearTextSelection()
             surface.clearTableSelection()
+            surface.endShapeEdit()
             surface.setSearchHighlights(emptyList(), 0, scroll = false)
             session.flush()
             saveViewNow()
@@ -1106,7 +1230,7 @@ fun EditorScreen(
         pane.ready.opened(notebookId, surface)
         onDispose {
             // Kept for its tab, or closed: that closes the PDF files and frees their bitmaps.
-            val leaving = ReadyNotebook.Kept(notebookId, surface, session, zoomLocked)
+            val leaving = ReadyNotebook.Kept(notebookId, surface, session, zoomLocked, pagesRailOpen)
             if (pane.second || !loaded || !pane.ready.keep(leaving)) leaving.close()
             OpenNotebooks.ids -= notebookId
             app.ai.requestIndex() // read what was written
@@ -1149,17 +1273,21 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
             ToolMemory.eraserMode = eraserMode
             ToolMemory.eraserSize = eraserSize
+            ToolMemory.eraserFilter = eraserFilter
+            ToolMemory.lassoFilter = lassoFilter
+            ToolMemory.lassoTouch = lassoTouch
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
             ToolMemory.tape = tape
             ToolMemory.shapeKind = shapeKind
             ToolMemory.lineStyle = lineStyle
+            ToolMemory.shapeLineStyle = shapeLineStyle
             ToolMemory.penType = penType
             ToolMemory.nibAngle = nibAngle
             ToolMemory.penPressures = penPressures
@@ -1176,12 +1304,16 @@ fun EditorScreen(
         surface.tool = tool
         surface.eraserMode = eraserMode
         surface.eraserSize = eraserSize
+        surface.eraserFilter = eraserFilter
+        surface.lassoFilter = lassoFilter
+        surface.lassoTouch = lassoTouch
         surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
         surface.viewOnly = viewOnly
         surface.tapeStyle = tape
         surface.shapeKind = shapeKind
+        surface.shapeLineStyle = shapeLineStyle
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
@@ -1221,6 +1353,7 @@ fun EditorScreen(
     // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
     SideEffect {
         surface.hoverDot = settings.hoverDot
+        surface.onLassoFiltered = { Toast.makeText(context, "Nothing there that the lasso is set to pick up", Toast.LENGTH_SHORT).show() }
         surface.onPenDown = { toolHover.close(); backHover.close() }
         surface.onPenOverPage = { toolHover.pageSeen(); backHover.pageSeen() }
         surface.onPenSeen = {
@@ -1246,7 +1379,7 @@ fun EditorScreen(
 
     // Where the floating bars are, so pages are laid out next to them, not under them.
     val position = settings.toolbarPosition
-    val chrome = when {
+    val stockChrome = when {
         viewOnly -> ChromeDp(top = BarSpan)
         position == ToolbarPosition.TOP -> ChromeDp(top = BarSpan)
         position == ToolbarPosition.BOTTOM -> ChromeDp(top = BarSpan, bottom = BarSpan)
@@ -1256,8 +1389,68 @@ fun EditorScreen(
         // Only the bars along the screen edges this pane touches.
         ChromeDp(c.left.takeIf { area.atLeft } ?: 0.dp, c.top.takeIf { area.atTop } ?: 0.dp, c.right.takeIf { area.atRight } ?: 0.dp, c.bottom.takeIf { area.atBottom } ?: 0.dp)
     }
+    // The rail is pane-local; global toolbars can reach over either pane. Reserve
+    // both possible bar lanes while the rail is open (including transient hover
+    // options), rather than shifting the paper every time an options popup appears.
+    val editableBarsMayReachPane = !active || !viewOnly
+    val twoBars = BarSpan * 2
+    val railBarChrome = ChromeDp(
+        left = if (area.atLeft && editableBarsMayReachPane && position == ToolbarPosition.LEFT) twoBars else 0.dp,
+        top = if (area.atTop) BarSpan + (if (editableBarsMayReachPane && position == ToolbarPosition.TOP) BarSpan else 0.dp) else 0.dp,
+        right = if (area.atRight && editableBarsMayReachPane && position == ToolbarPosition.RIGHT) twoBars else 0.dp,
+        bottom = if (area.atBottom && editableBarsMayReachPane && position == ToolbarPosition.BOTTOM) twoBars else 0.dp,
+    )
+    val paneWidth = with(density) { area.rect.width.toDp() }
+    val paneHeight = with(density) { area.rect.height.toDp() }
+    val railGap = 6.dp
+    val railLeft = railBarChrome.left + railGap
+    // The canvas itself keeps two 20-dp desk margins. The fast-scroll handle shows beside
+    // the rail while scrolling, over the paper's edge like it does without the rail.
+    val railWidth = PagesBarSize.of(paneWidth.value, (paneWidth - railLeft - railGap - railBarChrome.right).value).dp
+    // The existing viewport chip may be top-right (bottom toolbar) or along the
+    // bottom. Back-link and split pills also occupy that bottom lane. Keep the rail
+    // out of it without moving those stock controls or changing their actions.
+    val railTop = maxOf(railBarChrome.top + railGap,
+        if (!viewOnly && position == ToolbarPosition.BOTTOM) BarSpan + 50.dp else 0.dp)
+    val railPlayerShown = if (pagesRailOpen) app.recordings.player.collectAsState().value?.notebookId == notebookId else false
+    val railBottom = railBarChrome.bottom + when {
+        railPlayerShown -> 150.dp
+        NoteJump.back(notebookId) != null -> 104.dp
+        else -> 60.dp
+    }
+    val railHeight = (paneHeight - railTop - railBottom).coerceAtLeast(0.dp)
+    val railFits = railWidth > 0.dp && railHeight >= 100.dp
+    val railInPane = loaded && railPreferenceLoaded && pagesRailOpen && surface is PagedCanvasView && railFits
+    // A full manager overlays this pane. Leave its underlying rail preference and
+    // viewport untouched; stop producing rail thumbnails until it closes again.
+    val railDrawn = railInPane && !showPageManager
+    val railEnd = railLeft + railWidth + railGap
+    val chrome = if (railInPane) ChromeDp(
+        left = railEnd,
+        top = railBarChrome.top,
+        right = railBarChrome.right,
+        bottom = railBarChrome.bottom,
+    ) else stockChrome
     LaunchedEffect(surface, chrome) {
         with(density) { surface.setChromeInsets(chrome.left.toPx(), chrome.top.toPx(), chrome.right.toPx(), chrome.bottom.toPx()) }
+    }
+    LaunchedEffect(surface, railDrawn) {
+        railTracking[0] = railDrawn
+        if (railDrawn) (surface as? PagedCanvasView)?.let(::refreshRailPages)
+        else {
+            railPages = emptyList()
+            railThumbnailVersions = emptyMap()
+            railDrafts.clear()
+        }
+    }
+    fun setPagesRail(open: Boolean) {
+        if (surface !is PagedCanvasView || !loaded || !railPreferenceLoaded || open == pagesRailOpen || !surface.canChangeRailLayout()) return
+        commitTyping()
+        pagesRailOpen = open
+        // The preference changes only on the user's explicit action. View state
+        // is saved using the same existing tablet-local serial disk dispatcher.
+        saveView()
+        if (open && !railFits) Toast.makeText(context, "Widen this pane to show the Pages bar.", Toast.LENGTH_SHORT).show()
     }
     // Around the pages: the same colour as the library's background.
     val deskColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
@@ -1377,9 +1570,9 @@ fun EditorScreen(
     // selection goes away. Null = not borrowed.
     var lassoReturn by remember { mutableStateOf<Tool?>(null) }
     LaunchedEffect(tool) { if (tool != Tool.LASSO) lassoReturn = null }
-    LaunchedEffect(selectionTick) {
+    LaunchedEffect(selectionTick, shapeTick) {
         val back = lassoReturn
-        if (back != null && tool == Tool.LASSO && !surface.hasSelection()) { lassoReturn = null; tool = back }
+        if (back != null && tool == Tool.LASSO && !surface.hasSelection() && surface.editedShape() == null) { lassoReturn = null; tool = back }
     }
     /** Runs [select] (which selects something) with the lasso, borrowed if another tool is in use. */
     fun withLasso(select: () -> Unit) {
@@ -1480,6 +1673,9 @@ fun EditorScreen(
             }
         },
         selectMode = selectMode, onSelectMode = { selectMode = it },
+        eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
+        lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
+        lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
         settingsFor = tools.settingsFor, settingsAt = tools.settingsAt, onSettingsShown = { tools.settingsFor = null },
         onToolSettings = { id, at ->
             if (id == ToolId.RULER) ruler = ruler.copy(on = true)
@@ -1489,6 +1685,7 @@ fun EditorScreen(
             tools.settingsFor = id
         },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
+        shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextChecklist = if (textEditing == null) null else ({
@@ -1566,7 +1763,7 @@ fun EditorScreen(
             },
             onExport = { showExport = true },
             original = originalPdfHint(notebookId, onePdf = remember(loaded) { (surface as? PagedCanvasView)?.pdfCount() == 1 }), onOriginal = { showOriginal = true },
-            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }) },
+            pageActions = { close -> PageActions(surface, viewportTick, close, onTemplate = { templateFor = null; showTemplateEditor = true }, onSaveTemplate = { commitTyping(); templatePageId = it }, onConfirm = { commitTyping(); pageConfirm = it }) },
             compact = compactClusters,
             record = RecordButtonUi(recordingNow, recordings.open) { commitTyping(); recordings.open = !recordings.open },
             tasksOpen = tasksPanel,
@@ -1595,7 +1792,15 @@ fun EditorScreen(
             onBack = onClose,
             viewOnly = viewOnly,
             stylusOnly = stylusOnly, onStylusOnly = { ToolMemory.penSeen = true; stylusOnly = it },
-            onPages = if (surface is PagedCanvasView) ({ showPageManager = true }) else null,
+            onPages = if (surface is PagedCanvasView) ({
+                // The original manager remains reachable on a physically tiny pane
+                // without changing the remembered rail preference.
+                if (loaded && railPreferenceLoaded && !railFits && surface.canChangeRailLayout()) {
+                    commitTyping()
+                    showPageManager = true
+                } else setPagesRail(!pagesRailOpen)
+            }) else null,
+            pagesOpen = railInPane,
             onSettings = onOpenSettings,
             onSearch = {
                 commitTyping()
@@ -1634,11 +1839,12 @@ fun EditorScreen(
                 val stickies = if (spot == Spot.FOLD) surface.stickyCounts() else 0 to 0
                 when {
                     viewOnly && edits -> { say("Turn off View only first"); Spotlight.light(Spot.VIEW_ONLY) }
-                    (spot == Spot.PAGES || spot == Spot.SAVE_TEMPLATE) && surface !is PagedCanvasView -> say("Only in notebooks with pages")
+                    (spot == Spot.PAGES || spot == Spot.SLIM_PAGES || spot == Spot.SAVE_TEMPLATE) && surface !is PagedCanvasView -> say("Only in notebooks with pages")
                     spot == Spot.HIDE_NOTES && !hasPdf && split.pdfSide?.hideNotes == null -> say("Only in notebooks with a PDF")
                     spot == Spot.FOLD && stickies.first + stickies.second == 0 -> say("There are no sticky notes here yet")
                     spot == Spot.PAGES -> showPageManager = true
-                    spot == Spot.TEMPLATE -> showTemplateEditor = true
+                    spot == Spot.SLIM_PAGES -> setPagesRail(true)
+                    spot == Spot.TEMPLATE -> { templateFor = null; showTemplateEditor = true }
                     spot == Spot.EXPORT -> showExport = true
                     spot == Spot.MARKS -> { marksPanel = true; tasksPanel = false; relatedPanel = false; aiPanel = null }
                     spot == Spot.TASKS -> { tasksPanel = true; marksPanel = false; relatedPanel = false; aiPanel = null }
@@ -1655,8 +1861,8 @@ fun EditorScreen(
     }
     // Asked for in the library or Settings.
     val askedFeature = FeatureJump.inNotebook
-    LaunchedEffect(askedFeature, loaded, active) {
-        if (askedFeature != null && loaded && active) {
+    LaunchedEffect(askedFeature, loaded, active, railPreferenceLoaded) {
+        if (askedFeature != null && loaded && active && railPreferenceLoaded) {
             delay(350)
             FeatureJump.inNotebook = null
             showFeature(askedFeature)
@@ -1677,6 +1883,60 @@ fun EditorScreen(
             CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
 
+        // The slim bar uses its own clipped, pane-local rectangle over the canvas.
+        // setChromeInsets reserves exactly this space, keeping document and all
+        // existing coordinate-based overlays in the same native pane coordinate space.
+        if (railDrawn && surface is PagedCanvasView && railPages.isNotEmpty()) key(surface) {
+            val currentId = remember(surface, viewportTick, railPages) { surface.currentPageId() }
+            /** Only a deliberate tap on the side being used changes its pages, never a palm. */
+            fun change(edit: () -> Unit) {
+                split.touched(pane.second, stylus = false)
+                if (!pane.active) return
+                commitTyping()
+                surface.editFromPagesBar(edit)
+            }
+            /** Adds a page and shows it, ready to write on. */
+            fun insert(at: Int) = change { surface.insertPage(at); surface.goToPage(at) }
+            SlimPagesRail(
+                canvas = surface,
+                pages = railPages,
+                currentPageId = currentId,
+                thumbnailVersions = railThumbnailVersions,
+                onGoToPage = { id ->
+                    // Keep the native cross-pane palm protection: only a deliberate
+                    // accepted tap can navigate; browsing the rail never changes page.
+                    split.touched(pane.second, stylus = false)
+                    if (pane.active) {
+                        commitTyping()
+                        surface.goToPagePreservingZoom(id)
+                    }
+                },
+                onOpenFullPages = {
+                    split.touched(pane.second, stylus = false)
+                    if (pane.active) { commitTyping(); showPageManager = true }
+                },
+                editable = !viewOnly,
+                onAddPage = { insert(surface.pageCount()) },
+                pageMenu = { page, number, size ->
+                    PageActionsMenu(
+                        number = number, canDelete = railPages.size > 1, size = size, editable = !viewOnly, bookmarked = page.bookmarked,
+                        onInsertBefore = { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { insert(it) } },
+                        onInsertAfter = { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { insert(it + 1) } },
+                        onDuplicate = { change { surface.indexOfPage(page.id).takeIf { it >= 0 }?.let { surface.duplicatePage(it); surface.goToPage(it + 1) } } },
+                        onTemplate = { change { templateFor = page.id; showTemplateEditor = true } },
+                        onBookmark = { change { surface.setBookmarked(surface.indexOfPage(page.id), !page.bookmarked) } },
+                        onSaveTemplate = { change { templatePageId = page.id } },
+                        onAllPages = { change { showPageManager = true } },
+                        onDelete = { change { deletingPage = page.id } },
+                    )
+                },
+                modifier = Modifier.align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset(railLeft.roundToPx(), railTop.roundToPx()) }
+                    .height(railHeight).clipToBounds(),
+                railWidth = railWidth,
+            )
+        }
+
         // Actions for the selection, floating next to it.
         val selectionRect = (selectionTick + viewportTick).let { surface.selectionScreenRect() }
         if (!viewOnly && tool == Tool.LASSO && selectionRect != null) {
@@ -1692,7 +1952,14 @@ fun EditorScreen(
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
-                    onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
+                    onLink = { linkAnchor = surface.selectionLinkAnchor() },
+                    link = remember(selectionTick) { surface.selectionLink() }?.let { (key, mark) ->
+                        SelectedLink(
+                            onOpen = { tapLink(key, mark, selectionRect.centerX(), selectionRect.bottom) },
+                            onEdit = { linkChange = key to mark },
+                            onRemove = { surface.replaceObject(key, mark, null) },
+                        )
+                    },
                     onSend = if (canSend) ::sendSelection else null,
                     onLinkedNote = if (lone != null) null else ({ surface.lassoPassage()?.let { startLinkedNote(it, lassoReturn ?: Tool.LASSO) } }),
                     onLinkPassage = lone?.takeIf { it.second.link == null }?.let { (_, note) -> { surface.clearSelection(); linkingNote = note.id } },
@@ -1706,6 +1973,7 @@ fun EditorScreen(
                             surface.selectTable(key, t.id)
                         }
                     },
+                    onShape = surface.selectionShape()?.let { (key, e) -> { surface.editShape(key, e.id) } },
                 )
             }
         }
@@ -1931,7 +2199,23 @@ fun EditorScreen(
             FastScrollHandle(
                 paged, scrollTick, { viewportTick }, left,
                 onStart = { flyStart(paged) }, onEnd = { flyEnd(paged) },
-                modifier = Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().width(360.dp).padding(
+                modifier = if (railInPane) {
+                    // Outside padding first: the 360dp flyout lives strictly in
+                    // the remaining pane, not a fixed-width box consumed by rail
+                    // padding. Its 44dp handle stays immediately beside the rail
+                    // (left) or before the right toolbar (right).
+                    Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
+                        .fillMaxHeight().padding(
+                            start = railEnd + 4.dp,
+                            end = railBarChrome.right + (if (area.atRight) 4.dp else 14.dp),
+                            top = railBarChrome.top + 10.dp + (if (chipTop && !left) 46.dp else 0.dp),
+                            bottom = railBarChrome.bottom + 10.dp + when {
+                                left -> 100.dp
+                                pane.second || (!chipTop && !chipLeft) -> 50.dp
+                                else -> 0.dp
+                            },
+                        ).width(360.dp)
+                } else Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight().width(360.dp).padding(
                     top = chrome.top + 10.dp + (if (position == ToolbarPosition.TOP && area.atTop) options else 0.dp) + (if (chipTop && !left) 46.dp else 0.dp),
                     bottom = chrome.bottom + 10.dp + (if (chipTop && area.atBottom) options else 0.dp) + when {
                         left -> 100.dp // the way back's pill, and the chip under it
@@ -1979,25 +2263,39 @@ fun EditorScreen(
         if (linkAnchor != null || linkChange != null) {
             val change = linkChange
             val anchor = linkAnchor
-            LinkPicker(
-                fromNotebookId = notebookId,
+            fun make(target: LinkTarget) {
+                if (change != null) surface.replaceObject(change.first, change.second, change.second.leadingTo(target, notebookId))
+                else if (anchor != null) surface.addLinkMark(anchor, target, notebookId)
+            }
+            LinkEditor(
+                notebookId = notebookId,
                 fromPageId = change?.first?.takeIf { surface is PagedCanvasView } ?: anchor?.let { surface.pageAt(it.area.centerX(), it.area.centerY()) },
+                ownPages = ownPages(),
+                now = change?.second?.target(notebookId),
+                onChoosePlace = { linkAnchor = null; linkChange = null; linkPlacing = ::make },
                 onDismiss = { linkAnchor = null; linkChange = null },
-                onPick = { id, page ->
-                    linkAnchor = null; linkChange = null
-                    if (change != null) surface.replaceObject(change.first, change.second, change.second.copy(targetNotebookId = id, targetPageId = page, targetY = null))
-                    else if (anchor != null) surface.addLinkMark(anchor, id, page)
+                onPick = { target -> linkAnchor = null; linkChange = null; make(target) },
+            )
+        }
+        linkPlacing?.let { make ->
+            BackHandler { linkPlacing = null }
+            LinkPlacePill(
+                onHere = {
+                    linkPlacing = null
+                    surface.currentView(zoomLocked)?.let { make(LinkTarget.InternalPage(null, LinkTarget.Spot(it.y, it.x, it.zoom))) }
                 },
+                onCancel = { linkPlacing = null },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + chrome.bottom),
             )
         }
         linkTap?.let { tap ->
-            rememberLinkTarget(tap.mark.id, tap.mark.targetNotebookId, tap.mark.targetPageId)?.let { target ->
+            rememberLinkTarget(tap.mark, notebookId, ownPages())?.let { target ->
                 LinkPopoverPlacement(tap.x, tap.y, onDismiss = { linkTap = null }) {
                     LinkBadgePopover(
                         state = target,
                         viewOnly = viewOnly,
                         actions = OnPageLinkPopoverActions(
-                            onOpen = { followNote(tap.mark.targetNotebookId, tap.mark.targetPageId, null, tap.mark.targetY) },
+                            onOpen = { openLink(tap.mark) },
                             onChange = { linkChange = tap.key to tap.mark },
                             onRemove = { surface.replaceObject(tap.key, tap.mark, null) },
                         ),
@@ -2033,6 +2331,16 @@ fun EditorScreen(
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })
+        }
+
+        // A shape being changed: its bar.
+        val shapeSel = (shapeTick + viewportTick).let { surface.editedShape() }
+        if (!viewOnly && shapeSel != null) {
+            val rect = (shapeTick + viewportTick).let { surface.editedShapeScreenRect() }
+            if (rect != null) SelectionBarPlacement(rect, chrome) {
+                // Read here too, so the bar follows every change of the shape.
+                key(shapeSel.second.id) { shapeTick.let { ShapeBar(surface, shapeSel.second, palette, nightShown, onLasso = { withLasso { surface.selectObject(shapeSel.first, shapeSel.second) } }) } }
+            }
         }
 
         // A selected table: its bar (or the picked cells' bar), the + menu, the cell being typed in.
@@ -2170,18 +2478,32 @@ fun EditorScreen(
             SavePageTemplateDialog(notebookId, id, save = { (surface as? PagedCanvasView)?.keepPage(id); session.flush() }, onDone = { templatePageId = null })
         }
 
+        deletingPage?.let { id ->
+            val pages = surface as? PagedCanvasView
+            val number = (pages?.indexOfPage(id) ?: -1) + 1
+            if (pages == null || number == 0) deletingPage = null
+            else PagesDeleteDialog(
+                title = "Delete page $number?",
+                message = "Page $number and everything on it will be deleted. You can undo this.",
+                onDelete = { pages.deletePage(pages.indexOfPage(id)); deletingPage = null },
+                onDismiss = { deletingPage = null },
+            )
+        }
+
         if (showTemplateEditor) {
+            /** The page picked in the Pages bar, or the one on screen. */
+            fun PagedCanvasView.templatePage() = templateFor?.let(::indexOfPage)?.takeIf { it >= 0 } ?: currentPageIndex()
             when (surface) {
-                is PagedCanvasView -> androidx.compose.runtime.CompositionLocalProvider(LocalPageBackground provides surface.currentOwnBackground()) { PageStyleEditor(
-                    initial = surface.currentPageStyle(),
+                is PagedCanvasView -> androidx.compose.runtime.CompositionLocalProvider(LocalPageBackground provides surface.currentOwnBackground(surface.templatePage())) { PageStyleEditor(
+                    initial = surface.currentPageStyle(surface.templatePage()),
                     forCanvas = false,
-                    pdfPage = surface.currentPageIsPdf(),
+                    pdfPage = surface.currentPageIsPdf(surface.templatePage()),
                     onApply = { style, all ->
-                        if (style.own.isEmpty()) { surface.applyStyle(style, all); viewportTick++ }
+                        if (style.own.isEmpty()) { surface.applyStyle(style, all, page = surface.templatePage()); viewportTick++ }
                         else scope.launch {
                             // The background goes into this notebook first.
                             val background = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.templates.place(style, app.notebookStore.assetsDir(notebookId)) }.getOrNull() }
-                            surface.applyStyle(style, all, background)
+                            surface.applyStyle(style, all, background, surface.templatePage())
                             viewportTick++
                         }
                     },

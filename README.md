@@ -29,7 +29,9 @@ needed, and your notes stay on your device.
 2. Open it. Android asks you to allow installing apps from your browser or file manager.
 
 From version 1.1.0, later updates can be installed from **Settings → About → Check for updates**.
-Always install over the current version; uninstalling deletes the notes on the tablet.
+Always install over the current version. Uninstalling deletes the notes on the tablet, unless you tick
+**Keep app data** in Android's uninstall dialog; then they're back when you install Openink again on that
+tablet. It's no backup: for that, use Google Drive sync or a notes folder.
 
 Needs Android 10 or newer on an ARM tablet (nearly all of them). A stylus is recommended. The app
 is about 47 MB; AI models are separate, optional downloads.
@@ -50,7 +52,8 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
   eraser (it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
-  can edit (the pencil beside the colours: remove, add or replace them).
+  can edit (the pencil beside the colours: remove, add or replace them). You choose what the eraser removes, such as
+  ink only or only the highlighter; tables, pictures and sticky notes are safe until you switch them on.
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Four pens**: ballpoint, fountain (pressure and speed shape the line), calligraphy (a flat nib whose
   angle you set) and brush (from hair-thin to very thick). Each keeps its own colour, widths and pressure sensitivity, and
@@ -58,17 +61,22 @@ is about 47 MB; AI models are separate, optional downloads.
   to six favourite pens and switch to one with a tap, or lasso your writing and change its pen
 - **Highlighter under the ink**: it always lies below your writing and a PDF's printed text, so text
   stays clear. A switch makes every highlight a straight line, exactly level or upright when nearly so
-- **Straight and steady lines**: keep the pen still at the end of a line and it turns straight, and a
-  slider evens out small shakes (off at first)
+- **Straight and steady lines**: keep the pen still at the end of a line and it turns straight. It shows
+  its angle, and locks to every 45°. A slider evens out small shakes (off at first)
 - **Insert space**: drag down to push everything below down, or up to close a gap, on pages and on the
   canvas. What no longer fits on a page goes to a new page right after it
-- **Shapes**: lines, arrows, rectangles and ellipses
+- **Shapes**: 34 of them in the shape tool's card: lines and arrows, flat shapes from triangle to heart, solids with their
+  hidden edges dashed, sine, cosine, parabola and cubic curves, 2D and 3D axes, braces and speech bubbles. Curves, connected
+  lines and polygons are drawn point by point: drag the first line, tap the next points, tap the last one again to finish.
+  Any placed shape can be changed later: tap it and pull its dots (each ray of the axes, the ends, height and period of a
+  wave, the corners of a polygon, a rectangle's rounding), or change its colours, fill, line type and thickness. Dashed red
+  lines show when it lines up with something else, or is exactly as wide as high
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
   background
-- **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), flip horizontally or
+- **Lasso** (freehand or rectangle; with **Select on touch** it picks everything it so much as touches): move, resize, rotate (with a live slider), flip horizontally or
   vertically (typed text stays readable), duplicate, recolour, change thickness, pen or line style
-  (dashed, dotted), copy, cut, paste, delete, screenshot. A short bar beside what you picked, with similar actions grouped in small menus
+  (dashed, dotted), copy, cut, paste, delete, screenshot. It can pick only some kinds of things, such as only handwriting. A short bar beside what you picked, with similar actions grouped in small menus
 - **Tidy up handwriting**: lasso your writing and pick Writing → Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes
@@ -166,6 +174,9 @@ is about 47 MB; AI models are separate, optional downloads.
   made in the folder aren't read back, and two tablets can't share one folder
 - **Pictures**: insert from the gallery, then move, resize, rotate and crop them, and give them a
   border, rounded corners or transparency
+- **Pages bar**: tap Pages for page pictures beside the paper. Tap one to go there; the bar follows
+  the page you're on. ⋮ under a picture inserts, copies, bookmarks or deletes that page or changes its
+  template, and Add page puts a new one at the end. By [ankitchanki](https://github.com/ankitchanki)
 - **Page organizer**: thumbnails of every page; drag to reorder, insert, duplicate, delete,
   bookmark, and select several at once
 - **Bookmarks with one tap**: tap the ribbon beside the page number. Bookmarked pages show a small red
@@ -232,8 +243,9 @@ is about 47 MB; AI models are separate, optional downloads.
   forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
-- **Links and graph**: link handwriting (with the lasso) or a text box to another notebook or page;
-  a small badge opens it, with a way back. The library's **Graph** page draws your notebooks and
+- **Links and graph**: link anything you pick with the lasso, or a text box, to a page or a place in this notebook, to
+  another notebook, or to a web or email address; a tap anywhere on it opens the link, with a way back, and holding it changes or removes the link. Links to pages and
+  addresses also work in an exported PDF. The library's **Graph** page draws your notebooks and
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Tap one to see its details beside the graph and follow its links, tags and terms from
   there. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag, and see

@@ -67,6 +67,7 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         clearHistory()
         resetViewport()
         redraw()
+        onTransientPageListChanged()
     }
 
     /** Opening zoom: the widest page fills the free width (100% is defined by A4). */
@@ -85,6 +86,9 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
     private var draft: PageState? = null
     /** An undo or redo took the draft away; the editor shows it again where it belongs. */
     var onDraftGone: () -> Unit = {}
+    /** Non-saving page-list changes: initial load and side-note draft add/remove.
+     * Saved edits (including draft promotion) still use onStructureChanged. */
+    var onTransientPageListChanged: () -> Unit = {}
 
     /** The pages to save: all but the draft. */
     fun savedPages(): List<Page> = pages.filter { it !== draft }.map { it.page }
@@ -115,7 +119,8 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
             if (state !== draft) dropDraft()
             return pages.indexOf(state)
         }
-        dropDraft()
+        // Replacing a transient draft is one page-list update, after the new layout exists.
+        dropDraft(notify = false)
         val place = source?.let { order(it.pageId) } ?: 0
         val at = pages.indexOfLast { p -> p.page.source?.let { order(it.pageId) in 0..place } == true } + 1
         // Looks like the notes around it (the size of a PDF page isn't taken over).
@@ -129,15 +134,17 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         relayout()
         if (first) resetViewport()
         redraw()
+        onTransientPageListChanged()
         return at
     }
 
-    private fun dropDraft() {
+    private fun dropDraft(notify: Boolean = true) {
         val state = draft ?: return
         draft = null
         clearSelection()
         pages.remove(state)
         relayout()
+        if (notify) onTransientPageListChanged()
     }
 
     /** The draft becomes a page like the others: something was put on it, or the pages were rearranged. */
@@ -283,22 +290,46 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         if (docY in top..bottom) 0f else minOf(abs(docY - top), abs(docY - bottom))
     }?.let { pages[it].page.id }
 
-    fun currentPageIsPdf(): Boolean = pages.getOrNull(currentPageIndex())?.page?.imported != null
+    fun indexOfPage(pageId: String): Int = pages.indexOfFirst { it.page.id == pageId }
+
+    fun currentPageIsPdf(index: Int = currentPageIndex()): Boolean = pages.getOrNull(index)?.page?.imported != null
 
     fun currentPageId(): String? = pages.getOrNull(currentPageIndex())?.page?.id
 
     /** Where the background of the own template on this page is, if it has one. */
-    fun currentOwnBackground(): Pair<java.io.File, PdfBackground>? =
-        pages.getOrNull(currentPageIndex())?.page?.pdf?.takeIf { it.templateId.isNotEmpty() }?.let { bg -> assetsDir?.let { it to bg } }
+    fun currentOwnBackground(index: Int = currentPageIndex()): Pair<java.io.File, PdfBackground>? =
+        pages.getOrNull(index)?.page?.pdf?.takeIf { it.templateId.isNotEmpty() }?.let { bg -> assetsDir?.let { it to bg } }
 
-    fun currentPageStyle(): PageStyle = pages.getOrNull(currentPageIndex())?.page?.style ?: PageStyle()
+    fun currentPageStyle(index: Int = currentPageIndex()): PageStyle = pages.getOrNull(index)?.page?.style ?: PageStyle()
 
     /** Scrolls so page [index] starts at the top of the free area. */
     fun goToPage(index: Int) {
         if (index !in pages.indices) return
+        stopFling() // or the end of the tap that asked for this puts the old place back
         offsetY = padTop + 8 * density - tops[index] * scale
         clampViewport()
         notifyUserScroll()
+    }
+
+    /**
+     * Changes the pages from the Pages bar, which stays beside the page while the user writes: the
+     * last ink lands first. False, and nothing happens, while a pen or finger is busy on the page.
+     */
+    fun editFromPagesBar(change: () -> Unit): Boolean {
+        if (!preparePageRailJump()) return false
+        change()
+        return true
+    }
+
+    /** Rail taps use stable page ids: resolve against the live order, not a stale thumbnail index.
+     * Keep the existing zoom and use the normal native scroll/clamp; a vanished page or active
+     * canvas gesture is a no-op. */
+    fun goToPagePreservingZoom(pageId: String): Boolean {
+        if (pages.none { it.page.id == pageId } || !preparePageRailJump()) return false
+        val index = pages.indexOfFirst { it.page.id == pageId }
+        if (index < 0) return false
+        goToPage(index)
+        return true
     }
 
     // ---- Fast-scroll handle ([FastScroll]) ---------------------------------------------------
@@ -564,12 +595,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
         val source = pages.getOrNull(index) ?: return
         clearSelection()
         // New stroke and object instances: strokes are matched by identity (selection, undo).
-        val copy = PageState(
-            source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0),
-            source.strokes.map { InkMarks.carry(it, Stroke(it.brush, it.inputs)) }.toMutableList(),
-            mutableListOf(),
-        )
-        source.elements.mapTo(copy.elements) { PassageLinks.moved(it.withNewId(), source.page.id, copy.page.id) }
+        val copy = PageState(source.page.copy(id = newId(), bookmarked = false, bookmarkName = "", bookmarkedAt = 0), mutableListOf(), mutableListOf())
+        val ids = newIds(source.elements)
+        source.elements.mapTo(copy.elements) { e -> PassageLinks.moved(e.renewed(ids), source.page.id, copy.page.id) }
+        source.strokes.mapTo(copy.strokes) { s -> InkMarks.copyOf(s).also { adopt(it, ids) } }
         addPage(index + 1, copy)
     }
 
@@ -648,10 +677,10 @@ class PagedCanvasView(context: Context) : InkSurfaceView(context) {
      * page's top-left corner (a smaller page can cut off ink near its edges). [background] is that of
      * the own template [style] names; without it, one that pages here already have is used.
      */
-    fun applyStyle(style: PageStyle, allPages: Boolean, background: PdfBackground? = null) {
+    fun applyStyle(style: PageStyle, allPages: Boolean, background: PdfBackground? = null, page: Int = currentPageIndex()) {
         val template = if (style.own.isEmpty()) null else background ?: pages.firstNotNullOfOrNull { p -> p.page.pdf?.takeIf { it.templateId == style.own } }
         val look = if (template == null) style.withoutOwn() else style
-        val current = currentPageIndex()
+        val current = page.coerceIn(0, pages.lastIndex.coerceAtLeast(0))
         val oldWidth = maxWidth
         val before = pages.associate { it.page.id to it.page }
         clearSelection()

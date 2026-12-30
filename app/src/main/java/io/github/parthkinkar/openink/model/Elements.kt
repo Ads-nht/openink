@@ -86,11 +86,25 @@ data class TextElement(
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
 
-enum class ShapeKind { RECTANGLE, ELLIPSE, LINE, ARROW }
+/** What a [ShapeElement] is. Saved by name: never rename one. The lines of each are in canvas/ShapeOutlines.kt. */
+enum class ShapeKind(val label: String) {
+    RECTANGLE("Rectangle"), ELLIPSE("Ellipse"), LINE("Line"), ARROW("Arrow"),
+    TRIANGLE("Triangle"), DIAMOND("Diamond"), PARALLELOGRAM("Parallelogram"), TRAPEZOID("Trapezoid"),
+    BLOCK_ARROW("Block arrow"), CURVE("Curve"), POLYLINE("Connected lines"), POLYGON("Polygon"),
+    HEXAGON("Hexagon"), PIE("Pie"), STAR("Star"), SPHERE("Sphere"), CONE("Cone"), CYLINDER("Cylinder"),
+    CUBOID("Box"), PYRAMID("Pyramid"), PRISM("Prism"), HEMISPHERES("Half spheres"),
+    SINE("Sine curve"), COSINE("Cosine curve"), AXES("3D axes"), PARABOLA("Parabola"), CUBIC("Cubic curve"),
+    BRACE("Brace"), ARC("Arc"), HEART("Heart"), SPEECH_BOX("Speech box"), SPEECH_BUBBLE("Speech bubble"), THOUGHT("Thought bubble"),
+    AXES_2D("2D axes"),
+}
 
 /**
  * A clean geometric shape. LINE and ARROW run from the left-middle to the right-middle of the box
  * (rotate the box to angle them). [lineStyle] is a LineStyle name (SOLID, DASHED, LONG_DASH, DOTTED).
+ * [points] are what the user can pull a shape by: for most kinds its corners, x, y, x, y… as fractions
+ * of the box (0 = centre, ±0.5 = edge), for some a few numbers of their own (see ShapeOutlines). Empty
+ * = the kind's usual look. They don't depend on the size, so resizing leaves them as they are.
+ * [mirrored] = drawn flipped left to right. [cornerRadius] rounds a RECTANGLE, in points.
  */
 data class ShapeElement(
     override val id: String,
@@ -102,9 +116,15 @@ data class ShapeElement(
     val strokeWidth: Float,
     val fillArgb: Int?,
     val lineStyle: String = "SOLID",
+    val points: List<Float> = emptyList(),
+    val mirrored: Boolean = false,
+    val cornerRadius: Float = 0f,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
-        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, strokeWidth = strokeWidth * scaleOf(width))
+        copy(
+            cx = cx, cy = cy, width = width, height = height, rotation = rotation,
+            strokeWidth = strokeWidth * scaleOf(width), cornerRadius = cornerRadius * scaleOf(width),
+        )
 
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
@@ -323,7 +343,8 @@ data class TaskMarkElement(
 /**
  * A link to another note, made from a lasso selection or a text box. The box covers what was linked
  * and the badge at its right edge ([markSize] points across), so lassoing the writing moves the
- * badge along. Points at a notebook ([targetNotebookId]), or one page of it ([targetPageId]).
+ * badge along. Points at a notebook ([targetNotebookId]), or one page of it ([targetPageId]), or a
+ * web or email address ([url]; the notebook is "" then). [LinkTarget] is the same in one piece.
  */
 data class LinkMarkElement(
     override val id: String,
@@ -335,13 +356,33 @@ data class LinkMarkElement(
     val markSize: Float,
     /** How far down that page (points), if the link is to a place on it. */
     val targetY: Float? = null,
+    val url: String? = null,
+    /** On an infinite canvas: the place at the top left of the screen (with [targetY]), and the zoom. */
+    val targetX: Float? = null,
+    val targetZoom: Float? = null,
+    /** Ids of the objects the link belongs to (ink names its link itself; see LinkRegions). */
+    val members: List<String> = emptyList(),
+    /** How much of the box at the right isn't what was linked, where that's less than usual (at the page's edge). */
+    val room: Float? = null,
 ) : Element() {
-    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
-        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, markSize = markSize * (if (this.width > 0f) width / this.width else 1f))
+    override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float): LinkMarkElement {
+        val s = if (this.width > 0f) width / this.width else 1f
+        return copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, markSize = markSize * s, room = room?.times(s))
+    }
 
-    /** The badge's centre, relative to the box centre (unrotated). */
-    val circleX get() = width / 2 - markSize / 2
-    val circleY get() = if (height <= markSize * 2.5f) 0f else -height / 2 + markSize * 0.9f
+    /** The part of the box beside what was linked. */
+    val roomBeside get() = room ?: (markSize * USUAL_ROOM)
+    /** It lies around something, so it isn't a badge put on a page by itself. */
+    val isAround get() = width - roomBeside > markSize * 0.2f
+
+    /** The badge's centre, relative to the box centre (unrotated): the top right corner of what was linked. */
+    val circleX get() = if (isAround) width / 2 - roomBeside else width / 2 - markSize / 2
+    val circleY get() = if (isAround) -height / 2 else 0f
+
+    companion object {
+        /** [roomBeside] in badge sizes. */
+        const val USUAL_ROOM = 1.35f
+    }
 }
 
 /** Files an element needs besides its JSON (copied along when pasting into another notebook). */

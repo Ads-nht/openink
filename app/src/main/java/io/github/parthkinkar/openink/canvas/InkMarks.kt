@@ -35,6 +35,19 @@ object InkMarks {
         if (at != 0L) synchronized(dates) { dates[stroke] = at }
     }
 
-    /** [to] is [from] in another form: it keeps its moment and date. Returns [to]. */
-    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)); setDate(it, dateOf(from)) }
+    private val links = WeakHashMap<Stroke, String>()
+
+    /** The id of the link badge the stroke belongs to, if any (see [LinkRegions]). */
+    fun linkOf(stroke: Stroke): String? = synchronized(links) { links[stroke] }
+
+    /** For a stroke not on the page yet: undo keeps strokes, not this. */
+    fun setLink(stroke: Stroke, badgeId: String?) {
+        synchronized(links) { if (badgeId != null) links[stroke] = badgeId else links.remove(stroke) }
+    }
+
+    /** [to] is [from] in another form: it keeps its moment, date and link. Returns [to]. */
+    fun carry(from: Stroke, to: Stroke): Stroke = to.also { set(it, of(from)); setDate(it, dateOf(from)); setLink(it, linkOf(from)) }
+
+    /** The same writing as a stroke of its own (strokes are told apart by identity). */
+    fun copyOf(stroke: Stroke): Stroke = carry(stroke, Stroke(stroke.brush, stroke.inputs))
 }
