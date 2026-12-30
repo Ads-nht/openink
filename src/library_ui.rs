@@ -6,7 +6,7 @@ mod dialogs;
 mod pages;
 mod sidebar;
 mod time;
-mod widgets;
+pub mod widgets;
 
 use crate::ink::Rgba;
 use crate::model::{Folder, Id, Library, NotebookMeta};
@@ -62,6 +62,7 @@ enum Cmd {
     Go(Nav),
     OpenFolder(Option<Id>),
     Open(Id),
+    Export(Id),
     ImportPdf,
     ToggleTag(Id),
     ClearTags,
@@ -152,6 +153,7 @@ impl LibraryUi {
     fn run(&mut self, cmd: Cmd, cx: &mut Cx) -> Option<Action> {
         match cmd {
             Cmd::ImportPdf => return Some(Action::ImportPdf(self.place.folder.clone())),
+            Cmd::Export(id) => return Some(Action::Export(Some(id))),
             Cmd::Go(nav) => {
                 self.place = Place { nav, ..Default::default() };
                 self.search.clear();
