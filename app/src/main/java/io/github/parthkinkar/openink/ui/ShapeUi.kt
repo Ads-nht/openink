@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.parthkinkar.openink.canvas.Flip
 import io.github.parthkinkar.openink.canvas.InkSurfaceView
@@ -35,6 +37,7 @@ internal fun LineStyle.dashes(width: Float): PathEffect? = when (this) {
 @Composable
 internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List<Color>, night: Boolean, onLasso: () -> Unit) {
     val style = LineStyle.entries.firstOrNull { it.name == shape.lineStyle } ?: LineStyle.SOLID
+    val context = LocalContext.current
     // Out of the way while a dot is being pulled.
     Box(Modifier.alpha(if (surface.draggingShape) 0.35f else 1f)) {
         ContextBar {
@@ -64,6 +67,7 @@ internal fun ShapeBar(surface: InkSurfaceView, shape: ShapeElement, colors: List
             ContextButton(if (surface.shapeFrameShown) "Edit points" else "Resize and turn", selected = surface.shapeFrameShown, onClick = { surface.showShapeFrame(!surface.shapeFrameShown) }) { FrameIcon(it) }
             ContextSymButton(Sym.Delete, "Delete shape", danger = true) { surface.updateEditedShape { null } }
             ContextMenuButton("More", "More", width = 220.dp, icon = { tint -> SymIcon(Sym.MoreHoriz, size = 20.dp, tint = tint) }) { close ->
+                OiMenuItem("Copy", Sym.ContentCopy, onClick = { close(); surface.copyEditedShape(); Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() })
                 OiMenuItem("Duplicate", Sym.ControlPointDuplicate, onClick = { close(); surface.duplicateEditedShape() })
                 OiMenuItem("Bring to front", Sym.ArrowUpward, onClick = { close(); surface.layerEditedShape(front = true) })
                 OiMenuItem("Send to back", Sym.ArrowDownward, onClick = { close(); surface.layerEditedShape(front = false) })

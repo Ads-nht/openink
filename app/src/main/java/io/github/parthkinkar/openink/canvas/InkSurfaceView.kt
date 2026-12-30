@@ -6046,7 +6046,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Shape tool settings (set by the toolbar). */
     var shapeKind = ShapeKind.LINE
         set(value) {
-            if (value != field) stopGrowing()
+            // Another kind was picked to draw it: it may start right on the shape that was being changed.
+            if (value != field) { stopGrowing(); endShapeEdit() }
             field = value
         }
     var shapeColorArgb = 0xFF1B1B1F.toInt()
@@ -6232,6 +6233,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (commit) keepShape(key, e, now) else redraw()
     }
 
+    /** Puts the shape on the clipboard, like [copySelection]. */
+    fun copyEditedShape() {
+        val (key, e) = editedShape() ?: return
+        val (ox, oy) = regionOrigin(key) ?: return
+        val bounds = ElementGeometry.bounds(e, ox, oy, RectF())
+        val toOrigin = Matrix().apply { setTranslate(-bounds.left, -bounds.top) }
+        InkClipboard.set(emptyList(), listOf(ElementGeometry.transformed(e, ox, oy, toOrigin, 0f, 0f)), assets?.dir, bounds.width(), bounds.height())
+        onCopied()
+        onShapeEditChanged()
+    }
+
     /** A copy a little lower and to the right; that one is then the one being changed. */
     fun duplicateEditedShape() {
         val (key, e) = editedShape() ?: return
@@ -6335,7 +6347,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /**
      * A touch while a shape is being changed: true if it takes hold of the shape. A finger that only
-     * scrolls can still pull its dots, but not the shape itself. Any other touch that draws puts it down.
+     * scrolls can still pull its dots, but not the shape itself; nor can a pen that writes. Any other
+     * touch that draws puts it down.
      */
     private fun grabShape(event: MotionEvent, index: Int, stylus: Boolean): Boolean {
         val (key, e) = editedShape() ?: return false
@@ -6349,7 +6362,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val dot = if (turns) null else shapeDotAt(x, y, stylus)
         val dx = toDocX(x) - ox
         val dy = toDocY(y) - oy
-        if (!turns && dot == null && (scrolls || !onShape(e, dx, dy, dx, dy, SHAPE_TOUCH_DP * density / scale))) {
+        // With a pen or the text tool only the dots are for the shape: on and inside it there's writing.
+        val takesHold = tool == Tool.SHAPE || tool == Tool.LASSO
+        if (!turns && dot == null && (scrolls || !takesHold || !onShape(e, dx, dy, dx, dy, SHAPE_TOUCH_DP * density / scale))) {
             if (!scrolls) endShapeEdit()
             return false
         }

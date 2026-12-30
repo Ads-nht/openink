@@ -952,6 +952,7 @@ fun EditorScreen(
         surface.clearPrintedArea()
         surface.clearTextSelection()
         surface.clearTableSelection()
+        surface.endShapeEdit()
     }
 
     val viewOnlyNow by rememberUpdatedState(viewOnly)
@@ -1151,6 +1152,7 @@ fun EditorScreen(
             surface.clearPrintedArea()
             surface.clearTextSelection()
             surface.clearTableSelection()
+            surface.endShapeEdit()
             surface.setSearchHighlights(emptyList(), 0, scroll = false)
             session.flush()
             saveViewNow()
