@@ -1,7 +1,7 @@
 //! The bar under the dock with the current tool's settings, and its small menus.
 
 use super::widgets::{self, Place};
-use super::{EditorUi, GAP, Popup, icons, opaque};
+use super::{EditorUi, GAP, Popup, icons};
 use crate::canvas::{Canvas, EraserFilter, Favourite, PenSettings, Tool, Tools, Widths};
 use crate::ink::{HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle, PenType, Tip};
 use crate::theme::{self, Colors, Weight};
