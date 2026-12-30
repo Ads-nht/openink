@@ -36,6 +36,8 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 
 ## Sıradaki işler
 
+Kimin hangi işi yaptığı: `ortak/isler/`.
+
 `OZELLIKLER.md` 1-5. bölümler, sonra 6. Sıra:
 
 1. Nesne altyapısı: kementle seçilen, taşınan, silinen ve kaydedilen resim, metin, şekil, tablo, not.

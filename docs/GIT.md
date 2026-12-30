@@ -53,9 +53,12 @@ git pull --rebase
 kullanıcıya sor. `Cargo.lock` çakışırsa GitHub'daki halini al ve `cargo build` çalıştır; eksikleri
 kendisi ekler.
 
-Güncelledikten sonra `docs/DURUM.md` dosyasını yeniden oku: başkası senin yapacağın işe başlamış olabilir.
+Güncelledikten sonra `docs/ortak/isler/` kartlarını yeniden oku: başkası senin yapacağın işe başlamış
+olabilir.
 
 ## Çalışma
+
+Önce işin kartını aç ve gönder (`docs/ortak/README.md`), sonra:
 
 ```powershell
 git switch -c is/kisa-ad     # örnek: is/metin-kutusu
