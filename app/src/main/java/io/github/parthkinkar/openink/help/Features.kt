@@ -62,6 +62,7 @@ object Features {
         Feature("Highlighter", Topic.WRITING, "Always lies under your writing and a PDF's text.", "marker, highlight text, text marker, fluorescent", tool(ToolId.HIGHLIGHTER)),
         Feature("Straight highlighter", Topic.WRITING, "A switch in the highlighter's settings card makes every highlight a straight line.", "level highlight, highlight straight, even marker", tool(ToolId.HIGHLIGHTER)),
         Feature("Eraser", Topic.WRITING, "Erase parts or whole strokes, in the size you pick.", "rubber, erase, delete writing, stroke eraser, partial eraser, eraser size", tool(ToolId.ERASER)),
+        Feature("Choose what the eraser removes", Topic.WRITING, "It starts with Ink only. Switch that off in the eraser's bar to erase shapes, typed text and tape too, or pick Highlighter only. Tables, pictures and sticky notes are switched on in its settings.", "eraser filter, ink only, highlighter only, erase shape, erase text, erase table, erase picture, erase sticky note, protect", tool(ToolId.ERASER)),
         Feature("Eraser grows when moving fast", Topic.WRITING, "Rub fast for a bigger eraser.", "dynamic eraser, bigger eraser, eraser speed", set("notebooks_eraser_grows")),
         Feature("Back to the pen after erasing", Topic.WRITING, "The pen returns by itself when you lift the eraser.", "eraser switches back, auto switch, return to pen", set("notebooks_back_to_pen")),
         Feature("Scribble to erase", Topic.WRITING, "Scribble over writing with the pen to remove it.", "scratch out, gesture erase, cross out, zigzag", set("notebooks_scribble_erase")),
@@ -79,6 +80,7 @@ object Features {
 
         // ---- Selecting and editing
         Feature("Lasso", Topic.SELECT, "Circle something to move, resize, rotate, copy or delete it.", "select, selection, move writing, resize, cut, grab, rectangle select", tool(ToolId.LASSO)),
+        Feature("Select on touch", Topic.SELECT, "The hand in the lasso's bar: the lasso picks everything it touches, even a little.", "touch select, crossing, partly selected, select whole shape, select object", tool(ToolId.LASSO)),
         Feature("Change the colour or pen of writing", Topic.SELECT, "Circle it with the lasso, then use Colour, Thickness or Style in the bar.", "recolor, recolour, change ink color later, restyle", tool(ToolId.LASSO)),
         Feature("Rotate", Topic.SELECT, "Pick something with the lasso, then Turn → Rotate in the bar.", "turn, tilt, angle, spin", tool(ToolId.LASSO)),
         Feature("Flip", Topic.SELECT, "Pick something with the lasso, then Turn in the bar: flip horizontally or vertically. Typed text stays readable.", "mirror, mirror image, reflect, reverse, invert, upside down, symmetric, symmetry", tool(ToolId.LASSO)),
@@ -156,7 +158,7 @@ object Features {
         Feature("Claude and Gemini API keys", Topic.SEARCH, "Use your own key for better summaries.", "cloud ai, api key, anthropic, google ai, chatgpt", set("ai_cloud")),
 
         // ---- Recording, tasks and focus
-        Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it. Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
+        Feature("Tape", Topic.STUDY, "Drag a strip over an answer. Tap to uncover or cover it, even in View only. Hover the pen to peek. Erase the strip to remove it (with the eraser's Ink only off). Exports and reopened notes show it covered.", "revision, hide answers, study, flashcards, mask, recall", tool(ToolId.TAPE)),
         Feature("Audio recording", Topic.STUDY, "Record while you write, then tap a word to hear that moment.", "record lecture, microphone, voice, sound, audio notes, mic, playback", at(Spot.RECORD)),
         Feature("Pause a recording", Topic.STUDY, "Pause in the recording card or the notification, and go on in the same recording.", "pause recording, resume, break, stop for a moment", at(Spot.RECORD)),
         Feature("Bookmarks in a recording", Topic.STUDY, "While recording, tap the bookmark beside the red time; while playing, the one in the player. Its list jumps to them.", "mark a moment, timestamp, important moment, exam hint, flag, chapter", at(Spot.RECORD)),

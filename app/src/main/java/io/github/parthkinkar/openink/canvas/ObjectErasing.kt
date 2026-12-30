@@ -21,11 +21,11 @@ import kotlin.math.sin
  */
 object ObjectErasing {
 
-    /** The shape's outline as ink strokes (an arrow is two: the line and its head). */
-    fun shapeAsInk(e: ShapeElement): List<Stroke> {
+    /** The lines of a shape, each as points relative to its centre, before it's turned. */
+    fun outlines(e: ShapeElement): List<List<Pair<Float, Float>>> {
         val hw = e.width / 2
         val hh = e.height / 2
-        val outlines: List<List<Pair<Float, Float>>> = when (e.shape) {
+        return when (e.shape) {
             // Straight parts are separate strokes: Ink smooths a stroke's sharp turns, which would
             // round the corners.
             ShapeKind.LINE -> listOf(listOf(-hw to 0f, hw to 0f))
@@ -41,12 +41,16 @@ object ObjectErasing {
                 (hw * cos(t)).toFloat() to (hh * sin(t)).toFloat()
             })
         }
+    }
+
+    /** The shape's outline as ink strokes (an arrow is two: the line and its head). */
+    fun shapeAsInk(e: ShapeElement): List<Stroke> {
         val style = LineStyle.entries.firstOrNull { it.name == e.lineStyle } ?: LineStyle.SOLID
         val brush = Brushes.shapeBrush(e.strokeArgb, e.strokeWidth, style)
         val a = Math.toRadians(e.rotation.toDouble())
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
-        return outlines.mapNotNull { points ->
+        return outlines(e).mapNotNull { points ->
             val batch = MutableStrokeInputBatch()
             var time = 0L
             // Dense samples (every ~2 pt), so the eraser can cut anywhere along the outline.

@@ -113,6 +113,7 @@ import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.model.ImageElement
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.TargetFilter
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.TapAction
@@ -149,6 +150,9 @@ private object ToolMemory {
     var widths = WidthKind.entries.associateWith { WidthPresets(it.defaults) }
     var eraserMode = EraserMode.PARTIAL
     var eraserSize = EraserSize.MEDIUM
+    var eraserFilter = TargetFilter.ERASER_START
+    var lassoFilter = TargetFilter.LASSO_DEFAULT
+    var lassoTouch = false
     var stylusOnly = false
     /** A pen was used, or the user chose about fingers: "Stylus only" no longer switches itself on. */
     var penSeen = false
@@ -196,6 +200,10 @@ private object ToolMemory {
         }
         eraserMode = pick("eraserMode", EraserMode.entries.toTypedArray(), eraserMode)
         eraserSize = pick("eraserSize", EraserSize.entries.toTypedArray(), eraserSize)
+        fun filter(key: String, default: TargetFilter) = o.optJSONObject(key)?.let { s -> TargetFilter.read(default) { if (s.has(it)) s.optBoolean(it) else null } }
+        eraserFilter = TargetFilter.savedEraser(filter("eraserFilter", TargetFilter.ERASER_DEFAULT), inkOnlyKnown = o.optBoolean("eraserInkOnly"))
+        lassoFilter = filter("lassoFilter", lassoFilter) ?: lassoFilter
+        lassoTouch = o.optBoolean("lassoTouch", lassoTouch)
         stylusOnly = o.optBoolean("stylusOnly", stylusOnly)
         penSeen = o.optBoolean("penSeen", penSeen)
         selectMode = pick("selectMode", SelectMode.entries.toTypedArray(), selectMode)
@@ -286,6 +294,7 @@ private object ToolMemory {
             }
         })
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
+        .put("eraserFilter", JSONObject(eraserFilter.toMap())).put("eraserInkOnly", true).put("lassoFilter", JSONObject(lassoFilter.toMap())).put("lassoTouch", lassoTouch)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
         .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
@@ -330,6 +339,9 @@ class EditorTools(saved: String) {
     var eraserSize by mutableStateOf(ToolMemory.eraserSize)
     var stylusOnly by mutableStateOf(ToolMemory.stylusOnly)
     var selectMode by mutableStateOf(ToolMemory.selectMode)
+    var eraserFilter by mutableStateOf(ToolMemory.eraserFilter)
+    var lassoFilter by mutableStateOf(ToolMemory.lassoFilter)
+    var lassoTouch by mutableStateOf(ToolMemory.lassoTouch)
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
@@ -419,6 +431,9 @@ fun EditorScreen(
     var widths by tools::widths
     var eraserMode by tools::eraserMode
     var eraserSize by tools::eraserSize
+    var eraserFilter by tools::eraserFilter
+    var lassoFilter by tools::lassoFilter
+    var lassoTouch by tools::lassoTouch
     var stylusOnly by tools::stylusOnly
     var selectMode by tools::selectMode
     var tape by tools::tape
@@ -1145,12 +1160,15 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, eraserFilter, lassoFilter, lassoTouch, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
             ToolMemory.eraserMode = eraserMode
             ToolMemory.eraserSize = eraserSize
+            ToolMemory.eraserFilter = eraserFilter
+            ToolMemory.lassoFilter = lassoFilter
+            ToolMemory.lassoTouch = lassoTouch
             ToolMemory.stylusOnly = stylusOnly
             ToolMemory.selectMode = selectMode
             ToolMemory.tape = tape
@@ -1172,6 +1190,9 @@ fun EditorScreen(
         surface.tool = tool
         surface.eraserMode = eraserMode
         surface.eraserSize = eraserSize
+        surface.eraserFilter = eraserFilter
+        surface.lassoFilter = lassoFilter
+        surface.lassoTouch = lassoTouch
         surface.eraserGrows = settings.eraserGrows
         surface.stylusOnly = stylusOnly
         surface.selectMode = selectMode
@@ -1217,6 +1238,7 @@ fun EditorScreen(
     // The first time a pen comes near the page, fingers stop drawing, so a resting hand leaves no marks.
     SideEffect {
         surface.hoverDot = settings.hoverDot
+        surface.onLassoFiltered = { Toast.makeText(context, "Nothing there that the lasso is set to pick up", Toast.LENGTH_SHORT).show() }
         surface.onPenDown = { toolHover.close(); backHover.close() }
         surface.onPenOverPage = { toolHover.pageSeen(); backHover.pageSeen() }
         surface.onPenSeen = {
@@ -1476,6 +1498,9 @@ fun EditorScreen(
             }
         },
         selectMode = selectMode, onSelectMode = { selectMode = it },
+        eraserFilter = eraserFilter, onEraserFilter = { eraserFilter = it },
+        lassoFilter = lassoFilter, onLassoFilter = { lassoFilter = it },
+        lassoTouch = lassoTouch, onLassoTouch = { lassoTouch = it },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },

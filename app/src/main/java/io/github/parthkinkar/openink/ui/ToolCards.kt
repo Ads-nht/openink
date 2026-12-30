@@ -63,6 +63,7 @@ import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.WidthKind
 import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.model.TargetFilter
 import io.github.parthkinkar.openink.storage.ClipEntry
 import java.util.Locale
 import kotlin.math.ceil
@@ -82,8 +83,8 @@ import kotlin.math.sqrt
 internal val CardLabelStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
 private val CardRowStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
 private val CardHintStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 11.5.sp)
-private val SmallStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-private val SmallStrong = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+internal val SmallStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+internal val SmallStrong = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
 
 @Composable
 internal fun CardLabel(text: String, modifier: Modifier = Modifier) {
@@ -494,6 +495,7 @@ internal fun EraserCardContent(
     size: EraserSize, onSize: (EraserSize) -> Unit,
     grows: Boolean, onGrows: (Boolean) -> Unit,
     backToPen: Boolean, onBackToPen: (Boolean) -> Unit,
+    filter: TargetFilter, onFilter: (TargetFilter) -> Unit,
     clearLabel: String, onClear: () -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
@@ -515,6 +517,16 @@ internal fun EraserCardContent(
             }
         }
     }
+    CardDivider()
+    TargetFilterBlock("What it erases", filter, onFilter, TargetFilter.ERASER_START, TargetFilter.ERASER_PRESETS, off = TargetFilter.ERASER_DEFAULT)
+    CardHint(
+        when {
+            filter.mask and TargetFilter.PROTECTED.mask != 0 -> "Pictures, tables and sticky notes that are switched on go whole as soon as the eraser touches them. You can undo this."
+            filter == TargetFilter.INK_ONLY -> "Only pen and highlighter ink goes. Switch Ink only off to erase shapes, typed text, tape and link badges too."
+            else -> "Pictures, tables and sticky notes stay unless you switch them on here."
+        },
+    )
+    CardDivider()
     SwitchRow(
         "Grow when moving fast",
         if (mode == EraserMode.PARTIAL) "Rub fast to clear more, slow down for details. May lag on older tablets."
@@ -540,6 +552,8 @@ internal fun EraserCardContent(
 @Composable
 internal fun LassoCardContent(
     mode: SelectMode, onMode: (SelectMode) -> Unit,
+    touch: Boolean, onTouch: (Boolean) -> Unit,
+    filter: TargetFilter, onFilter: (TargetFilter) -> Unit,
     canPaste: Boolean, onPaste: () -> Unit,
     onOpenClipboard: () -> Unit,
 ) {
@@ -574,6 +588,8 @@ internal fun LassoCardContent(
         TitleTile("Freehand", "Draw any loop", mode == SelectMode.FREEHAND, Modifier.weight(1f)) { onMode(SelectMode.FREEHAND) }
         TitleTile("Rectangle", "Drag a box", mode == SelectMode.RECTANGLE, Modifier.weight(1f)) { onMode(SelectMode.RECTANGLE) }
     }
+    SwitchRow("Select on touch", "Picks up everything the loop touches, even a little", on = touch, onChange = onTouch)
+    TargetFilterBlock("What it picks up", filter, onFilter, TargetFilter.LASSO_DEFAULT, TargetFilter.LASSO_PRESETS)
     CardButton("Paste at centre", Sym.ContentPaste, CardButtonKind.Secondary, enabled = canPaste, onClick = onPaste)
     CardButton("Open clipboard history", Sym.ContentPaste, CardButtonKind.Link, onClick = onOpenClipboard)
     CardHint("Tip: long-press empty paper to paste at a spot, or long-press a picture or sticky note to select it.")
