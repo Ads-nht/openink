@@ -83,6 +83,7 @@ import io.github.parthkinkar.openink.canvas.PagedCanvasView
 import io.github.parthkinkar.openink.canvas.RulerKind
 import io.github.parthkinkar.openink.canvas.RulerState
 import io.github.parthkinkar.openink.canvas.SelectMode
+import io.github.parthkinkar.openink.model.TargetFilter
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.canvas.WidthKind
 import io.github.parthkinkar.openink.canvas.WidthPresets
@@ -593,6 +594,11 @@ internal class ToolbarState(
     /** "Clear current page" / "Clear canvas" on the eraser card (asks first). */
     val clearLabel: String, val onClear: () -> Unit,
     val selectMode: SelectMode, val onSelectMode: (SelectMode) -> Unit,
+    /** What the eraser takes and the lasso picks up. */
+    val eraserFilter: TargetFilter, val onEraserFilter: (TargetFilter) -> Unit,
+    val lassoFilter: TargetFilter, val onLassoFilter: (TargetFilter) -> Unit,
+    /** The lasso picks everything it touches. */
+    val lassoTouch: Boolean, val onLassoTouch: (Boolean) -> Unit,
     val shapeKind: ShapeKind, val onShapeKind: (ShapeKind) -> Unit,
     val shapeLineStyle: LineStyle, val onShapeLineStyle: (LineStyle) -> Unit,
     val textStyle: TextStyleChoice, val onTextStyle: (TextStyleChoice) -> Unit,
@@ -759,8 +765,10 @@ private fun ToolbarState.ToolGlyph(id: ToolId, outline: Color) {
     when (id) {
         ToolId.PEN -> PenTypeIcon(penType, outline, color.inkAt(night))
         ToolId.HIGHLIGHTER -> HighlighterIcon(outline, color.inkAt(night))
-        ToolId.ERASER -> EraserIcon(outline, accent = Color(0xFFF08CA0))
-        ToolId.LASSO -> LassoIcon(outline)
+        ToolId.ERASER -> FilterDot(eraserFilter != TargetFilter.ERASER_START && eraserFilter != TargetFilter.ERASER_DEFAULT, warn = eraserFilter.mask and TargetFilter.PROTECTED.mask != 0) {
+            EraserIcon(outline, accent = Color(0xFFF08CA0))
+        }
+        ToolId.LASSO -> FilterDot(!lassoFilter.isAll, warn = false) { LassoIcon(outline) }
         ToolId.TAPE -> TapeGlyph(outline, Color(tape.color or 0xFF000000.toInt()).fillAt(night))
         ToolId.SHAPE -> SymIcon(Sym.Category, size = 21.dp, tint = outline)
         ToolId.TEXT -> SymIcon(Sym.TextFields, size = 21.dp, tint = outline)
@@ -945,8 +953,11 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                     BarDivider(vertical)
                     EraserSize.entries.forEach { s -> EraserSizeButton(s, selected = s == eraserSize) { onEraserSize(s) } }
                     BarDivider(vertical)
+                    BarSymChoice(Sym.InkPen, "Ink only", eraserFilter == TargetFilter.INK_ONLY, { onEraserFilter(eraserFilter.eraserMode(TargetFilter.INK_ONLY)) })
+                    BarSymChoice(Sym.InkHighlighter, "Highlighter only", eraserFilter == TargetFilter.HIGHLIGHTER_ONLY, { onEraserFilter(eraserFilter.eraserMode(TargetFilter.HIGHLIGHTER_ONLY)) })
+                    BarDivider(vertical)
                     tune("Eraser", Sym.InkEraser) {
-                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, clearLabel, onClear)
+                        EraserCardContent(eraserMode, onEraserMode, eraserSize, onEraserSize, eraserGrows, onEraserGrows, eraserBackToPen, onEraserBackToPen, eraserFilter, onEraserFilter, clearLabel, onClear)
                     }
                 }
                 Tool.LASSO -> {
@@ -954,6 +965,8 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                         listOf(if (vertical) "Free" else "Freehand", if (vertical) "Rect" else "Rectangle"),
                         if (selectMode == SelectMode.FREEHAND) 0 else 1, vertical,
                     ) { onSelectMode(if (it == 0) SelectMode.FREEHAND else SelectMode.RECTANGLE) }
+                    BarDivider(vertical)
+                    BarSymChoice(Sym.TouchApp, "Select on touch", lassoTouch, { onLassoTouch(!lassoTouch) })
                     BarDivider(vertical)
                     BarPill(if (vertical) null else "Paste", Sym.ContentPaste, "Paste", enabled = canPaste, onClick = onPaste)
                     BarDivider(vertical)
@@ -968,7 +981,7 @@ private fun CurrentToolOptions(state: ToolbarState, vertical: Boolean) = with(st
                                 }
                             } else {
                                 ToolSettingsPopup("Lasso select", Sym.LassoSelect, vertical, onDismiss = { card = false }) {
-                                    LassoCardContent(selectMode, onSelectMode, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true })
+                                    LassoCardContent(selectMode, onSelectMode, lassoTouch, onLassoTouch, lassoFilter, onLassoFilter, canPaste, onPaste = { card = false; onPaste() }, onOpenClipboard = { history = true })
                                 }
                             }
                         }

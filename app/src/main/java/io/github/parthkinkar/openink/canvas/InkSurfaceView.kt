@@ -1,6 +1,8 @@
 package io.github.parthkinkar.openink.canvas
 
 import io.github.parthkinkar.openink.model.TapeElement
+import io.github.parthkinkar.openink.model.TargetFilter
+import io.github.parthkinkar.openink.model.TargetType
 import io.github.parthkinkar.openink.model.TapeStyle
 import io.github.parthkinkar.openink.audio.InkPlayback
 import io.github.parthkinkar.openink.audio.InkMark
@@ -239,6 +241,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var eraserSize: EraserSize = EraserSize.MEDIUM
     /** The partial eraser gets bigger while it moves fast ([EraserGrowth]). */
     var eraserGrows: Boolean = false
+    /** What the eraser may take, and what the lasso picks up. */
+    var eraserFilter = TargetFilter.ERASER_DEFAULT
+    var lassoFilter = TargetFilter.LASSO_DEFAULT
+    /** The lasso picks everything it touches, not only what's inside it ([LassoTouch]). */
+    var lassoTouch = false
+    /** The lasso went around things its filter leaves out, and around nothing else. */
+    var onLassoFiltered: () -> Unit = {}
     /** The editor sets it a moment after the page appears; until then the pen neither draws nor shows a dot. */
     lateinit var brush: Brush
     var stylusOnly: Boolean = false
@@ -2446,8 +2455,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val eraseAdded = mutableMapOf<String, MutableList<Stroke>>()
     private val eraseRemovedElements = mutableMapOf<String, MutableList<Element>>()
     private val eraseAddedElements = mutableMapOf<String, MutableList<Element>>()
-    /** Where notes losing ink in the current swipe lie among their region's objects: key → id → index. */
-    private val eraseNotesAt = mutableMapOf<String, MutableMap<String, Int>>()
+    /** Where each region's objects lay when the current swipe first changed one. */
+    private val eraseOrder = EraseOrder()
     /** Text boxes losing words in the current swipe: element id → (region key, word ranges). */
     private val erasingWords = mutableMapOf<String, Pair<String, MutableSet<IntRange>>>()
 
@@ -2474,7 +2483,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
-        eraseNotesAt.clear()
+        eraseOrder.clear()
         val x = event.getX(index)
         val y = event.getY(index)
         eraseLastX = toDocX(x)
@@ -2513,12 +2522,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val regions = regionsIn(minOf(ax, bx) - r, minOf(ay, by) - r, maxOf(ax, bx) + r, maxOf(ay, by) + r)
         // Check every region first. A hit in the next tile also protects this tile.
         val wasTapeOnly = tapeErase.tapeOnly
+        var covered = false // a tape the filter leaves alone: what it hides stays too
         for (region in regions) {
             val x = region.originX
             val y = region.originY
             for (e in region.elements) {
                 if (e is TapeElement && !isHidden(e) && ObjectEraser.touches(e, ax - x, ay - y, bx - x, by - y, r)) {
-                    tapeErase.hit(region.key, e)
+                    if (TargetType.TAPE in eraserFilter) tapeErase.hit(region.key, e) else covered = true
                 }
             }
         }
@@ -2529,11 +2539,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 eraseAdded.clear()
                 eraseRemovedElements.clear()
                 eraseAddedElements.clear()
-                eraseNotesAt.clear()
+                eraseOrder.clear()
                 erasingWords.clear()
             }
             return
         }
+        if (covered) return
+        val filter = eraserFilter
         for (region in regions) {
             // Eraser path in the region's own coordinates.
             val lax = ax - region.originX
@@ -2543,7 +2555,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             var changed = false
             when (eraserMode) {
                 EraserMode.STROKE -> {
-                    for (stroke in Eraser.strokesTouched(region.strokes, lax, lay, lbx, lby, r)) {
+                    val ink = if (filter.allInk) region.strokes else region.strokes.filter { filter.allowsInk(InkOrder.isHighlighter(it)) }
+                    for (stroke in Eraser.strokesTouched(ink, lax, lay, lbx, lby, r)) {
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
                         region.strokes.remove(stroke)
                         trackErased(region.key, stroke)
@@ -2554,6 +2567,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     val iterator = region.strokes.listIterator()
                     while (iterator.hasNext()) {
                         val stroke = iterator.next()
+                        if (!filter.allInk && !filter.allowsInk(InkOrder.isHighlighter(stroke))) continue
                         val pieces = Eraser.cut(stroke, lax, lay, lbx, lby, r) ?: continue
                         tapeErase.snapshot("ink:" + region.key, region.strokes)
                         iterator.remove()
@@ -2568,12 +2582,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             }
             if (eraseNoteInk(region, lax, lay, lbx, lby, r)) changed = true
             // Objects: text loses the touched words (either mode). Shapes go whole with the
-            // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Link badges go whole.
-            val hitElements = region.elements.filter { (it is TextElement || it is ShapeElement || it is io.github.parthkinkar.openink.model.LinkMarkElement) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
+            // whole-stroke eraser; the partial eraser turns them into ink and cuts that. Everything else
+            // goes whole: link badges, and (off unless asked for) pictures, tables and sticky notes.
+            val hitElements = region.elements.filter { it !is TapeElement && filter.erases(it) && !isHidden(it) && it.id != editingElementId && ObjectEraser.touches(it, lax, lay, lbx, lby, r) }
             for (e in hitElements) {
                 val index = region.elements.indexOf(e)
                 if (index < 0) continue
                 tapeErase.snapshot("objects:" + region.key, region.elements)
+                eraseOrder.note(region.key, region.elements)
                 when {
                     e is TextElement -> {
                         // Touched words vanish now but leave a gap; the text closes up when the
@@ -2612,13 +2628,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for (i in region.elements.indices) {
             val e = region.elements[i] as? StickyElement ?: continue
             if (e.folded || e.ink.isEmpty() || isHidden(e) || e.id == editingElementId) continue
-            val hit = StickyInkGeometry.touched(e, ax, ay, bx, by, r)
+            val hit = StickyInkGeometry.touched(e, ax, ay, bx, by, r).filter { eraserFilter.allowsInk(InkOrder.isHighlighter(it)) }
             if (hit.isEmpty()) continue
             tapeErase.snapshot("objects:" + region.key, region.elements)
+            eraseOrder.note(region.key, region.elements)
             val left = e.copy(ink = e.ink.filterNot { it in hit })
             region.elements[i] = left
             trackElementChange(region.key, e, left)
-            eraseNotesAt.getOrPut(region.key) { mutableMapOf() }.putIfAbsent(e.id, i)
             changed = true
         }
         return changed
@@ -2644,6 +2660,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun endErase(cancelled: Boolean) {
         for ((key, tape) in tapeErase.finish(cancelled)) {
             val region = region(key, create = false) ?: continue
+            eraseOrder.note(key, region.elements)
             if (region.elements.remove(tape)) {
                 forgetTapeReveal(tape.id)
                 trackElementChange(key, tape, null)
@@ -2659,16 +2676,18 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val e = region.elements.getOrNull(index) as? TextElement ?: continue
             if (words.isEmpty()) continue
             val left = ObjectErasing.removeWords(e, words)
+            eraseOrder.note(key, region.elements)
             if (left == null) region.elements.removeAt(index) else region.elements[index] = left
             trackElementChange(key, e, left)
             markModified(key)
         }
         erasingWords.clear()
         val changes = (eraseRemoved.keys + eraseAdded.keys + eraseRemovedElements.keys + eraseAddedElements.keys).map { key ->
+            val gone = eraseOrder.sorted(key, eraseRemovedElements[key].orEmpty())
+            val (left, leftAt) = EraseOrder.after(region(key, create = false)?.elements.orEmpty(), eraseAddedElements[key].orEmpty())
             RegionChange(
                 key, eraseRemoved[key].orEmpty().toList(), eraseAdded[key].orEmpty().toList(),
-                eraseRemovedElements[key].orEmpty().toList(), eraseAddedElements[key].orEmpty().toList(),
-                eraseNotesAt[key].orEmpty().toMap(), eraseNotesAt[key].orEmpty().toMap(),
+                gone, left, eraseOrder.positions(key, gone), leftAt,
             )
         }.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
         if (changes.isNotEmpty()) record(changes) // one eraser swipe = one undo step, even across pages
@@ -2676,7 +2695,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         eraseAdded.clear()
         eraseRemovedElements.clear()
         eraseAddedElements.clear()
-        eraseNotesAt.clear()
+        eraseOrder.clear()
         eraserCursorX = Float.NaN
         redraw()
     }
@@ -4003,26 +4022,35 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             minY = minOf(minY, lassoYs[i]); maxY = maxOf(maxY, lassoYs[i])
         }
         val picked = ArrayList<Selected>()
+        var leftOut = false // something's in the loop, but not of a kind the filter picks
+        val filter = lassoFilter
         val r = RectF()
+        val xs = FloatArray(n)
+        val ys = FloatArray(n)
         for (region in regionsIn(minX, minY, maxX, maxY)) {
+            // The loop in the region's own coordinates.
+            if (lassoTouch) for (i in 0 until n) { xs[i] = lassoXs[i] - region.originX; ys[i] = lassoYs[i] - region.originY }
             for (element in region.elements) {
                 // An object is picked when its centre and at least 2 corners are inside the loop.
                 val c = ElementGeometry.corners(element, region.originX, region.originY)
                 var inside = 0
                 for (i in 0..3) if (SelectionMath.inside(c[i * 2], c[i * 2 + 1], lassoXs, lassoYs, n)) inside++
                 val centerInside = SelectionMath.inside(element.cx + region.originX, element.cy + region.originY, lassoXs, lassoYs, n)
-                if (centerInside && inside >= 2) picked += Selected(region.key, element = element)
+                if ((centerInside && inside >= 2) || (lassoTouch && !isHidden(element) && LassoTouch.touches(element, xs, ys, n))) { if (filter.allows(element)) picked += Selected(region.key, element = element) else leftOut = true }
             }
             for (stroke in region.strokes) {
                 if (!SelectionMath.bounds(stroke, region.originX, region.originY, r)) continue
                 if (r.right < minX || r.left > maxX || r.bottom < minY || r.top > maxY) continue
-                if (SelectionMath.strokeInside(stroke, region.originX, region.originY, lassoXs, lassoYs, n)) {
-                    picked += Selected(region.key, stroke = stroke)
+                if (SelectionMath.strokeInside(stroke, region.originX, region.originY, lassoXs, lassoYs, n) || (lassoTouch && LassoTouch.touches(stroke, xs, ys, n))) {
+                    if (filter.allowsInk(InkOrder.isHighlighter(stroke))) picked += Selected(region.key, stroke = stroke) else leftOut = true
                 }
             }
         }
         val loop = RectF(minX, minY, maxX, maxY)
-        if (picked.isEmpty()) {
+        if (picked.isEmpty() && leftOut) {
+            redraw()
+            onLassoFiltered()
+        } else if (picked.isEmpty()) {
             // Nothing of the user's in it, but a part of a printed page: that can go to the notes.
             printedArea = printedPageAt(loop.centerX(), loop.centerY())?.takeIf { it.intersect(loop) && it.width() >= MIN_PRINTED && it.height() >= MIN_PRINTED }
             redraw()
