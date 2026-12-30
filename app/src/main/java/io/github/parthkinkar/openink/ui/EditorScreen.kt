@@ -1873,11 +1873,17 @@ fun EditorScreen(
     // The notebook in use is on top, so its bars can reach over the other one.
     Box(Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)) {
       // Everything placed by the page: in this pane's part of the screen (the canvas is under it).
-      Box(
-          Modifier.absoluteOffset { area.rect.topLeft }
+      StylusPreviewHost(
+          modifier = Modifier.absoluteOffset { area.rect.topLeft }
               .size(with(density) { area.rect.width.toDp() }, with(density) { area.rect.height.toDp() })
               .clipToBounds()
               .then(if (active && !pane.single) Modifier.border(1.5.dp, Oi.colors.primary.copy(alpha = 0.55f)) else Modifier),
+          railPreviewBounds = if (railDrawn) PreviewBounds(
+              left = railEnd.value, top = railTop.value,
+              right = (paneWidth - railBarChrome.right).value,
+              bottom = (paneHeight - railBottom).value,
+          ) else null,
+          railHost = true,
       ) {
         if (!loaded) {
             CircularProgressIndicator(Modifier.align(Alignment.Center))
