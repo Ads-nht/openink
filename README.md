@@ -69,7 +69,7 @@ is about 47 MB; AI models are separate, optional downloads.
   hidden edges dashed, sine, cosine, parabola and cubic curves, 2D and 3D axes, braces and speech bubbles. Curves, connected
   lines and polygons are drawn point by point: drag the first line, tap the next points, tap the last one again to finish.
   Any placed shape can be changed later: tap it and pull its dots (each ray of the axes, the ends, height and period of a
-  wave, the corners of a polygon, a rectangle's rounding), or change its colours, fill, line type and thickness. Dashed red
+  wave, the corners of a polygon, a rectangle's rounding), or change its colours, fill and its opacity, line type and thickness. Dashed red
   lines show when it lines up with something else, or is exactly as wide as high
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
