@@ -27,3 +27,11 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 6. Zengin araçlar: şekil, metin, tablo, yapışkan not, cetvel, bant, lazer, şablonlar, ses kaydı.
 7. Kalanlar: görevler, not grafiği, odak, Google Drive eşitleme, yapay zekâ özeti, el yazısı arama.
    El yazısı tanıma (özellikle Türkçe) ve cihazda çalışan yapay zekâ en riskli kısımlar.
+
+## Defter ekranının çubukları (`editor` dalı)
+
+`src/editor_ui.rs` + `src/editor_ui/`: üç çubuk, araç ayar çubukları ve kartları, renk seçici, sayfa
+şablonu, Pages şeridi, sayfa/yakınlaştırma etiketi, kement seçim çubuğu yazıldı.
+
+Yalnız ekran görüntüsüyle bakıldı (`OPENINK_VIEW`, yalnız geliştirme derlemesinde). Tıklama, kalem ve
+tabletle hiçbiri denenmedi.

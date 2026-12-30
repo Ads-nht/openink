@@ -90,6 +90,14 @@ pub const INK_DARK: [Rgba; 6] = [
     [0xDA, 0x77, 0xF2, 255],
 ];
 
+/// A pen saved for one-tap reuse.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Favourite {
+    pub kind: PenType,
+    pub color: Rgba,
+    pub width: f32,
+}
+
 /// What the tools remember; saved with the app's settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -109,6 +117,10 @@ pub struct Tools {
     pub back_to_pen_after_erasing: bool,
     pub lasso_rectangle: bool,
     pub lasso_touch: bool,
+    /// The colour swatches for light and for dark paper.
+    pub palette_light: Vec<Rgba>,
+    pub palette_dark: Vec<Rgba>,
+    pub favourites: Vec<Favourite>,
 }
 
 impl Default for Tools {
@@ -127,6 +139,9 @@ impl Default for Tools {
             back_to_pen_after_erasing: true,
             lasso_rectangle: false,
             lasso_touch: false,
+            palette_light: INK_LIGHT.to_vec(),
+            palette_dark: INK_DARK.to_vec(),
+            favourites: vec![],
         }
     }
 }
@@ -336,6 +351,22 @@ impl Canvas {
         self.remember_pages();
         self.book.pages[i].style = style;
         self.touch();
+    }
+
+    /// Gives every page this template and paper; their sizes stay.
+    pub fn set_all_page_styles(&mut self, style: PageStyle) {
+        self.remember_pages();
+        for p in &mut self.book.pages {
+            p.style = PageStyle { width: p.style.width, height: p.style.height, ..style };
+        }
+        self.touch();
+    }
+
+    /// Selects everything on a page, so that a picture of the selection bar can be taken.
+    #[cfg(debug_assertions)]
+    pub fn select_all(&mut self, page: usize) {
+        let strokes = self.book.pages[page].strokes.clone();
+        self.select(page, strokes);
     }
 
     pub fn toggle_bookmark(&mut self, i: usize) {
