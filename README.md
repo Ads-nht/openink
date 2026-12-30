@@ -63,7 +63,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Highlighter under the ink**: it always lies below your writing and a PDF's printed text, so text
   stays clear. A switch makes every highlight a straight line, exactly level or upright when nearly so
 - **Straight and steady lines**: keep the pen still at the end of a line and it turns straight. It shows
-  its angle, and locks to every 45°. A slider evens out small shakes (off at first)
+  its angle, and locks to every 45°. Tap it with a finger later to pull its ends. A slider evens out small shakes (off at first)
+- **Hold to draw shapes**: keep the pen still at the end of a rough circle, box, triangle, diamond, hexagon, other polygon or arrow and it
+  turns into a neat shape. Keep the pen down to size it; afterwards it can be changed like any other shape
 - **Insert space**: drag down to push everything below down, or up to close a gap, on pages and on the
   canvas. What no longer fits on a page goes to a new page right after it
 - **Shapes**: 34 of them in the shape tool's card: lines and arrows, flat shapes from triangle to heart, solids with their
