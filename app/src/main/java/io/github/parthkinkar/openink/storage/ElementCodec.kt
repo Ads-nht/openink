@@ -1,5 +1,6 @@
 package io.github.parthkinkar.openink.storage
 
+import io.github.parthkinkar.openink.audio.InkMark
 import io.github.parthkinkar.openink.model.TapeElement
 import io.github.parthkinkar.openink.model.TapePattern
 import io.github.parthkinkar.openink.model.Element
@@ -60,6 +61,8 @@ object ElementCodec {
                     if (e.points.isNotEmpty()) put("points", JSONArray(e.points.map { it.toDouble() }))
                     if (e.mirrored) put("mirrored", true)
                     if (e.cornerRadius > 0f) put("cornerRadius", e.cornerRadius.toDouble())
+                    if (e.byPen) put("byPen", true)
+                    e.moment?.let { put("recording", it.recording).put("recordedAt", it.ms) }
                 }
             is StickyElement -> o.put("type", "sticky").put("text", e.text)
                 .put("fontSize", e.fontSize.toDouble()).put("color", e.textArgb).put("fill", e.fillArgb)
@@ -150,6 +153,8 @@ object ElementCodec {
                 points = o.optJSONArray("points")?.let { a -> (0 until a.length()).map { a.optDouble(it, 0.0).toFloat() } }.orEmpty(),
                 mirrored = o.optBoolean("mirrored"),
                 cornerRadius = o.optDouble("cornerRadius", 0.0).toFloat(),
+                byPen = o.optBoolean("byPen"),
+                moment = o.optString("recording").takeIf { it.isNotEmpty() }?.let { InkMark(it, o.optLong("recordedAt")) },
             )
             "sticky" -> StickyElement(
                 id, cx, cy, w, h, rot, o.optString("text"), o.optDouble("fontSize", 16.0).toFloat(),
