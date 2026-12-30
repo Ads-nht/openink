@@ -60,11 +60,16 @@ is about 47 MB; AI models are separate, optional downloads.
   to six favourite pens and switch to one with a tap, or lasso your writing and change its pen
 - **Highlighter under the ink**: it always lies below your writing and a PDF's printed text, so text
   stays clear. A switch makes every highlight a straight line, exactly level or upright when nearly so
-- **Straight and steady lines**: keep the pen still at the end of a line and it turns straight, and a
-  slider evens out small shakes (off at first)
+- **Straight and steady lines**: keep the pen still at the end of a line and it turns straight. It shows
+  its angle, and locks to every 45°. A slider evens out small shakes (off at first)
 - **Insert space**: drag down to push everything below down, or up to close a gap, on pages and on the
   canvas. What no longer fits on a page goes to a new page right after it
-- **Shapes**: lines, arrows, rectangles and ellipses
+- **Shapes**: 34 of them in the shape tool's card: lines and arrows, flat shapes from triangle to heart, solids with their
+  hidden edges dashed, sine, cosine, parabola and cubic curves, 2D and 3D axes, braces and speech bubbles. Curves, connected
+  lines and polygons are drawn point by point: drag the first line, tap the next points, tap the last one again to finish.
+  Any placed shape can be changed later: tap it and pull its dots (each ray of the axes, the ends, height and period of a
+  wave, the corners of a polygon, a rectangle's rounding), or change its colours, fill, line type and thickness. Dashed red
+  lines show when it lines up with something else, or is exactly as wide as high
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
   background

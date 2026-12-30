@@ -159,6 +159,7 @@ private object ToolMemory {
     var tape = TapeStyle()
     var shapeKind = ShapeKind.LINE
     var lineStyle = LineStyle.SOLID
+    var shapeLineStyle = LineStyle.SOLID
     var penType = PenType.BALLPOINT
     var nibAngle = NibAngle.DEFAULT
     /** How much each pen follows pressure; the ballpoint's is what it goes back to when Pressure is switched on. */
@@ -209,6 +210,7 @@ private object ToolMemory {
         )
         shapeKind = pick("shapeKind", ShapeKind.entries.toTypedArray(), shapeKind)
         lineStyle = pick("lineStyle", LineStyle.entries.toTypedArray(), lineStyle)
+        shapeLineStyle = pick("shapeLineStyle", LineStyle.entries.toTypedArray(), shapeLineStyle)
         penType = pick("penType", PenType.entries.toTypedArray(), penType)
         nibAngle = NibAngle.normal(o.optInt("nibAngle", nibAngle))
         o.optJSONObject("penPressures")?.let { p ->
@@ -291,7 +293,7 @@ private object ToolMemory {
         .put("eraserMode", eraserMode.name).put("eraserSize", eraserSize.name)
         .put("stylusOnly", stylusOnly).put("penSeen", penSeen).put("selectMode", selectMode.name)
         .put("tapeColor", tape.color).put("tapeThickness", tape.thickness.toDouble()).put("tapePattern", tape.pattern.name)
-        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("optionsOpen", optionsOpen)
+        .put("shapeKind", shapeKind.name).put("lineStyle", lineStyle.name).put("shapeLineStyle", shapeLineStyle.name).put("optionsOpen", optionsOpen)
         .put("penType", penType.name).put("nibAngle", nibAngle)
         .put("penPressures", JSONObject().apply { penPressures.forEach { (pen, level) -> put(pen.name, level) } })
         .put("favouritePens", FavouritePen.toJson(favouritePens))
@@ -336,6 +338,7 @@ class EditorTools(saved: String) {
     var tape by mutableStateOf(ToolMemory.tape)
     var shapeKind by mutableStateOf(ToolMemory.shapeKind)
     var lineStyle by mutableStateOf(ToolMemory.lineStyle)
+    var shapeLineStyle by mutableStateOf(ToolMemory.shapeLineStyle)
     var penType by mutableStateOf(ToolMemory.penType)
     var nibAngle by mutableStateOf(ToolMemory.nibAngle)
     var penPressures by mutableStateOf(ToolMemory.penPressures)
@@ -427,6 +430,7 @@ fun EditorScreen(
     var tape by tools::tape
     var shapeKind by tools::shapeKind
     var lineStyle by tools::lineStyle
+    var shapeLineStyle by tools::shapeLineStyle
     /** Each pen as it's set now. "Pressure" in Settings switches the ballpoint's off and back on. */
     fun penSpec(type: PenType) = PenSpec(
         type, lineStyle, if (type == PenType.BALLPOINT && !settings.penPressure) 0 else penPressures.getValue(type), nibAngle,
@@ -445,6 +449,7 @@ fun EditorScreen(
     var tableValue by remember { mutableStateOf(TextFieldValue("")) }
     var tableTick by remember { mutableIntStateOf(0) }
     var tablePlusMenu by remember { mutableStateOf(false) }
+    var shapeTick by remember { mutableIntStateOf(0) }
     // The ruler (an add-on to every tool, kept between notebooks), its live angle while turning,
     // and whether the options bar shows the ruler's settings or the tool's.
     var ruler by tools::ruler
@@ -832,6 +837,7 @@ fun EditorScreen(
 
     SideEffect {
         surface.onTableSelectionChanged = { tableTick++ }
+        surface.onShapeEditChanged = { shapeTick++ }
         surface.onTableCreate = { l, t, w, h -> createTable(l, t, w, h) }
         surface.onTableCellTap = { key, t, r, c ->
             commitTableTyping()
@@ -1208,7 +1214,7 @@ fun EditorScreen(
 
     // Push toolbar choices into the canvas whenever any of them changes. (Keys make this re-run on
     // change; a plain SideEffect would miss changes made inside the toolbar's own composable scope.)
-    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
+    LaunchedEffect(surface, active, tool, colors, paneColors, settings.penPressure, widths, eraserMode, eraserSize, settings.eraserGrows, stylusOnly, selectMode, viewOnly, shapeKind, lineStyle, shapeLineStyle, penType, nibAngle, penPressures, favouritePens, textStyle, textColor, optionsOpen, laser, sticky, ruler, tableStyle, tape) {
         if (active) {
             ToolMemory.colors = colors
             ToolMemory.widths = widths
@@ -1219,6 +1225,7 @@ fun EditorScreen(
             ToolMemory.tape = tape
             ToolMemory.shapeKind = shapeKind
             ToolMemory.lineStyle = lineStyle
+            ToolMemory.shapeLineStyle = shapeLineStyle
             ToolMemory.penType = penType
             ToolMemory.nibAngle = nibAngle
             ToolMemory.penPressures = penPressures
@@ -1241,6 +1248,7 @@ fun EditorScreen(
         surface.viewOnly = viewOnly
         surface.tapeStyle = tape
         surface.shapeKind = shapeKind
+        surface.shapeLineStyle = shapeLineStyle
         surface.laser = laser
         surface.ruler = if (active) ruler else ruler.copy(on = false)
         rulerAngle = ruler.angle
@@ -1496,9 +1504,9 @@ fun EditorScreen(
     // selection goes away. Null = not borrowed.
     var lassoReturn by remember { mutableStateOf<Tool?>(null) }
     LaunchedEffect(tool) { if (tool != Tool.LASSO) lassoReturn = null }
-    LaunchedEffect(selectionTick) {
+    LaunchedEffect(selectionTick, shapeTick) {
         val back = lassoReturn
-        if (back != null && tool == Tool.LASSO && !surface.hasSelection()) { lassoReturn = null; tool = back }
+        if (back != null && tool == Tool.LASSO && !surface.hasSelection() && surface.editedShape() == null) { lassoReturn = null; tool = back }
     }
     /** Runs [select] (which selects something) with the lasso, borrowed if another tool is in use. */
     fun withLasso(select: () -> Unit) {
@@ -1600,6 +1608,7 @@ fun EditorScreen(
         },
         selectMode = selectMode, onSelectMode = { selectMode = it },
         shapeKind = shapeKind, onShapeKind = { shapeKind = it },
+        shapeLineStyle = shapeLineStyle, onShapeLineStyle = { shapeLineStyle = it },
         textStyle = textStyle,
         onTextStyle = { s -> textStyle = s; textEditing = textEditing?.let { it.copy(element = s.applyTo(it.element)) } },
         onTextChecklist = if (textEditing == null) null else ({
@@ -1880,6 +1889,7 @@ fun EditorScreen(
                             surface.selectTable(key, t.id)
                         }
                     },
+                    onShape = surface.selectionShape()?.let { (key, e) -> { surface.editShape(key, e.id) } },
                 )
             }
         }
@@ -2223,6 +2233,16 @@ fun EditorScreen(
         pasteOffer?.let { (where, source) ->
             val thumb = (source as? PasteSource.Ink)?.entry?.let { app.clipboard.thumbFile(it.id) }
             PasteBubble(where[0], where[1], source, thumb, onPaste = { pasteOffer = null; doPaste(where, source) }, onDismiss = { pasteOffer = null })
+        }
+
+        // A shape being changed: its bar.
+        val shapeSel = (shapeTick + viewportTick).let { surface.editedShape() }
+        if (!viewOnly && shapeSel != null) {
+            val rect = (shapeTick + viewportTick).let { surface.editedShapeScreenRect() }
+            if (rect != null) SelectionBarPlacement(rect, chrome) {
+                // Read here too, so the bar follows every change of the shape.
+                key(shapeSel.second.id) { shapeTick.let { ShapeBar(surface, shapeSel.second, palette, nightShown, onLasso = { withLasso { surface.selectObject(shapeSel.first, shapeSel.second) } }) } }
+            }
         }
 
         // A selected table: its bar (or the picked cells' bar), the + menu, the cell being typed in.

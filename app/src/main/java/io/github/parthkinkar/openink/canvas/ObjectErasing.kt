@@ -25,7 +25,8 @@ object ObjectErasing {
     fun shapeAsInk(e: ShapeElement): List<Stroke> {
         val hw = e.width / 2
         val hh = e.height / 2
-        val outlines: List<List<Pair<Float, Float>>> = when (e.shape) {
+        val rounded = e.shape == ShapeKind.RECTANGLE && e.cornerRadius > 0f
+        val outlines: List<List<Pair<Float, Float>>> = if (rounded) emptyList() else when (e.shape) {
             // Straight parts are separate strokes: Ink smooths a stroke's sharp turns, which would
             // round the corners.
             ShapeKind.LINE -> listOf(listOf(-hw to 0f, hw to 0f))
@@ -40,13 +41,18 @@ object ObjectErasing {
                 val t = 2 * Math.PI * i / 96
                 (hw * cos(t)).toFloat() to (hh * sin(t)).toFloat()
             })
+            else -> emptyList()
         }
         val style = LineStyle.entries.firstOrNull { it.name == e.lineStyle } ?: LineStyle.SOLID
-        val brush = Brushes.shapeBrush(e.strokeArgb, e.strokeWidth, style)
+        val lines = outlines.map { it to style } + when {
+            outlines.isNotEmpty() -> emptyList()
+            else -> ShapeOutlines.of(e).flatMap { o -> o.parts.map { part -> part.map { it.x to it.y } to if (o.hidden) LineStyle.DASHED else style } }
+        }
+        val brushes = lines.map { it.second }.distinct().associateWith { Brushes.shapeBrush(e.strokeArgb, e.strokeWidth, it) }
         val a = Math.toRadians(e.rotation.toDouble())
         val c = cos(a).toFloat()
         val s = sin(a).toFloat()
-        return outlines.mapNotNull { points ->
+        return lines.mapNotNull { (points, line) ->
             val batch = MutableStrokeInputBatch()
             var time = 0L
             // Dense samples (every ~2 pt), so the eraser can cut anywhere along the outline.
@@ -66,7 +72,7 @@ object ObjectErasing {
                     ))
                 }
             }
-            runCatching { Stroke(brush, batch) }.getOrNull()
+            runCatching { Stroke(brushes.getValue(line), batch) }.getOrNull()
         }
     }
 

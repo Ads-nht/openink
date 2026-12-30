@@ -40,9 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -63,6 +66,7 @@ import io.github.parthkinkar.openink.canvas.TextFont
 import io.github.parthkinkar.openink.canvas.WidthKind
 import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.model.ShapeKind
+import io.github.parthkinkar.openink.canvas.ShapeOutlines
 import io.github.parthkinkar.openink.storage.ClipEntry
 import java.util.Locale
 import kotlin.math.ceil
@@ -82,8 +86,8 @@ import kotlin.math.sqrt
 internal val CardLabelStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
 private val CardRowStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
 private val CardHintStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 11.5.sp)
-private val SmallStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-private val SmallStrong = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+internal val SmallStyle = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+internal val SmallStrong = TextStyle(fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
 
 @Composable
 internal fun CardLabel(text: String, modifier: Modifier = Modifier) {
@@ -434,15 +438,7 @@ internal fun PenCardContent(
     PressureBlock(pen.type, pen.pressure, onPressure)
     CardDivider()
     if (pen.type == PenType.BALLPOINT) {
-        CardLabel("Line style")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LineStyle.entries.forEach { s ->
-                val on = s == lineStyle
-                CardTile(on, Modifier.weight(1f).semantics { contentDescription = s.label }, height = 34.dp, radius = 10.dp, onClick = { onLineStyle(s) }) {
-                    LineStyleSample(s, if (on) Oi.colors.onPrimarySoft else Oi.colors.textMuted, width = 34.dp)
-                }
-            }
-        }
+        LineStyleTiles("Line style", lineStyle, onLineStyle)
     }
     // Its own value while sliding, so the thumb follows the finger (saving takes a moment).
     var level by remember { mutableStateOf(smoothing) }
@@ -581,10 +577,37 @@ internal fun LassoCardContent(
 
 // ---- Shapes -------------------------------------------------------------------------------------
 
-/** The shape kind's icon: drawn, so line, rectangle and ellipse match the arrow's weight. */
+/** Solid, dashed, long dashes or dots, as four tiles with a sample each. */
+@Composable
+private fun LineStyleTiles(label: String, style: LineStyle, onStyle: (LineStyle) -> Unit) {
+    CardLabel(label)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LineStyle.entries.forEach { s ->
+            val on = s == style
+            CardTile(on, Modifier.weight(1f).semantics { contentDescription = s.label }, height = 34.dp, radius = 10.dp, onClick = { onStyle(s) }) {
+                LineStyleSample(s, if (on) Oi.colors.onPrimarySoft else Oi.colors.textMuted, width = 34.dp)
+            }
+        }
+    }
+}
+
+/** The shape kind's icon: drawn like the shape itself (a graph shows its formula), so all have the same weight. */
 @Composable
 internal fun ShapeKindIcon(kind: ShapeKind, tint: Color, size: Dp = 20.dp) {
     if (kind == ShapeKind.ARROW) { SymIcon(Sym.ArrowRightAlt, size = size, tint = tint); return }
+    val formula = when (kind) {
+        ShapeKind.SINE -> "sin"
+        ShapeKind.COSINE -> "cos"
+        ShapeKind.PARABOLA -> "x²"
+        ShapeKind.CUBIC -> "x³"
+        else -> null
+    }
+    if (formula != null) {
+        // Its size follows the icon's, not the system's letter size: the space is fixed.
+        val letters = with(LocalDensity.current) { (size * 0.62f).toSp() }
+        Text(formula, style = SmallStrong.copy(fontSize = letters, lineHeight = letters), color = tint, maxLines = 1, softWrap = false)
+        return
+    }
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension
         val line = 1.6.dp.toPx()
@@ -592,52 +615,108 @@ internal fun ShapeKindIcon(kind: ShapeKind, tint: Color, size: Dp = 20.dp) {
             ShapeKind.LINE -> drawLine(tint, Offset(s * 0.2f, s * 0.25f), Offset(s * 0.8f, s * 0.75f), line, cap = StrokeCap.Round)
             ShapeKind.RECTANGLE -> drawRoundRect(tint, Offset(s * 0.14f, s * 0.2f), Size(s * 0.72f, s * 0.6f), CornerRadius(1.5.dp.toPx()), style = Stroke(line))
             ShapeKind.ELLIPSE -> drawCircle(tint, s * 0.34f, style = Stroke(line))
-            ShapeKind.ARROW -> {}
+            // Heads on two ends only: with four this small it looks like "move".
+            ShapeKind.AXES_2D -> {
+                val x = s * 0.36f
+                val y = s * 0.64f
+                val head = s * 0.13f
+                fun part(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(x1, y1), Offset(x2, y2), line, cap = StrokeCap.Round)
+                part(x, s * 0.88f, x, s * 0.12f)
+                part(s * 0.12f, y, s * 0.88f, y)
+                for (side in listOf(-head, head)) {
+                    part(x, s * 0.12f, x + side, s * 0.12f + head)
+                    part(s * 0.88f, y, s * 0.88f - head, y + side)
+                }
+            }
+            else -> {
+                val hh = if (kind in WideIcons) s * 0.26f else s * 0.38f
+                drawShapeKind(kind, tint, s * 0.38f, hh, line)
+                if (kind in ShapeOutlines.POINT_KINDS) for (o in ShapeOutlines.of(kind, s * 0.38f, hh, line)) for (q in o.parts.map { it.first() } + o.parts.last().last()) {
+                    if (kind != ShapeKind.CURVE || q == o.parts.last().last() || q == o.parts.first().first()) drawCircle(tint, line * 1.2f, center + Offset(q.x, q.y))
+                }
+            }
         }
     }
 }
 
-/** Shape kinds in the design's order: line, arrow, rectangle, ellipse. */
-internal val ShapeOrder = listOf(ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.RECTANGLE, ShapeKind.ELLIPSE)
-
-internal val ShapeKind.shortLabel get() = when (this) {
-    ShapeKind.LINE -> "Line"
-    ShapeKind.ARROW -> "Arrow"
-    ShapeKind.RECTANGLE -> "Rect"
-    ShapeKind.ELLIPSE -> "Ellipse"
+/** Draws a shape kind around the middle, in a space of 2 [hw] × 2 [hh] pixels. */
+private fun DrawScope.drawShapeKind(kind: ShapeKind, color: Color, hw: Float, hh: Float, line: Float, style: PathEffect? = null) {
+    for (o in ShapeOutlines.of(kind, hw, hh, line)) {
+        val path = Path()
+        o.parts.flatten().forEachIndexed { i, q ->
+            if (i == 0) path.moveTo(center.x + q.x, center.y + q.y) else path.lineTo(center.x + q.x, center.y + q.y)
+        }
+        if (o.closed) path.close()
+        val dashes = if (o.hidden) PathEffect.dashPathEffect(floatArrayOf(line * 0.8f, line * 1.8f)) else style
+        drawPath(path, color, style = Stroke(if (o.hidden) line * 0.75f else line, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dashes))
+    }
 }
+
+/** Kinds that look right wider than high. */
+private val WideIcons = setOf(
+    ShapeKind.TRIANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
+    ShapeKind.BLOCK_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE,
+)
+
+/** The shape kinds in the toolbar itself. */
+internal val QuickShapes = listOf(ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.RECTANGLE, ShapeKind.ELLIPSE)
+
+/** All shape kinds as the card shows them: flat ones, lines, solids, graphs, bubbles. */
+private val AllShapes = listOf(
+    ShapeKind.ELLIPSE, ShapeKind.TRIANGLE, ShapeKind.RECTANGLE, ShapeKind.DIAMOND, ShapeKind.PARALLELOGRAM, ShapeKind.TRAPEZOID,
+    ShapeKind.LINE, ShapeKind.ARROW, ShapeKind.BLOCK_ARROW, ShapeKind.CURVE, ShapeKind.POLYLINE, ShapeKind.POLYGON,
+    ShapeKind.HEXAGON, ShapeKind.PIE, ShapeKind.STAR, ShapeKind.SPHERE, ShapeKind.CONE, ShapeKind.CYLINDER,
+    ShapeKind.CUBOID, ShapeKind.PYRAMID, ShapeKind.PRISM, ShapeKind.HEMISPHERES, ShapeKind.SINE, ShapeKind.COSINE,
+    ShapeKind.AXES_2D, ShapeKind.AXES, ShapeKind.PARABOLA, ShapeKind.CUBIC, ShapeKind.BRACE, ShapeKind.ARC, ShapeKind.HEART,
+    ShapeKind.SPEECH_BOX, ShapeKind.SPEECH_BUBBLE, ShapeKind.THOUGHT,
+)
 
 @Composable
 internal fun ShapesCardContent(
     kind: ShapeKind, onKind: (ShapeKind) -> Unit,
     color: Color, night: Boolean, palette: List<Color>, paletteId: PaletteId, onColor: (Color) -> Unit,
     presets: WidthPresets, onWidths: (WidthPresets) -> Unit,
+    lineStyle: LineStyle, onLineStyle: (LineStyle) -> Unit,
 ) {
     var wheel by remember { mutableStateOf(false) }
     val shown = color.inkAt(night).visibleOn(Oi.colors.bg, Oi.colors.text)
     PreviewWell {
         Canvas(Modifier.size(104.dp, 64.dp)) {
             val w = (presets.current * 1.4f).coerceIn(1.5f, 10f).dp.toPx()
-            val s = Stroke(w, cap = StrokeCap.Round)
+            val dashes = lineStyle.dashes(w)
+            val s = Stroke(w, cap = StrokeCap.Round, pathEffect = dashes)
             when (kind) {
-                ShapeKind.LINE -> drawLine(shown, Offset(w, size.height - w), Offset(size.width - w, w), w, cap = StrokeCap.Round)
+                ShapeKind.LINE -> drawLine(shown, Offset(w, size.height - w), Offset(size.width - w, w), w, cap = StrokeCap.Round, pathEffect = dashes)
                 ShapeKind.ARROW -> {
                     val y = size.height / 2
-                    drawLine(shown, Offset(w, y), Offset(size.width - w, y), w, cap = StrokeCap.Round)
+                    drawLine(shown, Offset(w, y), Offset(size.width - w, y), w, cap = StrokeCap.Round, pathEffect = dashes)
                     drawLine(shown, Offset(size.width - w, y), Offset(size.width - 22.dp.toPx(), y - 14.dp.toPx()), w, cap = StrokeCap.Round)
                     drawLine(shown, Offset(size.width - w, y), Offset(size.width - 22.dp.toPx(), y + 14.dp.toPx()), w, cap = StrokeCap.Round)
                 }
                 ShapeKind.RECTANGLE -> drawRoundRect(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(6.dp.toPx()), style = s)
                 ShapeKind.ELLIPSE -> drawOval(shown, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = s)
+                else -> drawShapeKind(kind, shown, (size.width - w) / 2 * (if (kind in WideIcons) 1f else 0.7f), (size.height - w) / 2, w, dashes)
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShapeOrder.forEach { k ->
-            IconTile(k.shortLabel, k == kind, Modifier.weight(1f), onClick = { onKind(k) }) { tint -> ShapeKindIcon(k, tint) }
+    CardLabel(kind.label)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AllShapes.chunked(6).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { k ->
+                    CardTile(k == kind, Modifier.weight(1f).hoverName(k.label).semantics { contentDescription = k.label }, height = 44.dp, radius = 12.dp, onClick = { onKind(k) }) {
+                        ShapeKindIcon(k, if (k == kind) Oi.colors.onPrimarySoft else Oi.colors.text, 24.dp)
+                    }
+                }
+                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
+    if (kind in ShapeOutlines.POINT_KINDS) {
+        CardHint("Drag to draw the first line, then tap where each next point goes. Tap the last point again to finish.")
+    }
     WidthBlock("Stroke width", WidthKind.SHAPE, presets, showPresets = false, onChange = onWidths)
+    LineStyleTiles("Line type", lineStyle, onLineStyle)
     CardLabel("Colour")
     CardColours(palette, color, night, onPick = onColor, onWheel = { wheel = true }, edit = paletteId)
     if (wheel) ColorPickerDialog(initial = color.inkAt(night), onPick = { onColor(it.pickedAt(night)) }, onDismiss = { wheel = false })

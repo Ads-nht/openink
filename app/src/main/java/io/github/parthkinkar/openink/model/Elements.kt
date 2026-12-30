@@ -86,11 +86,25 @@ data class TextElement(
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
 
-enum class ShapeKind { RECTANGLE, ELLIPSE, LINE, ARROW }
+/** What a [ShapeElement] is. Saved by name: never rename one. The lines of each are in canvas/ShapeOutlines.kt. */
+enum class ShapeKind(val label: String) {
+    RECTANGLE("Rectangle"), ELLIPSE("Ellipse"), LINE("Line"), ARROW("Arrow"),
+    TRIANGLE("Triangle"), DIAMOND("Diamond"), PARALLELOGRAM("Parallelogram"), TRAPEZOID("Trapezoid"),
+    BLOCK_ARROW("Block arrow"), CURVE("Curve"), POLYLINE("Connected lines"), POLYGON("Polygon"),
+    HEXAGON("Hexagon"), PIE("Pie"), STAR("Star"), SPHERE("Sphere"), CONE("Cone"), CYLINDER("Cylinder"),
+    CUBOID("Box"), PYRAMID("Pyramid"), PRISM("Prism"), HEMISPHERES("Half spheres"),
+    SINE("Sine curve"), COSINE("Cosine curve"), AXES("3D axes"), PARABOLA("Parabola"), CUBIC("Cubic curve"),
+    BRACE("Brace"), ARC("Arc"), HEART("Heart"), SPEECH_BOX("Speech box"), SPEECH_BUBBLE("Speech bubble"), THOUGHT("Thought bubble"),
+    AXES_2D("2D axes"),
+}
 
 /**
  * A clean geometric shape. LINE and ARROW run from the left-middle to the right-middle of the box
  * (rotate the box to angle them). [lineStyle] is a LineStyle name (SOLID, DASHED, LONG_DASH, DOTTED).
+ * [points] are what the user can pull a shape by: for most kinds its corners, x, y, x, y… as fractions
+ * of the box (0 = centre, ±0.5 = edge), for some a few numbers of their own (see ShapeOutlines). Empty
+ * = the kind's usual look. They don't depend on the size, so resizing leaves them as they are.
+ * [mirrored] = drawn flipped left to right. [cornerRadius] rounds a RECTANGLE, in points.
  */
 data class ShapeElement(
     override val id: String,
@@ -102,9 +116,15 @@ data class ShapeElement(
     val strokeWidth: Float,
     val fillArgb: Int?,
     val lineStyle: String = "SOLID",
+    val points: List<Float> = emptyList(),
+    val mirrored: Boolean = false,
+    val cornerRadius: Float = 0f,
 ) : Element() {
     override fun placed(cx: Float, cy: Float, width: Float, height: Float, rotation: Float) =
-        copy(cx = cx, cy = cy, width = width, height = height, rotation = rotation, strokeWidth = strokeWidth * scaleOf(width))
+        copy(
+            cx = cx, cy = cy, width = width, height = height, rotation = rotation,
+            strokeWidth = strokeWidth * scaleOf(width), cornerRadius = cornerRadius * scaleOf(width),
+        )
 
     private fun scaleOf(newWidth: Float) = if (width > 0f) newWidth / width else 1f
 }
