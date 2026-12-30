@@ -39,7 +39,9 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 
 ## Devir (31 Aralık 2026)
 
-İlk ajan burada bıraktı, işi yeni ajan sürdürüyor. Yarım kalmış kod yok; hepsi `windows` dalında.
+İlk ajan burada bıraktı, işi yeni ajan sürdürüyor. `windows` dalı 0.2.0 sürümüdür ve çalışır.
+Şablonlar ve sayfa düzenleyici yazıldı ama birleştirilmedi: `is/sablonlar` dalı,
+`ortak/isler/2026-12-31-sablonlar-ve-sayfalar.md` kartı.
 
 **İlk yapılacak: gerçek tabletle deneme.** Hiçbir şey VEIKK S640 ile denenmedi. Kullanıcıyla birlikte bak:
 
@@ -57,6 +59,7 @@ aktarmada kaydetme penceresi; görev ekleme ve düzenleme.
 
 Kimin hangi işi yaptığı: `ortak/isler/`. `OZELLIKLER.md` 1-5. bölümler, sonra 6. Önerilen sıra:
 
+0. **`is/sablonlar` dalını birleştir**; ne kadar beklerse o kadar zorlaşır.
 1. **Nesne altyapısı** (`ortak/isler/2026-12-31-nesne-altyapisi.md`): resim, metin, şekil, tablo, yapışkan
    not ve bandın ortak temeli. En önemlisi bu, birçok özellik bunu bekliyor.
 2. Üstüne sırayla: şekiller, metin kutusu, resim, yapışkan not, tablo, bant.

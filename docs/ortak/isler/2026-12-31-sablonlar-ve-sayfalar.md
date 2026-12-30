@@ -1,9 +1,9 @@
 # Kâğıt şablonları ve sayfa düzenleyici
 
-- **Durum:** sürüyor
+- **Durum:** kod yazıldı, birleştirilmeyi bekliyor; alınabilir
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
-- **Dal:** yerelde `templates`, bitince `windows`'a birleşecek
-- **Başladı / son güncelleme:** 2026-12-31 00:35 / 2026-12-31 01:20
+- **Dal:** `is/sablonlar`
+- **Başladı / son güncelleme:** 2026-12-31 00:35 / 2026-12-31 01:40
 
 ## Ne yapılıyor
 
@@ -24,6 +24,16 @@
 
 ## Ne değişti
 
-Henüz bitmedi.
+18 şablon, şablon düzenleyici, kendi şablonların ve sayfa düzenleyici `is/sablonlar` dalında. Dal kendi
+başına derlenip sınanıyor, ama dışa aktarma ve görevlerden **önceki** sürümden ayrıldı.
+
+**Alacak olana, ilk iş bu olsun:**
+
+1. `git switch -c is/sablonlar-birlestir origin/is/sablonlar`, sonra `git merge origin/windows`.
+2. Çakışan dosyalar: `Cargo.toml`, `Cargo.lock`, `main.rs`, `dialogs.rs`, `library_ui.rs`, `editor_ui.rs`,
+   `editor_ui/debug.rs`. Hepsinde iki taraf da yeni satır eklemiş, ikisini de koru.
+3. `export.rs` içindeki `paper_marks` kendi 4 desenini taşıyor. Onu kaldırıp `templates.rs`'i kullan ki 18
+   şablon PDF ve PNG'de de çıksın; renk, daire ve yazı parçaları da çizilmeli.
+4. Sınamalar geçince ekranlara bak: şablon penceresi, sayfa düzenleyici, yeni defter penceresi.
 
 ## Sorular ve cevaplar

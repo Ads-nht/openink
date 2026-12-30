@@ -31,6 +31,6 @@ Henüz başlamadı.
 Alacak olana öneri: önce `canvas.rs` içindeki `Undo::Strokes`, `Selection` ve `finish`'i oku; nesneler de
 aynı seçim ve geri alma yolundan geçmeli. `templates.rs` içindeki çizim parçaları (`Mark`) hem ekranda hem
 dışa aktarmada kullanılıyor, nesneler için onu genişletmek ikinci bir çizim dili kurmaktan iyidir.
-Resim çözmek için `image` kütüphanesi zaten projede.
+Resim çözmek için `image` kütüphanesi de o dalda. İkisi için önce `is/sablonlar` birleşmeli.
 
 ## Sorular ve cevaplar
