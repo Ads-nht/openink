@@ -27,6 +27,15 @@ pub struct Settings {
     pub tools: Tools,
     /// The editor's settings bar under the tools is folded away.
     pub tool_bar_closed: bool,
+    pub sort: library_ui::Sort,
+    pub list_view: bool,
+    pub sidebar_folded: bool,
+    /// All notebooks is grouped by folder.
+    pub group_by_folder: bool,
+    /// Notebooks in the order they were opened, newest first.
+    pub recent: Vec<Id>,
+    /// The look chosen for the last new notebook.
+    pub new_style: Option<model::PageStyle>,
 }
 
 /// What the screens may use and change. Set `library_changed` after changing `library`.
