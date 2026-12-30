@@ -30,6 +30,16 @@ birebir alıp motoru yeniden yazıyoruz. Baktığımız sürüm: `36e070a` (31 A
 
 İstenmeyenler: yapay zekâ özeti ve açıklaması. Android tabletle ortak `.openink` dosyası gerekmiyor.
 
+## Git: önce bunu bil
+
+Ayrıntı ve komutlar: `docs/GIT.md`. İlk pull, push ya da pull request'ten önce oku.
+
+- Bütün iş `Ads-nht/openink` deposunun **`windows`** dalında. `main` Android sürümüdür, dokunma.
+- İşe başlamadan `git switch windows` ve `git pull --ff-only`, sonra kendi dalını aç.
+- Pull request hedefi her zaman `Ads-nht/openink`, dal `windows`. Özgün projeye
+  (`Parth-Kinkar/openink`) asla açma; GitHub onu kendiliğinden seçebilir.
+- `windows` dalında "Sync fork" ile commit'leri atma, force push yapma.
+
 ## Kurulum ve çalıştırma
 
 Gerekenler: Windows 11 ve [Rust](https://rustup.rs) (sürüm 1.100 ile yazıldı). GNU araç zinciri

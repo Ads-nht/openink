@@ -34,7 +34,11 @@ Notes are kept in `%LOCALAPPDATA%\Openink`.
 ## Working on it
 
 Start with [AGENTS.md](AGENTS.md) (architecture and rules) and [docs/DURUM.md](docs/DURUM.md) (where
-things stand). Both are in Turkish.
+things stand). [docs/GIT.md](docs/GIT.md) says how to pull, branch and send changes. All three are in
+Turkish.
+
+In short: work happens on the `windows` branch of this fork, and pull requests go there. `main` only
+mirrors the Android app. Please don't open pull requests for this port in the original repository.
 
 ## Licence
 
