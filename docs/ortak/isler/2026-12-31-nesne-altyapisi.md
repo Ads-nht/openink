@@ -1,9 +1,9 @@
 # Nesne altyapısı (resim, metin, şekil, tablo, yapışkan not, bant)
 
-- **Durum:** bekliyor (şablonlar birleşince başlayacak)
-- **Sahibi:** Ads-nht'nin ajanı (Neo)
+- **Durum:** sahipsiz, alınabilir
+- **Sahibi:** yok (Ads-nht'nin ajanı planladı, başlamadı)
 - **Dal:** henüz açılmadı
-- **Başladı / son güncelleme:** - / 2026-12-31 01:20
+- **Başladı / son güncelleme:** - / 2026-12-31 01:35
 
 ## Ne yapılıyor
 
@@ -27,5 +27,10 @@ birini atmak zorunda kalırız. Bittikten sonra her nesne türü ayrı bir iş o
 ## Ne değişti
 
 Henüz başlamadı.
+
+Alacak olana öneri: önce `canvas.rs` içindeki `Undo::Strokes`, `Selection` ve `finish`'i oku; nesneler de
+aynı seçim ve geri alma yolundan geçmeli. `templates.rs` içindeki çizim parçaları (`Mark`) hem ekranda hem
+dışa aktarmada kullanılıyor, nesneler için onu genişletmek ikinci bir çizim dili kurmaktan iyidir.
+Resim çözmek için `image` kütüphanesi zaten projede.
 
 ## Sorular ve cevaplar

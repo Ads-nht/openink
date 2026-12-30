@@ -37,13 +37,36 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 - `StorageFile::GetFileFromPathAsync` yalnız ters bölülü tam yol kabul eder.
 - Çalışan `openink.exe` varken derleme "Erişim engellendi" der; önce uygulamayı kapat.
 
+## Devir (31 Aralık 2026)
+
+İlk ajan burada bıraktı, işi yeni ajan sürdürüyor. Yarım kalmış kod yok; hepsi `windows` dalında.
+
+**İlk yapılacak: gerçek tabletle deneme.** Hiçbir şey VEIKK S640 ile denenmedi. Kullanıcıyla birlikte bak:
+
+1. Kalem yaklaşınca yalnız halka mı görünüyor, fare oku ya da Windows'un kendi noktası çıkıyor mu?
+2. Bastırdıkça çizgi kalınlaşıyor mu, hafif dokunuşta kopuyor mu?
+3. Yan tuş basılıyken siliyor mu, kalkınca kaleme dönüyor mu?
+4. Çizgi kalemin gerisinde kalıyor mu? (Gecikme hissediliyorsa önce `gpu.rs` ve ekran eşitlemesi.)
+5. VEIKK sürücüsü kuruluyken ve değilken aynı mı?
+
+**Sonra elle tıklama turu.** Ekranlara yalnız görüntü alarak bakıldı. Kütüphanede defter ve klasör açma,
+yeniden adlandırma, silme; defterde menüler ve kartlar; PDF seçme penceresi, sürükle bırak; dışa
+aktarmada kaydetme penceresi; görev ekleme ve düzenleme.
+
 ## Sıradaki işler
 
-Kimin hangi işi yaptığı: `ortak/isler/`.
+Kimin hangi işi yaptığı: `ortak/isler/`. `OZELLIKLER.md` 1-5. bölümler, sonra 6. Önerilen sıra:
 
-`OZELLIKLER.md` 1-5. bölümler, sonra 6. Sıra:
+1. **Nesne altyapısı** (`ortak/isler/2026-12-31-nesne-altyapisi.md`): resim, metin, şekil, tablo, yapışkan
+   not ve bandın ortak temeli. En önemlisi bu, birçok özellik bunu bekliyor.
+2. Üstüne sırayla: şekiller, metin kutusu, resim, yapışkan not, tablo, bant.
+3. Bağımsız küçük işler: düz çizgi ve titreme düzeltme, karalayarak silme, kementte boyut ve döndürme,
+   gece modu, sekmeler, odak sayacı, cetvel, lazer.
 
-1. Nesne altyapısı: kementle seçilen, taşınan, silinen ve kaydedilen resim, metin, şekil, tablo, not.
-2. Kalan kâğıt şablonları ve sayfa düzenleyici (yazılıyor).
-3. Odak sayacı. Görevlerin kementten ve sayfadaki onay kutularından gelen kısmı nesne altyapısını bekliyor.
-4. Sekmeler, yan yana, gece modu.
+## Yeni sürüm yayımlama
+
+1. `Cargo.toml` içindeki sürümü artır, `cargo test`, sonra `cargo build --release`.
+2. `target\release\openink.exe`'yi temiz bir klasörde aç: bir defter, bir PDF, kapanış.
+3. Zip'e `Openink.exe`, `LICENSE` ve kısa bir kullanım notu koy. GPL gereği kaynak koda bağlantı ver.
+4. GitHub'da `Ads-nht/openink` > Releases > Draft a new release: etiket `vX.Y.Z`, hedef dal `windows`.
+   Yayımlamak herkese açıktır, kullanıcıya sormadan yapma.
