@@ -59,7 +59,7 @@ Nothing is sent to Google by Openink unless you connect Drive in Settings.
 
 - Openink asks only for the `drive.file` permission: it can see and change only the files it
   created itself, not the rest of your Drive.
-- It stores your notebooks, your to-do list, your own page templates, the fonts you added, the key terms you hid in the graph, the notebooks' imported files and a PDF copy of each in an "Openink" folder in
+- It stores your notebooks, your to-do list, your own page templates, the fonts you added, the key terms you hid in the graph, your focus sessions (see "Focus stats"), the notebooks' imported files and a PDF copy of each in an "Openink" folder in
   **your own** Drive, and reads them back to sync your devices.
   Recordings: their names, dates, lengths and bookmarks are part of the notebook; the sound itself is stored
   there only with **Sync recordings** on.
@@ -170,6 +170,14 @@ Searching for a feature stays on your tablet.
 
 Settings → About → Support Openink on Ko-fi, and the pop-up shown once after an update, open the developer's page on
 ko-fi.com in your browser, only when you tap them. Openink sends nothing itself; what you do there is under Ko-fi's own privacy policy.
+
+## Focus stats
+
+When you use the focus timer, Openink keeps each session on the tablet: when it started and ended,
+how long it was, how long each notebook was open during it, and the linked task. They stay until you
+delete them on the stats page or remove the app's data. They leave the tablet only through Google
+Drive sync, if you turned it on, or when you copy or share them yourself. Notebooks and tasks are
+stored by an internal number, not by name.
 
 ## Focus sound downloads (on request)
 

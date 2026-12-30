@@ -76,7 +76,7 @@ is about 47 MB; AI models are separate, optional downloads.
   lines show when it lines up with something else, or is exactly as wide as high
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
-  background. Pull a side to make the box wider or narrower and the words wrap again. Set the space
+  background. Tap a box with a finger to go on typing, whatever tool you hold. Pull a side to make it wider or narrower and the words wrap again. Set the space
   between lines, words and letters, let the text stand on the paper's lines, grid or dots, and add
   your own fonts (`.ttf`, `.otf`), which work in tables too. **Google Fonts** has almost 2,000 free ones: search
   them, see your own words in each, and download the ones you like for use offline (Settings → Fonts)
@@ -249,6 +249,12 @@ is about 47 MB; AI models are separate, optional downloads.
   forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
+- **Focus stats** (**Stats** at the top of Home or on the timer card, or Settings → Focus): your focus time today, this
+  week, this month and in total, a streak, a calendar with a stronger colour for more focus time, a
+  chart per week or month, and the time per notebook and linked task. Tap a day for its sessions,
+  delete one, or add time you studied away from the tablet. Optional daily goal; copy or share a
+  day, week or month as text for a journal. Stopping early keeps the time, but isn't a session.
+  Works offline, and syncs through your own Drive if you use it
 - **Links and graph**: link anything you pick with the lasso, or a text box, to a page or a place in this notebook, to
   another notebook, or to a web or email address; a tap anywhere on it opens the link, with a way back, and holding it changes or removes the link. Links to pages and
   addresses also work in an exported PDF. The library's **Graph** page draws your notebooks and

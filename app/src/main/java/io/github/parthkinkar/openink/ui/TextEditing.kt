@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -193,35 +195,47 @@ fun TextEditOverlay(
                 transformOrigin = TransformOrigin(0.5f, 0f)
             },
     ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            textStyle = style,
-            visualTransformation = remember(e.wordSpacing, e.letterSpacing) { if (e.wordSpacing == 0f) VisualTransformation.None else WordSpaces((e.letterSpacing + e.wordSpacing).em) },
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier = Modifier
-                .padding(horizontal = SideHandle)
-                .width(boxWidth)
-                .background(e.backgroundArgb?.let { Color(it).fillAt(night) } ?: Color.Transparent)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
-                .padding(with(density) { (TextMeasure.PAD * scale).toDp() })
-                .focusRequester(focus),
-        )
-        SideHandle(-1, e, scale, onWidth, Modifier.align(Alignment.CenterStart))
-        SideHandle(1, e, scale, onWidth, Modifier.align(Alignment.CenterEnd))
+        // Clipped, or Android's handwriting takes the pen up to 40 dp above and below the box too.
+        Box(Modifier.padding(horizontal = SideHandle).clipToBounds()) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                textStyle = style,
+                visualTransformation = remember(e.wordSpacing, e.letterSpacing) { if (e.wordSpacing == 0f) VisualTransformation.None else WordSpaces((e.letterSpacing + e.wordSpacing).em) },
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .width(boxWidth)
+                    .background(e.backgroundArgb?.let { Color(it).fillAt(night) } ?: Color.Transparent)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+                    .padding(with(density) { (TextMeasure.PAD * scale).toDp() })
+                    .focusRequester(focus),
+            )
+        }
+        Box(Modifier.matchParentSize()) {
+            SideHandle(-1, e, scale, onWidth, Modifier.align(Alignment.CenterStart))
+            SideHandle(1, e, scale, onWidth, Modifier.align(Alignment.CenterEnd))
+        }
     }
 }
 
 /** Room beside the box being typed in for the handles that change its width. */
 private val SideHandle = 24.dp
+/** How far a handle reaches into the box: a pen that lands there would otherwise write letters (Android's handwriting). */
+private val SideHandleInside = 8.dp
 
+/** The whole side of the box can be pulled; the grip shows its middle. */
 @Composable
 private fun SideHandle(side: Int, element: TextElement, pxPerPt: Float, onWidth: (Int, Float) -> Unit, modifier: Modifier) {
     val now by rememberUpdatedState(element)
     val change by rememberUpdatedState(onWidth)
     val scale by rememberUpdatedState(pxPerPt)
     Box(
-        modifier.size(SideHandle, 44.dp).semantics { contentDescription = if (side < 0) "Left side of the text box" else "Right side of the text box" }
+        modifier.width(SideHandle + SideHandleInside).layout { handle, given ->
+            // As high as the box, and over its edges if that's too little for a finger.
+            val h = maxOf(given.maxHeight, 44.dp.roundToPx())
+            val placed = handle.measure(given.copy(minHeight = h, maxHeight = h))
+            layout(placed.width, given.maxHeight) { placed.place(0, (given.maxHeight - h) / 2) }
+        }.semantics { contentDescription = if (side < 0) "Left side of the text box" else "Right side of the text box" }
             .pointerInput(side) {
                 var wanted = 0f
                 detectDragGestures(onDragStart = { wanted = now.width }) { e, by ->
@@ -233,7 +247,7 @@ private fun SideHandle(side: Int, element: TextElement, pxPerPt: Float, onWidth:
         contentAlignment = if (side < 0) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Box(
-            Modifier.offset(x = 3.5.dp * -side).size(7.dp, 20.dp).background(Color.White, CircleShape)
+            Modifier.offset(x = (3.5.dp - SideHandleInside) * -side).size(7.dp, 20.dp).background(Color.White, CircleShape)
                 .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
         )
     }

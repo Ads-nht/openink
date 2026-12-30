@@ -523,7 +523,7 @@ private fun SettingsPortraitDetailPage(
 private fun DetailHeader(category: SettingsCategory, showBack: Boolean, onBack: () -> Unit) {
     val c = Oi.colors
     val app = LocalContext.current.applicationContext as OpeninkApp
-    val focusLog by app.focus.log.collectAsState()
+    val focusLog by app.focus.history.collectAsState()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (showBack) {
             Box(
@@ -612,7 +612,7 @@ private fun CategoryBody(
         }
         SettingsCategory.FOCUS -> {
             Box(Modifier.flashScrollTarget(highlightedId?.startsWith("focus_") == true)) {
-                FocusSettingsWired()
+                FocusSettingsWired(highlightStats = highlightedId == "focus_stats")
             }
         }
         SettingsCategory.STORAGE_PRIVACY -> {
@@ -750,7 +750,7 @@ private fun rememberCategoryMetas(settings: AppSettings): List<SettingsCategoryM
     val drive by app.sync.status.collectAsState()
     val todoist by app.todoist.status.collectAsState()
     val focus by app.focus.settings.collectAsState()
-    val focusLog by app.focus.log.collectAsState()
+    val focusLog by app.focus.history.collectAsState()
     val models by app.models.state.collectAsState()
     val cloud by app.cloud.state.collectAsState()
     val hwState by app.ai.state.collectAsState()
@@ -921,6 +921,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("ai_cloud", "Claude and Gemini API keys", "AI › Cloud AI", SettingsCategory.AI, "anthropic google key picture"),
     SettingsSearchEntry("drive_sync", "Google Drive backup", "Google Drive", SettingsCategory.DRIVE, "connect sync pdf copies quality template dpi audio recordings"),
     SettingsSearchEntry("todo_sync", "Sync tasks with Todoist", "To-do", SettingsCategory.TODO, "token project none disconnect"),
+    SettingsSearchEntry("focus_stats", "Focus stats", "Focus", SettingsCategory.FOCUS, "study time calendar streak daily goal history chart"),
     SettingsSearchEntry("focus_length", "Focus length", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),
     SettingsSearchEntry("focus_short_break", "Short break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes"),
     SettingsSearchEntry("focus_long_break", "Long break", "Focus › Durations", SettingsCategory.FOCUS, "timer minutes interval"),
