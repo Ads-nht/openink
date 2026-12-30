@@ -52,7 +52,8 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
   eraser (it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
-  can edit (the pencil beside the colours: remove, add or replace them).
+  can edit (the pencil beside the colours: remove, add or replace them). You choose what the eraser removes, such as
+  ink only or only the highlighter; tables, pictures and sticky notes are safe until you switch them on.
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Four pens**: ballpoint, fountain (pressure and speed shape the line), calligraphy (a flat nib whose
   angle you set) and brush (from hair-thin to very thick). Each keeps its own colour, widths and pressure sensitivity, and
@@ -73,9 +74,9 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Text boxes typed right on the page**: draw a box and type (or write into it with the
   stylus), with fonts, any size, bold, italic, underline, strikethrough, alignment, colour and
   background
-- **Lasso** (freehand or rectangle): move, resize, rotate (with a live slider), flip horizontally or
+- **Lasso** (freehand or rectangle; with **Select on touch** it picks everything it so much as touches): move, resize, rotate (with a live slider), flip horizontally or
   vertically (typed text stays readable), duplicate, recolour, change thickness, pen or line style
-  (dashed, dotted), copy, cut, paste, delete, screenshot. A short bar beside what you picked, with similar actions grouped in small menus
+  (dashed, dotted), copy, cut, paste, delete, screenshot. It can pick only some kinds of things, such as only handwriting. A short bar beside what you picked, with similar actions grouped in small menus
 - **Tidy up handwriting**: lasso your writing and pick Writing → Tidy up. Sloping lines become level, words get
   about the same size and even gaps, and lines sit on the paper's ruled or grid lines. A slider sets
   how much, from as you wrote it to fully tidy. Your letters keep their own shapes

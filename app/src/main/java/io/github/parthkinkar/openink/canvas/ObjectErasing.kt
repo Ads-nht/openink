@@ -20,6 +20,7 @@ import kotlin.math.sin
  * - Text loses only the words the eraser touches ([eraseWords]).
  */
 object ObjectErasing {
+    private const val SAMPLE_MS = 12L
 
     /** The shape's outline as ink strokes (an arrow is two: the line and its head). */
     fun shapeAsInk(e: ShapeElement): List<Stroke> {
@@ -55,6 +56,7 @@ object ObjectErasing {
         return lines.mapNotNull { (points, line) ->
             val batch = MutableStrokeInputBatch()
             var time = 0L
+            // Ink evens out what lies close in time: samples too quick after one another flatten the curves.
             // Dense samples (every ~2 pt), so the eraser can cut anywhere along the outline.
             for (k in 0 until points.size - 1) {
                 val (x0, y0) = points[k]
@@ -67,7 +69,7 @@ object ObjectErasing {
                     batch.add(StrokeInput.create(
                         x = e.cx + lx * c - ly * s,
                         y = e.cy + lx * s + ly * c,
-                        elapsedTimeMillis = time++,
+                        elapsedTimeMillis = time.also { time += SAMPLE_MS },
                         toolType = InputToolType.TOUCH,
                     ))
                 }
