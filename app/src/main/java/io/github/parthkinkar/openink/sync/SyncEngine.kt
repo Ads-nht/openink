@@ -10,6 +10,7 @@ import io.github.parthkinkar.openink.storage.NotebookStore
 import io.github.parthkinkar.openink.storage.NotebookZip
 import io.github.parthkinkar.openink.storage.DiskDispatcher
 import io.github.parthkinkar.openink.storage.afterSaves
+import io.github.parthkinkar.openink.focus.FocusHistory
 import io.github.parthkinkar.openink.graph.GraphStore
 import io.github.parthkinkar.openink.storage.LibraryRepository
 import io.github.parthkinkar.openink.storage.TaskStore
@@ -138,6 +139,7 @@ class SyncEngine(
         pushLibrary(drive)
         syncTasks(drive, dataFiles.firstOrNull { it.props[KIND] == "tasks" })
         syncGraph(drive, dataFiles.firstOrNull { it.props[KIND] == "graph" })
+        syncFocus(drive, dataFiles.firstOrNull { it.props[KIND] == "focus" })
         syncTemplates(drive, dataFiles)
         syncFonts(drive, dataFiles)
 
@@ -322,6 +324,29 @@ class SyncEngine(
             tmp.delete()
             st.graphMd5 = uploaded.md5
             st.pushedGraphRev = current.rev
+            save()
+        }
+    }
+
+    /** The focus sessions of all tablets: one `focus_history.json` in the data folder, merged like the to-do list. */
+    private suspend fun syncFocus(drive: DriveApi, remote: DriveApi.DFile?) {
+        val focus = app.focus
+        if (remote != null && remote.md5 != st.focusMd5) {
+            val parsed = FocusHistory.from(JSONObject(drive.downloadText(remote.id)))
+            withContext(Dispatchers.Main) { focus.mergeHistory(parsed) }
+            st.focusMd5 = remote.md5
+            val now = focus.history.value
+            if (now.sameAs(parsed)) st.pushedFocusRev = now.rev
+            save()
+        }
+        val current = focus.history.value
+        if (remote == null && current.isEmpty) return
+        if (remote == null || current.rev != st.pushedFocusRev) {
+            val tmp = temp("focus_history.json").apply { writeText(current.json().toString()) }
+            val uploaded = drive.upload(tmp, "focus_history.json", "application/json", st.dataId!!, mapOf(KIND to "focus"), remote?.id)
+            tmp.delete()
+            st.focusMd5 = uploaded.md5
+            st.pushedFocusRev = current.rev
             save()
         }
     }

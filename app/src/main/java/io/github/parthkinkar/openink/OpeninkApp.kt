@@ -147,6 +147,7 @@ class OpeninkApp : Application() {
         }
         io.github.parthkinkar.openink.tasks.TaskReminders.schedule(this, tasks.state.value)
         focus = io.github.parthkinkar.openink.focus.FocusManager(this, appScope)
+        focus.onHistoryChanged = { sync.requestSync(SyncManager.EDIT_DELAY_MS) }
         recordings = io.github.parthkinkar.openink.audio.RecordingManager(this, appScope)
         recordings.recover()
         notesFolder = io.github.parthkinkar.openink.folder.NotesFolderManager(this, appScope)
