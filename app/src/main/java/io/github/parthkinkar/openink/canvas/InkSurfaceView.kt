@@ -51,6 +51,7 @@ import io.github.parthkinkar.openink.model.PassageLink
 import io.github.parthkinkar.openink.model.StickyElement
 import io.github.parthkinkar.openink.model.TableElement
 import io.github.parthkinkar.openink.model.assetFiles
+import io.github.parthkinkar.openink.model.leadingTo
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.model.Paper
 import java.util.Collections
@@ -97,7 +98,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     )
 
     /** Strokes and objects removed from / added to one region by one action. */
-    protected class RegionChange(
+    protected data class RegionChange(
         val key: String,
         val removed: List<Stroke>,
         val added: List<Stroke>,
@@ -1904,7 +1905,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val (r, e) = openNoteAt(x, y) ?: return false
         // What lies on the note comes first: a tape, the ruler, ticks, link badges, checklist boxes.
         if (tapeTarget != null || atRuler(x, y) || referenceAt(x, y, 0f) != null) return false
-        if (taskMarkAt(x, y) != null || linkMarkAt(x, y) != null || checklistAt(x, y) != null) return false
+        if (taskMarkAt(x, y) != null || linkMarkAt(x, y, pen = stylus) != null || checklistAt(x, y) != null) return false
         stopFling()
         if (stylus) { onPenSeen(); lastStylusTime = event.eventTime }
         removeCallbacks(longPress)
@@ -2831,11 +2832,16 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     cancelLasso()
                     if (!cancelled) tapTape(event)
                 } else {
-                    // A still tap on a shape is for changing it.
+                    // A still tap on something linked opens it, unless the tap only let go of a selection. One on a shape is for changing it.
                     val still = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
                         (0 until lassoCount).all { hypot(lassoXs[it] - gestureStartX, lassoYs[it] - gestureStartY) * scale <= TOUCH_SLOP_DP * density }
-                    val shape = if (still && !cancelled) shapeAt(toDocX(event.x), toDocY(event.y)) else null
-                    if (shape != null) { cancelLasso(); editShape(shape.first, shape.second.id) } else endLasso()
+                    val link = if (still && !cancelled && !lassoLetsGo) linkMarkAt(event.x, event.y) ?: linkedAt(event.x, event.y) else null
+                    val shape = if (still && !cancelled && link == null) shapeAt(toDocX(event.x), toDocY(event.y)) else null
+                    when {
+                        link != null -> { cancelLasso(); onLinkMarkTap(link.first, link.second, event.x, event.y) }
+                        shape != null -> { cancelLasso(); editShape(shape.first, shape.second.id) }
+                        else -> endLasso()
+                    }
                 }
             }
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
@@ -2950,6 +2956,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var anchorY = 0f
     private var startDistance = 1f
     private var gestureMoved = false
+    /** The lasso gesture began with something selected. */
+    private var lassoLetsGo = false
 
     /** Subclasses skip these while drawing; the selection overlay draws them instead. */
     protected fun isHidden(stroke: Stroke) = hidden.isNotEmpty() && stroke in hidden
@@ -3071,6 +3079,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         gestureStartX = toDocX(x)
         gestureStartY = toDocY(y)
         gestureMoved = false
+        lassoLetsGo = selection.isNotEmpty()
 
         if (selection.isNotEmpty()) {
             val handle = hitHandle(x, y)
@@ -3336,6 +3345,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val shift = Matrix().apply { setTranslate(DUPLICATE_OFFSET_PT, DUPLICATE_OFFSET_PT) }
         val changes = ChangeSet()
         val copies = ArrayList<Selected>(selection.size)
+        val ids = newIds(selection.mapNotNull { it.element })
         val r = RectF()
         val center = FloatArray(2)
         for (item in selection) {
@@ -3345,12 +3355,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             val to = regionForNewStroke(center[0], center[1]) ?: from
             item.stroke?.let { s ->
                 val copy = SelectionMath.transformed(s, from.originX, from.originY, shift, 1f, to.originX, to.originY) ?: return@let
+                adopt(copy, ids)
                 to.strokes.add(copy)
                 changes.add(to.key, copy)
                 copies += Selected(to.key, stroke = copy)
             }
             item.element?.let { e ->
-                val copy = ElementGeometry.transformed(e, from.originX, from.originY, shift, to.originX, to.originY).withNewId()
+                val copy = ElementGeometry.transformed(e, from.originX, from.originY, shift, to.originX, to.originY).renewed(ids)
                 to.elements.add(copy)
                 changes.addElement(to.key, copy)
                 copies += Selected(to.key, element = copy)
@@ -3819,6 +3830,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         importClipboardAssets()
         val changes = ChangeSet()
         val pasted = ArrayList<Selected>()
+        val ids = newIds(InkClipboard.elements)
         val r = RectF()
         val center = FloatArray(2)
         for (stroke in InkClipboard.strokes) {
@@ -3827,6 +3839,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             place.mapPoints(center)
             val to = regionForNewStroke(center[0], center[1]) ?: continue
             val placed = SelectionMath.transformed(stroke, 0f, 0f, place, 1f, to.originX, to.originY) ?: continue
+            adopt(placed, ids)
             to.strokes.add(placed)
             changes.add(to.key, placed)
             pasted += Selected(to.key, stroke = placed)
@@ -3836,7 +3849,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             place.mapPoints(center)
             val to = regionForNewStroke(center[0], center[1]) ?: continue
             // A pasted object is a new object: give it a new id.
-            val placed = ElementGeometry.transformed(element, 0f, 0f, place, to.originX, to.originY).withNewId()
+            val placed = ElementGeometry.transformed(element, 0f, 0f, place, to.originX, to.originY).renewed(ids)
             to.elements.add(placed)
             changes.addElement(to.key, placed)
             pasted += Selected(to.key, element = placed)
@@ -4273,10 +4286,111 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return to.key to mark.id
     }
 
-    // ---- Links to other notes ---------------------------------------------------------------------
+    // ---- Links ------------------------------------------------------------------------------------
 
-    /** What a link badge is put beside: an area in document coordinates and the badge's size. */
-    class LinkAnchor(val area: RectF, val markSize: Float)
+    /**
+     * What a link is made from: an area in document coordinates, the badge's size, and the ink (with
+     * its region) and objects it belongs to.
+     */
+    class LinkAnchor(val area: RectF, val markSize: Float, internal val ink: List<Pair<String, Stroke>> = emptyList(), internal val objects: Set<String> = emptySet())
+
+    /** The part of an object a link's box covers (document coordinates): a text box only as far as its words go. */
+    private fun linkedArea(e: Element, region: RegionAccess): LinkBox {
+        val r = RectF()
+        ElementGeometry.bounds(e, region.originX, region.originY, r)
+        if (e is TextElement && e.rotation == 0f) r.right = minOf(r.right, region.originX + e.cx - e.width / 2 + TextMeasure.textRight(e))
+        return LinkBox(r.left, r.top, r.right, r.bottom)
+    }
+
+    /**
+     * Badges whose ink or objects changed in a step that is being recorded: moved to what is left of
+     * them, or removed with the last of it, as part of the same step ([LinkRegions]).
+     */
+    private fun followLinks(changes: List<RegionChange>): List<RegionChange> {
+        val lost = HashSet<String>() // badges whose ink changed
+        val objects = HashSet<String>()
+        val self = HashSet<String>() // badges that changed themselves
+        for (c in changes) {
+            for (s in c.removed) InkMarks.linkOf(s)?.let { lost += it }
+            for (s in c.added) InkMarks.linkOf(s)?.let { lost += it }
+            for (e in c.removedElements) if (e is io.github.parthkinkar.openink.model.LinkMarkElement) self += e.id else objects += e.id
+            for (e in c.addedElements) if (e is io.github.parthkinkar.openink.model.LinkMarkElement) self += e.id else objects += e.id
+        }
+        if (lost.isEmpty() && objects.isEmpty() && self.isEmpty()) return changes
+        class Badge(val region: RegionAccess, val mark: io.github.parthkinkar.openink.model.LinkMarkElement, val lost: Boolean)
+        val regions = allRegionKeys().mapNotNull { region(it, create = false) }
+        val touched = regions.flatMap { r ->
+            r.elements.mapNotNull { e ->
+                val mark = e as? io.github.parthkinkar.openink.model.LinkMarkElement ?: return@mapNotNull null
+                val gone = mark.id in lost || (objects.isNotEmpty() && mark.members.any { it in objects })
+                if (gone || mark.id in self) Badge(r, mark, gone) else null
+            }
+        }
+        if (touched.isEmpty()) return changes
+        // The boxes of what still belongs to each of them.
+        val ids = touched.mapTo(HashSet()) { it.mark.id }
+        val named = HashMap<String, MutableList<String>>()
+        for (b in touched) for (m in b.mark.members) named.getOrPut(m) { ArrayList() } += b.mark.id
+        val boxes = HashMap<String, MutableList<LinkBox>>()
+        val r = RectF()
+        for (region in regions) {
+            for (s in region.strokes) {
+                val id = InkMarks.linkOf(s)?.takeIf { it in ids } ?: continue
+                if (SelectionMath.bounds(s, region.originX, region.originY, r)) boxes.getOrPut(id) { ArrayList() } += LinkBox(r.left, r.top, r.right, r.bottom)
+            }
+            if (named.isNotEmpty()) for (e in region.elements) named[e.id]?.forEach { id -> boxes.getOrPut(id) { ArrayList() } += linkedArea(e, region) }
+        }
+        val result = LinkedHashMap<String, RegionChange>()
+        changes.forEach { result[it.key] = it }
+        fun changed(key: String, change: (RegionChange) -> RegionChange) {
+            if (key !in result) markModified(key)
+            result[key] = change(result[key] ?: RegionChange(key, removed = emptyList(), added = emptyList()))
+        }
+        for (b in touched) {
+            val left = boxes[b.mark.id].orEmpty()
+            val area = LinkRegions.union(left)
+            val home = area?.let { regionForNewStroke((it.left + it.right) / 2, (it.top + it.bottom) / 2) } ?: b.region
+            val limit = regionWidth(home.key)?.minus(2f) ?: Float.MAX_VALUE
+            val now = LinkRegions.follow(
+                b.mark, left.map { LinkBox(it.left - home.originX, it.top - home.originY, it.right - home.originX, it.bottom - home.originY) }, b.lost, limit,
+            )
+            if (now == b.mark && home.key == b.region.key) continue
+            val index = b.region.elements.indexOfFirst { it.id == b.mark.id }
+            if (index < 0) continue
+            b.region.elements.removeAt(index)
+            changed(b.region.key) { c ->
+                // Already put there by this step: then it only ends up elsewhere.
+                if (c.addedElements.any { it.id == b.mark.id }) c.copy(addedElements = c.addedElements.filterNot { it.id == b.mark.id }, addedAt = c.addedAt - b.mark.id)
+                else c.copy(removedElements = c.removedElements + b.mark, removedAt = c.removedAt + (b.mark.id to index))
+            }
+            if (now != null) {
+                val at = if (home.key == b.region.key) index else home.elements.size
+                home.elements.add(at, now)
+                changed(home.key) { it.copy(addedElements = it.addedElements + now, addedAt = it.addedAt + (now.id to at)) }
+            }
+            // The selection may hold the badge as it was.
+            if (selection.any { it.element?.id == b.mark.id })
+                selection = selection.mapNotNull { item -> if (item.element?.id != b.mark.id) item else now?.let { Selected(home.key, element = it) } }
+        }
+        return result.values.filter { it.removed.isNotEmpty() || it.added.isNotEmpty() || it.removedElements.isNotEmpty() || it.addedElements.isNotEmpty() }
+    }
+
+    /** The selection's link: its badge, when everything selected belongs to that one link. */
+    fun selectionLink(): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+        if (selection.isEmpty()) return null
+        val objects = selection.mapNotNull { it.element }.filter { it !is io.github.parthkinkar.openink.model.LinkMarkElement }.map { it.id }
+        val badges = selection.mapNotNull { (it.element as? io.github.parthkinkar.openink.model.LinkMarkElement)?.id }.distinct()
+        val ink = selection.mapNotNull { it.stroke }.map(InkMarks::linkOf).toSet()
+        val id = (badges + ink.filterNotNull()).distinct().let { if (it.size > 1) return null else it.singleOrNull() }
+        if (id == null && (null in ink || objects.isEmpty())) return null
+        for (key in allRegionKeys()) for (e in region(key, create = false)?.elements.orEmpty()) {
+            if (e !is io.github.parthkinkar.openink.model.LinkMarkElement || (if (id != null) e.id != id else objects.first() !in e.members)) continue
+            // An older badge names nothing: lassoed with its writing, it's still that writing's link.
+            val named = e.members.isNotEmpty() || hasInkOf(e.id)
+            return (key to e).takeIf { !named || (null !in ink && objects.all { it in e.members }) }
+        }
+        return null
+    }
 
     /** The paper's printed lines (ruled, grid) around a document point, in document coordinates. */
     protected abstract fun printedLinesAt(docX: Float, docY: Float): Tidy.Guide?
@@ -4304,25 +4418,61 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         (selection.singleOrNull()?.element as? TextElement)?.takeIf { it.rotation == 0f }?.let { t ->
             region(selection.single().key, create = false)?.let { area.right = it.originX + t.cx - t.width / 2 + TextMeasure.textRight(t) }
         }
-        return LinkAnchor(area, (lineH * 0.7f).coerceIn(LINK_MARK_MIN, LINK_MARK_MAX))
+        return LinkAnchor(
+            area, (lineH * 0.7f).coerceIn(LINK_MARK_MIN, LINK_MARK_MAX),
+            selection.mapNotNull { item -> item.stroke?.let { item.key to it } },
+            selection.mapNotNullTo(HashSet()) { item -> item.element?.takeIf { it !is io.github.parthkinkar.openink.model.LinkMarkElement }?.id },
+        )
     }
 
-    /** Puts a link badge at the right of [anchor] (kept on the page). One undo step. */
-    fun addLinkMark(anchor: LinkAnchor, targetNotebookId: String, targetPageId: String?) {
+    /**
+     * Links what [anchor] was made from to [target] ([here] is this notebook), with a badge at its
+     * right (kept on the page). What had a link gets this one instead. One undo step.
+     */
+    fun addLinkMark(anchor: LinkAnchor, target: io.github.parthkinkar.openink.model.LinkTarget, here: String) {
         val area = anchor.area
         val to = regionForNewStroke(area.centerX(), area.centerY()) ?: return
-        val size = anchor.markSize
-        val limit = regionWidth(to.key)?.let { to.originX + it - 2f } ?: Float.MAX_VALUE
-        val right = minOf(area.right + size * Flip.LINK_ROOM, limit)
-        val left = minOf(area.left, right - size)
-        val height = maxOf(area.height(), size)
-        val mark = io.github.parthkinkar.openink.model.LinkMarkElement(
-            newId(), (left + right) / 2 - to.originX, area.centerY() - to.originY, right - left, height, 0f, targetNotebookId, targetPageId, size,
-        )
-        to.elements.add(mark)
         clearSelection()
-        ChangeSet().apply { addElement(to.key, mark) }.commit()
+        val changes = ChangeSet()
+        val id = newId()
+        for ((key, stroke) in anchor.ink) {
+            val region = region(key, create = false) ?: continue
+            val i = region.strokes.indexOf(stroke)
+            if (i < 0) continue
+            // A new stroke, so undo brings back one without this link.
+            val linked = InkMarks.copyOf(stroke).also { InkMarks.setLink(it, id) }
+            region.strokes[i] = linked
+            changes.remove(key, stroke)
+            changes.add(key, linked)
+        }
+        val present = HashSet<String>()
+        for (key in allRegionKeys()) {
+            val region = region(key, create = false) ?: continue
+            for (i in region.elements.indices.reversed()) {
+                val e = region.elements[i]
+                if (e.id in anchor.objects) present += e.id
+                if (e !is io.github.parthkinkar.openink.model.LinkMarkElement) continue
+                val rest = LinkRegions.without(e, anchor.objects)
+                if (rest === e) continue
+                changes.removeElement(key, e, i)
+                if (rest.members.isEmpty() && !hasInkOf(e.id)) region.elements.removeAt(i) else {
+                    region.elements[i] = rest
+                    changes.addElement(key, rest)
+                }
+            }
+        }
+        val size = anchor.markSize
+        val blank = io.github.parthkinkar.openink.model.LinkMarkElement(id, 0f, 0f, size, size, 0f, here, null, size, members = anchor.objects.filter { it in present })
+        val limit = regionWidth(to.key)?.minus(2f) ?: Float.MAX_VALUE
+        val mark = LinkRegions.placed(blank, LinkBox(area.left - to.originX, area.top - to.originY, area.right - to.originX, area.bottom - to.originY), limit)
+            .leadingTo(target, here)
+        to.elements.add(mark)
+        changes.addElement(to.key, mark)
+        changes.commit()
     }
+
+    private fun hasInkOf(badgeId: String) =
+        allRegionKeys().any { key -> region(key, create = false)?.strokes.orEmpty().any { InkMarks.linkOf(it) == badgeId } }
 
     /** Puts a link badge that belongs to no writing at the top right of the page (or view) on screen. */
     fun addLinkMarkToPage(targetNotebookId: String, targetPageId: String?) {
@@ -5078,7 +5228,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var linkHoverShown = false
     private val showLinkHover = Runnable { linkHoverShown = true; redraw() }
 
+    /** The link badge under a hovering pen: its things are outlined and named. */
+    private var badgeHover: Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? = null
+    /** What a hovering pen reads beside a link badge: where it leads. */
+    var linkMarkName: (io.github.parthkinkar.openink.model.LinkMarkElement) -> String? = { null }
+
     private fun watchLinkHover(event: MotionEvent) {
+        val badge = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) null else linkMarkAt(event.x, event.y, pen = !viewOnly)
+        if (badge != null) {
+            if (badge.second.id == badgeHover?.second?.id) return
+            endLinkHover()
+            badgeHover = badge
+            postDelayed(showLinkHover, LINK_HOVER_MS)
+            return
+        }
+        if (badgeHover != null) endLinkHover()
         val at = if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT || !toolOpensLinks()) null else pdfLinkAt(event.x, event.y, LINK_PEN_DP)
         if (at?.link === linkHover?.link && at?.originY == linkHover?.originY) return
         endLinkHover()
@@ -5089,6 +5253,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private fun endLinkHover() {
         removeCallbacks(showLinkHover)
         linkHover = null
+        badgeHover = null
         if (linkHoverShown) { linkHoverShown = false; redraw() }
     }
 
@@ -5129,7 +5294,21 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             linkPaint.alpha = (placeFlashAlpha * 70).roundToInt()
             canvas.drawRoundRect(linkBox, round, round, linkPaint)
         }
-        val hover = linkHover?.takeIf { linkHoverShown } ?: return
+        if (!linkHoverShown) return
+        badgeHover?.let { (key, mark) ->
+            val region = region(key, create = false) ?: return
+            val all = RectF()
+            ElementGeometry.bounds(mark, region.originX, region.originY, all)
+            if (mark.isAround && mark.rotation == 0f) all.right -= mark.roomBeside
+            docToScreen.mapRect(all)
+            linkPaint.style = Paint.Style.STROKE
+            linkPaint.strokeWidth = 1.5f * density
+            linkPaint.color = LINK_COLOR
+            canvas.drawRoundRect(all, round, round, linkPaint)
+            linkMarkName(mark)?.let { drawLinkName(canvas, all, it) }
+            return
+        }
+        val hover = linkHover ?: return
         linkPaint.style = Paint.Style.STROKE
         linkPaint.strokeWidth = 1.5f * density
         linkPaint.color = LINK_COLOR
@@ -5142,7 +5321,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.drawRoundRect(linkBox, round, round, linkPaint)
             if (all.isEmpty) all.set(linkBox) else all.union(linkBox)
         }
-        val name = pdfLinkName(hover.link) ?: return
+        drawLinkName(canvas, all, pdfLinkName(hover.link) ?: return)
+    }
+
+    /** Where a hovered link leads, in a small dark label beside [all] (screen coordinates). */
+    private fun drawLinkName(canvas: Canvas, all: RectF, name: String) {
         linkPaint.style = Paint.Style.FILL
         linkPaint.textSize = 13 * density
         val pad = 8 * density
@@ -5167,8 +5350,22 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** A tick was tapped (the editor ticks or unticks its task). */
     var onTaskMarkTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.TaskMarkElement) -> Unit = { _, _ -> }
-    /** A link badge was tapped, at a screen point. */
+    /** A link was tapped, at a screen point. */
     var onLinkMarkTap: (regionKey: String, mark: io.github.parthkinkar.openink.model.LinkMarkElement, x: Float, y: Float) -> Unit = { _, _, _, _ -> }
+    /** A finger (or the pen, on the badge) was held on a link. */
+    var onLinkMarkHold: (regionKey: String, mark: io.github.parthkinkar.openink.model.LinkMarkElement, x: Float, y: Float) -> Unit = { _, _, _, _ -> }
+    /** A finger's tap anywhere on what was linked opens it, whatever the tool; otherwise only its badge while editing (Settings). */
+    var linkTapsAnywhere = true
+    /** The pen rests on a link's badge. */
+    private val markHold = Runnable {
+        val hold = markHeld ?: return@Runnable
+        if (markTap == null) return@Runnable
+        markTap = null
+        markGone = true // lifting the pen does nothing more
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        hold()
+    }
+    private var markHeld: (() -> Unit)? = null
     private var markTap: ((MotionEvent) -> Unit)? = null
     private var markDownX = 0f
     private var markDownY = 0f
@@ -5186,12 +5383,35 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         return null
     }
 
-    /** The link badge under a screen point, with its region. */
-    private fun linkMarkAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+    /** The link whose things lie under a screen point (its badge needn't be hit), with the region of its badge. */
+    private fun linkedAt(sx: Float, sy: Float): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
         if (notesHidden) return null
         val x = toDocX(sx)
         val y = toDocY(sy)
-        val slop = 8f * density / scale
+        var best: Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? = null
+        val box = RectF()
+        val slop = 4f * density / scale // small writing is hard to hit
+        for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) for (e in region.elements) {
+            if (e !is io.github.parthkinkar.openink.model.LinkMarkElement || isHidden(e)) continue
+            ElementGeometry.bounds(e, region.originX, region.originY, box)
+            if (e.isAround && e.rotation == 0f) box.right -= e.roomBeside // the room for the badge isn't linked
+            box.inset(-slop, -slop)
+            // Of links inside one another, the smallest.
+            if (box.contains(x, y) && (best == null || e.width * e.height < best.second.let { it.width * it.height })) best = region.key to e
+        }
+        return best
+    }
+
+    /** What was linked reacts, not only the badge. With the text tool a tap on linked text is for typing in it. */
+    private fun linksOpenAnywhere() = viewOnly || tool == Tool.LASSO || (linkTapsAnywhere && tool != Tool.TEXT)
+
+    /** The link badge under a screen point, with its region. */
+    private fun linkMarkAt(sx: Float, sy: Float, pen: Boolean = false): Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>? {
+        if (notesHidden) return null
+        val x = toDocX(sx)
+        val y = toDocY(sy)
+        // Hardly more than the badge itself for a pen, which must be able to write right beside it.
+        val slop = (if (pen) 2.5f else 12f) * density / scale
         for (region in regionsIn(x - slop, y - slop, x + slop, y + slop)) {
             val hit = LinkMarks.hit(region.elements, x - region.originX, y - region.originY, slop) ?: continue
             if (!isHidden(hit)) return region.key to hit
@@ -5272,7 +5492,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 val reference = if (erases || control != null) null else referenceAt(event.x, event.y, 2f)
                 if (!viewOnly && tool == Tool.TEXT && sticky == null && reference == null) return false
                 val mark = taskMarkAt(event.x, event.y)
-                val link = if (mark == null && !erases) linkMarkAt(event.x, event.y) else null
+                val link = if (mark == null && !erases) linkMarkAt(event.x, event.y, pen = stylus && !viewOnly) else null
                 val (tapX, tapY) = event.x to event.y
                 val tapPointer = event.getPointerId(0)
                 markModeControl = sticky?.control?.let(StickyFold::isExplicitAction) == true
@@ -5296,6 +5516,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     else -> null
                 } ?: return false
                 markDownX = event.x; markDownY = event.y
+                removeCallbacks(markHold)
+                markHeld = link?.takeIf { mark == null }?.let { (key, badge) -> { onLinkMarkHold(key, badge, tapX, tapY) } }
+                if (markHeld != null) postDelayed(markHold, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -5312,6 +5535,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 return markTap != null || markGone
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(markHold)
                 val hit = markTap
                 markTap = null
                 markModeControl = false
@@ -5321,7 +5545,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     (event.flags and MotionEvent.FLAG_CANCELED) == 0) hit(event)
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> { val was = markTap != null || markGone; markTap = null; markModeControl = false; markGone = false; return was }
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(markHold); val was = markTap != null || markGone; markTap = null; markModeControl = false; markGone = false; return was }
             else -> return markTap != null || markGone
         }
     }
@@ -5460,6 +5684,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
                     pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link); return }
                     passageAt(event.x, event.y, LINK_FINGER_DP, writing = false)?.let { (key, note) -> onPassageTap(key, note); return }
+                    // The linked things open the link as well as the badge does. Not under a hand that rests there while the pen writes.
+                    if (linksOpenAnywhere() && !panMoved && (viewOnly || panTapEdits)) linkedAt(event.x, event.y)?.let { (key, mark) ->
+                        endShapeEdit()
+                        onLinkMarkTap(key, mark, event.x, event.y)
+                        return
+                    }
                     // A shape: its dots and bar. A tap elsewhere puts it down.
                     if (!viewOnly && !panMoved && panTapEdits) {
                         val shape = if (notesHidden) null else shapeAt(toDocX(event.x), toDocY(event.y))
@@ -6886,7 +7116,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private val stickyInkHistory = StickyInkHistory()
 
     protected fun record(changes: List<RegionChange>, structure: StructureUndo? = null) {
-        undoStack.addLast(Edit(changes, structure))
+        undoStack.addLast(Edit(followLinks(changes), structure))
         if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
         redoStack.clear()
         notifyHistory()
@@ -6971,8 +7201,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             is SentNote.Picture -> elements += io.github.parthkinkar.openink.model.ImageElement(newId(), cx, cy, fit.width, fit.height, 0f, note.asset)
             is SentNote.Ink -> {
                 val m = Matrix().apply { setScale(fit.scale, fit.scale); postTranslate(left, top) }
-                note.elements.mapTo(elements) { ElementGeometry.transformed(it, 0f, 0f, m, 0f, 0f).withNewId() }
-                note.strokes.mapNotNullTo(strokes) { SelectionMath.transformed(it, 0f, 0f, m, fit.scale, 0f, 0f) }
+                val ids = newIds(note.elements)
+                note.elements.mapTo(elements) { ElementGeometry.transformed(it, 0f, 0f, m, 0f, 0f).renewed(ids) }
+                note.strokes.mapNotNullTo(strokes) { s -> SelectionMath.transformed(s, 0f, 0f, m, fit.scale, 0f, 0f)?.also { adopt(it, ids) } }
             }
         }
         val size = SentNote.BADGE
@@ -6982,18 +7213,29 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun notifyHistory() = onHistoryChanged(undoStack.isNotEmpty(), redoStack.isNotEmpty())
 
-    /** Copy of an element with a fresh id (pasting creates new objects). */
-    protected fun Element.withNewId(): Element = when (this) {
-        is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId())
-        is TextElement -> copy(id = newId())
-        is ShapeElement -> copy(id = newId())
-        is StickyElement -> copy(id = newId())
-        is TapeElement -> copy(id = newId())
-        is TableElement -> copy(id = newId())
-        is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId())
-        // A pasted tick still belongs to the same task (both copies show its state).
-        is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId())
-        is io.github.parthkinkar.openink.model.LinkMarkElement -> copy(id = newId())
+    /** Copied ink belongs to the copy of its link, or to none if that wasn't copied. [ids] = old → new object ids. */
+    protected fun adopt(copy: Stroke, ids: Map<String, String>) {
+        InkMarks.linkOf(copy)?.let { InkMarks.setLink(copy, ids[it]) }
+    }
+
+    /** New ids for copies of [elements], by their old ones. */
+    protected fun newIds(elements: List<Element>): Map<String, String> = elements.associate { it.id to newId() }
+
+    /** Copy of an element with its id from [ids] (pasting creates new objects); a link belongs to the copies of what it belonged to. */
+    protected fun Element.renewed(ids: Map<String, String>): Element {
+        val newId = ids.getValue(id)
+        return when (this) {
+            is io.github.parthkinkar.openink.model.ImageElement -> copy(id = newId)
+            is TextElement -> copy(id = newId)
+            is ShapeElement -> copy(id = newId)
+            is StickyElement -> copy(id = newId)
+            is TapeElement -> copy(id = newId)
+            is TableElement -> copy(id = newId)
+            is io.github.parthkinkar.openink.model.PdfPageElement -> copy(id = newId)
+            // A pasted tick still belongs to the same task (both copies show its state).
+            is io.github.parthkinkar.openink.model.TaskMarkElement -> copy(id = newId)
+            is io.github.parthkinkar.openink.model.LinkMarkElement -> LinkRegions.copied(this, newId, ids)
+        }
     }
 
     private companion object {

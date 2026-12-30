@@ -899,6 +899,7 @@ internal fun settingsSearchIndex(): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("notebooks_eraser_grows", "Eraser grows when moving fast", "Pen and eraser", SettingsCategory.PEN_ERASER, "eraser size speed bigger dynamic"),
     SettingsSearchEntry("notebooks_scribble_erase", "Scribble to erase", "Pen and eraser", SettingsCategory.PEN_ERASER, "gesture scratch"),
     SettingsSearchEntry("notebooks_hold_straight", "Hold to straighten", "Pen and eraser", SettingsCategory.PEN_ERASER, "straight line ruler shape angle degrees"),
+    SettingsSearchEntry("notebooks_tap_links", "Open your links with one tap", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink url tap hold badge jump web page"),
     SettingsSearchEntry("notebooks_pdf_links", "Open PDF links with the pen", "Pen and eraser", SettingsCategory.PEN_ERASER, "hyperlink table of contents url tap web"),
     SettingsSearchEntry("notebooks_finger_taps", "Tap with two or three fingers", "Hover and taps › Finger taps", SettingsCategory.HOVER_TAPS, "gesture undo redo two-finger three-finger last tool eraser night"),
     SettingsSearchEntry("hw_toggle", "Handwriting recognition and search", "Handwriting & search", SettingsCategory.HANDWRITING, "ml kit search convert"),
