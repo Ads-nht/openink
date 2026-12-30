@@ -30,6 +30,28 @@ birebir alıp motoru yeniden yazıyoruz. Baktığımız sürüm: `36e070a` (31 A
 
 İstenmeyenler: yapay zekâ özeti ve açıklaması. Android tabletle ortak `.openink` dosyası gerekmiyor.
 
+## Tasarımı koru
+
+Kullanıcı Openink'i **görünüşüyle birlikte** istiyor. Tasarım bu projede karar verilecek bir konu değil,
+uyulacak bir ölçüdür. Kullanıcı açıkça istemedikçe:
+
+- **Yeniden tasarlama, "iyileştirme", sadeleştirme yok.** Düğmelerin yeri, sırası, boyutu, köşeleri,
+  boşlukları, gölgeleri, simgeleri ve İngilizce yazıları Openink'teki gibi kalır.
+- **Var olan ekranı bozma.** Yeni özellik, Openink'te nerede duruyorsa oraya eklenir; çevresindekiler
+  yerinden oynamaz. Başka bir işi yaparken gördüğün tasarımı "düzeltme", karta yaz.
+- **Renk ve yazı stili uydurma.** Yalnız `theme.rs` içindekiler kullanılır. Simgeler `sym.rs`'ten gelir.
+  egui'nin hazır düğme ve pencere görünüşünü olduğu gibi bırakma; `theme.rs`, `editor_ui/widgets.rs` ve
+  `library_ui/widgets.rs` içindeki parçaları kullan.
+- **Ölçüyü tahmin etme.** Önce `docs/spec-library.md` ve `docs/spec-editor.md`, orada yoksa özgün Kotlin
+  dosyası. Bulamazsan kullanıcıya sor.
+- **Koyu, açık ve tam siyah temanın üçünde de** doğru görünmeli.
+- **Karşılaştırmadan bitti deme.** Değişiklikten önce ve sonra ekran görüntüsü al (`OPENINK_SHOT`),
+  özgünün `docs/screenshots` klasöründeki resimle yan yana koy. Komşu ekranların değişmediğine de bak.
+
+Bilerek farklı olanlar yalnız şunlar: içi boş halka imleç, dokunma yerine fare ve klavye, istenmeyen yapay
+zekâ düğmelerinin olmaması ve henüz çalışmayan özelliklerin düğmesinin konmaması. Yeni bir fark
+gerekiyorsa önce kullanıcıya sor, sonra `docs/ortak/README.md` kararlarına yaz.
+
 ## Başka ajanlar da burada çalışıyor
 
 İşe başlamadan **`docs/ortak/README.md`** dosyasını ve `docs/ortak/isler/` içindeki açık kartları oku.

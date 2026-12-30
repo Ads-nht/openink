@@ -45,6 +45,10 @@ impl EditorUi {
                         canvas.toggle_bookmark(page);
                     }
                 }
+                if panel_row(ui, &c, sym::Checklist, "Tasks", "To-dos of this notebook", true).clicked() {
+                    this.tasks.get_or_insert_default();
+                    this.popup = Popup::None;
+                }
                 if canvas.view_only {
                     return;
                 }

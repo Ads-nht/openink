@@ -8,12 +8,14 @@ use crate::theme::{self, Colors, Weight, icon, text};
 use crate::sym;
 use eframe::egui::{self, Align2, Color32, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
 
-const NAV: [(Nav, &str, &str, &str); 5] = [
+const NAV: [(Nav, &str, &str, &str); 7] = [
     (Nav::Home, "Home", "Home", sym::Home),
     (Nav::AllFolders, "All folders", "Folders", sym::Folder),
     (Nav::AllNotebooks, "All notebooks", "Notebooks", sym::MenuBook),
     (Nav::Recent, "Recent", "Recent", sym::Schedule),
     (Nav::Favourites, "Favourites", "Favourites", sym::Star),
+    (Nav::Tasks, "Tasks", "Tasks", sym::Checklist),
+    (Nav::Graph, "Graph", "Graph", sym::Hub),
 ];
 
 fn selected(place: &Place, nav: Nav) -> bool {
@@ -22,7 +24,8 @@ fn selected(place: &Place, nav: Nav) -> bool {
 
 fn count(view: &View, nav: Nav) -> usize {
     match nav {
-        Nav::Home | Nav::Recent => 0,
+        Nav::Home | Nav::Recent | Nav::Graph => 0,
+        Nav::Tasks => view.tasks.open_count(),
         Nav::AllFolders => view.lib.folders.iter().filter(|f| f.parent.is_none()).count(),
         Nav::AllNotebooks => view.lib.notebooks.len(),
         Nav::Favourites => view.lib.notebooks.iter().filter(|n| n.favorite).count(),

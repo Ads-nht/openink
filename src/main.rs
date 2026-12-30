@@ -8,12 +8,15 @@ mod editor_ui;
 mod export;
 mod export_ui;
 mod gpu;
+mod graph;
 mod ink;
 mod library_ui;
 mod model;
 mod pdf;
 mod pen;
 mod sym;
+mod tasks;
+mod tasks_ui;
 mod theme;
 
 use canvas::{Canvas, Tools};
@@ -54,11 +57,15 @@ pub struct Cx<'a> {
     pub gpu: &'a gpu::Renderer,
     pub pdfs: &'a mut pdf::Pdfs,
     pub library_changed: &'a mut bool,
+    /// Edits mark it changed; the app writes `tasks.json`.
+    pub tasks: &'a mut tasks::Tasks,
 }
 
 /// What a screen asks the app to do next.
 pub enum Action {
     Open(Id),
+    /// Open a notebook at the page a task is linked to.
+    OpenAt(tasks::Link),
     BackToLibrary,
     /// Ask for PDFs and make a notebook of each, in this folder.
     ImportPdf(Option<Id>),
@@ -108,6 +115,10 @@ impl Saver {
 struct App {
     store: Store,
     library: Library,
+    tasks: tasks::Tasks,
+    reminders: tasks_ui::Reminders,
+    /// The page to scroll to once the notebook just opened has been laid out.
+    jump: Option<usize>,
     settings: Settings,
     saved_settings: Settings,
     saver: Saver,
@@ -124,6 +135,7 @@ struct App {
     pen_seen: Option<Instant>,
     applied: Option<Colors>,
     unsaved_since: Option<f64>,
+    tasks_unsaved_since: Option<f64>,
     error: Option<String>,
     /// For checking the look without a person: OPENINK_SHOT=<png path> saves a picture and quits.
     shot: Option<std::path::PathBuf>,
@@ -145,6 +157,9 @@ impl App {
         let settings: Settings = store.load("settings.json");
         let mut app = App {
             library: store.load("library.json"),
+            tasks: store.load("tasks.json"),
+            reminders: Default::default(),
+            jump: None,
             saver: Saver::new(store.root().to_owned()),
             store,
             saved_settings: settings.clone(),
@@ -161,9 +176,16 @@ impl App {
             pen_seen: None,
             applied: None,
             unsaved_since: None,
+            tasks_unsaved_since: None,
             error: None,
             shot: std::env::var_os("OPENINK_SHOT").map(Into::into),
         };
+        #[cfg(debug_assertions)]
+        if std::env::var("OPENINK_VIEW").is_ok_and(|v| v.split(',').any(|w| w == "banner"))
+            && let Some(t) = app.tasks.tasks.iter().find(|t| !t.done && t.due_minute.is_some())
+        {
+            app.reminders.preview(t.id.clone());
+        }
         // OPENINK_OPEN=<title>: start in that notebook (for checking).
         if let Ok(title) = std::env::var("OPENINK_OPEN")
             && let Some(id) = app.library.notebooks.iter().find(|n| n.title == title).map(|n| n.id.clone())
@@ -216,6 +238,15 @@ impl App {
                 match self.store.open(&id) {
                     Ok(book) => self.export_ui.open(book, title, None),
                     Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
+                }
+            }
+            Action::OpenAt(link) => {
+                self.act(Action::Open(link.notebook_id.clone()));
+                if let Some(canvas) = self.canvas.as_ref().filter(|c| c.book.id == link.notebook_id) {
+                    let pages = &canvas.book.pages;
+                    let found = pages.iter().position(|p| Some(&p.id) == link.page_id.as_ref());
+                    let numbered = link.page_number.checked_sub(1).filter(|i| *i < pages.len());
+                    self.jump = found.or(numbered);
                 }
             }
             Action::Open(id) => {
@@ -286,6 +317,7 @@ impl App {
             return;
         }
         canvas.take_changed();
+        self.tasks.refresh_page_numbers(&canvas.book);
         self.saver.save(&mut canvas.book);
         if let Some(meta) = self.library.notebook_mut(&canvas.book.id) {
             meta.modified = model::now_ms();
@@ -297,6 +329,13 @@ impl App {
     fn save_library(&mut self) {
         if let Err(e) = self.store.save("library.json", &self.library) {
             self.error = Some(format!("The library couldn't be saved: {e}"));
+        }
+    }
+
+    fn save_tasks(&mut self) {
+        self.tasks.changed = false;
+        if let Err(e) = self.store.save("tasks.json", &self.tasks) {
+            self.error = Some(format!("The tasks couldn't be saved: {e}"));
         }
     }
 
@@ -319,6 +358,16 @@ impl App {
             self.saved_settings = self.settings.clone();
             if let Err(e) = self.store.save("settings.json", &self.settings) {
                 self.error = Some(format!("The settings couldn't be saved: {e}"));
+            }
+        }
+        if self.tasks.changed {
+            // Half a second after the first change, so typing doesn't write on every key.
+            let since = *self.tasks_unsaved_since.get_or_insert(now);
+            if now - since > 0.5 && !ctx.input(|i| i.pointer.any_down()) {
+                self.tasks_unsaved_since = None;
+                self.save_tasks();
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(200));
             }
         }
         if let Ok(e) = self.saver.errors.try_recv() {
@@ -431,18 +480,29 @@ impl eframe::App for App {
             gpu: &self.gpu,
             pdfs: &mut self.pdfs,
             library_changed: &mut library_changed,
+            tasks: &mut self.tasks,
         };
         let mut paper = None;
         let action = if let Some(canvas) = &mut self.canvas {
             let r = self.editor_ui.paper_rect(rect);
             paper = Some(r);
             canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, cx.gpu, cx.pdfs);
+            if let Some(page) = self.jump.take() {
+                canvas.go_to_page(page);
+                ctx.request_repaint();
+            }
             self.editor_ui.show(ui, rect, canvas, &mut cx)
         } else {
             self.library_ui.show(ui, rect, &mut cx)
         };
         if library_changed {
             self.save_library();
+        }
+        if let Some(task) = self.reminders.show(&ctx, &c, &mut self.tasks, &self.library) {
+            self.library_ui.open_task(&self.tasks, &task);
+            if self.canvas.is_some() {
+                self.act(Action::BackToLibrary);
+            }
         }
         if let Some(a) = action {
             self.act(a);
@@ -460,6 +520,9 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&glow::Context>) {
         self.save_book();
+        if self.tasks.changed {
+            self.save_tasks();
+        }
         self.saver.finish();
         self.pdfs.finish();
     }
