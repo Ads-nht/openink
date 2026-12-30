@@ -81,12 +81,12 @@ value class TargetFilter(val mask: Int) {
         val INK_ONLY = only(TargetType.HANDWRITING, TargetType.HIGHLIGHTER)
         val HIGHLIGHTER_ONLY = only(TargetType.HIGHLIGHTER)
         /** The eraser as the app starts with it; switching the mode off gives [ERASER_DEFAULT]. */
-        val ERASER_START = INK_ONLY
+        val ERASER_START = ERASER_DEFAULT
         val ERASER_PRESETS = listOf("Ink only" to INK_ONLY, "Highlighter only" to HIGHLIGHTER_ONLY)
 
         /**
-         * The eraser's saved choice. [inkOnlyKnown] is false for one saved before "Ink only" was the
-         * start: the old start in it was never chosen, so it becomes the new one.
+         * The eraser's saved choice. [inkOnlyKnown] is false for one saved before there were filters:
+         * the start in it was never chosen, so it's [ERASER_START], whatever that is by now.
          */
         fun savedEraser(saved: TargetFilter?, inkOnlyKnown: Boolean) =
             if (saved == null || (!inkOnlyKnown && saved == ERASER_DEFAULT)) ERASER_START else saved

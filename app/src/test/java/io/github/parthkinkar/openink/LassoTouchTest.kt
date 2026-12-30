@@ -40,6 +40,16 @@ class LassoTouchTest {
         assertFalse(touches(shape(turn = 90f), 130f, 195f, 150f, 205f))
     }
 
+    @Test fun everyKindOfShapeHasLinesToTouch() {
+        for (kind in ShapeKind.entries) {
+            assertTrue("around $kind", touches(shape(kind), 0f, 100f, 200f, 300f))
+            assertTrue("the left half of $kind", touches(shape(kind), 0f, 100f, 100f, 300f))
+            assertFalse("beside $kind", touches(shape(kind), 300f, 100f, 400f, 300f))
+        }
+        assertTrue("inside a filled triangle", touches(shape(ShapeKind.TRIANGLE, fill = 1), 98f, 205f, 102f, 210f))
+        assertFalse("inside an empty one", touches(shape(ShapeKind.TRIANGLE), 98f, 205f, 102f, 210f))
+    }
+
     @Test fun aLoopInsideATableIsAboutWhatIsWrittenThere() {
         val table = TableElement("t", 150f, 60f, 300f, 120f, 0f, List(3) { 1f / 3 }, List(3) { 1f / 3 }, List(9) { TableCell() })
         assertFalse(touches(table, 110f, 50f, 180f, 70f))

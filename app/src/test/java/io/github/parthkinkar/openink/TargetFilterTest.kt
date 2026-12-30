@@ -41,9 +41,10 @@ class TargetFilterTest {
         for (e in listOf(text, shape, tape, badge, picture, table, note)) assertFalse(e.id, f.erases(e))
     }
 
-    @Test fun eraserStartsWithInkOnly() {
-        val f = TargetFilter.ERASER_START
-        assertEquals(TargetFilter.INK_ONLY, f)
+    @Test fun eraserStartsAsItAlwaysWas() = assertEquals(TargetFilter.ERASER_DEFAULT, TargetFilter.ERASER_START)
+
+    @Test fun inkOnlyTakesNoObjects() {
+        val f = TargetFilter.INK_ONLY
         assertTrue(f.allInk)
         for (e in listOf(text, shape, tape, badge, picture, table, note)) assertFalse(e.id, f.erases(e))
     }
@@ -57,11 +58,11 @@ class TargetFilterTest {
         assertEquals(TargetFilter.ERASER_DEFAULT, marker.eraserMode(marker))
     }
 
-    @Test fun savedEraserChoiceIsKeptButTheOldStartIsNot() {
+    @Test fun savedEraserChoiceIsKept() {
         val usual = TargetFilter.ERASER_DEFAULT
         val own = usual.toggled(TargetType.TABLES)
-        assertEquals(TargetFilter.INK_ONLY, TargetFilter.savedEraser(null, inkOnlyKnown = false))
-        assertEquals(TargetFilter.INK_ONLY, TargetFilter.savedEraser(usual, inkOnlyKnown = false))
+        assertEquals(TargetFilter.ERASER_START, TargetFilter.savedEraser(null, inkOnlyKnown = false))
+        assertEquals(TargetFilter.ERASER_START, TargetFilter.savedEraser(usual, inkOnlyKnown = false))
         assertEquals(own, TargetFilter.savedEraser(own, inkOnlyKnown = false))
         // Switched off on purpose: stays off after a restart.
         assertEquals(usual, TargetFilter.savedEraser(usual, inkOnlyKnown = true))

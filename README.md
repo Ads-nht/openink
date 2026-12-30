@@ -50,10 +50,10 @@ is about 47 MB; AI models are separate, optional downloads.
 - **Scroll with the pen** by dragging beside the page, with the pen, highlighter or sticky notes. On
   the page they work as usual
 - **Pen, highlighter, eraser**: each tool keeps its own colour, stroke widths you set as numbers, a partial or whole-stroke
-  eraser (ink only to start with; switch that off and it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
+  eraser (it also erases shapes, and text word by word) that can grow while you rub fast, optional scribble-to-erase (scribble over
   writing with the pen to remove it), pen colours that adapt to dark paper, a colour wheel for any colour, and colour palettes you
   can edit (the pencil beside the colours: remove, add or replace them). You choose what the eraser removes, such as
-  only the highlighter; tables, pictures and sticky notes are safe until you switch them on.
+  ink only or only the highlighter; tables, pictures and sticky notes are safe until you switch them on.
   Each tool's settings sit in a fold-away bar, so the toolbar stays short
 - **Four pens**: ballpoint, fountain (pressure and speed shape the line), calligraphy (a flat nib whose
   angle you set) and brush (from hair-thin to very thick). Each keeps its own colour, widths and pressure sensitivity, and

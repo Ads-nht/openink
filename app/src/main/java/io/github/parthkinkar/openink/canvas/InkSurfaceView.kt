@@ -2856,7 +2856,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     val still = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
                         (0 until lassoCount).all { hypot(lassoXs[it] - gestureStartX, lassoYs[it] - gestureStartY) * scale <= TOUCH_SLOP_DP * density }
                     val link = if (still && !cancelled && !lassoLetsGo) linkMarkAt(event.x, event.y) ?: linkedAt(event.x, event.y) else null
-                    val shape = if (still && !cancelled && link == null) shapeAt(toDocX(event.x), toDocY(event.y)) else null
+                    val shape = if (still && !cancelled && link == null && TargetType.SHAPES in lassoFilter) shapeAt(toDocX(event.x), toDocY(event.y)) else null
                     when {
                         link != null -> { cancelLasso(); onLinkMarkTap(link.first, link.second, event.x, event.y) }
                         shape != null -> { cancelLasso(); editShape(shape.first, shape.second.id) }
