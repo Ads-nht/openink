@@ -113,7 +113,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     /** Draws a region's objects (skipping ones being dragged). Canvas in region coordinates. */
     protected fun drawElements(canvas: Canvas, elements: List<Element>, night: Boolean, regionToScreen: Matrix) {
         val transform = if (contentSlide == 0f) regionToScreen else Matrix(regionToScreen).apply { postTranslate(0f, -contentSlide) }
-        NightMode.drawElements(canvas, elements.filter { it !is TapeElement && !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id }.map(::stickyDragPreview).map(::numbered), night, nightInvertsPictures) { e ->
+        NightMode.drawElements(canvas, elements.filter { it !is TapeElement && !isHidden(it) && it.id != editingElementId && it.id != tablePreview?.id && !(mode == Mode.SHAPE && it.id == growing?.id) }.map(::stickyDragPreview).map(::numbered), night, nightInvertsPictures) { e ->
             if (e is StickyElement) drawSticky(canvas, e, transform)
             else ElementPainter.draw(canvas, e, assets, erasingWords[e.id]?.second.orEmpty())
         }
@@ -214,6 +214,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             field = value
             if (value) clearTapeReveals()
             clearSelection()
+            endShapeEdit()
             clearTextSelection()
             redraw()
         }
@@ -223,7 +224,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     var tool: Tool = Tool.PEN
         set(value) {
             if (value != field && stickyStrokeTargets.isNotEmpty()) landInk()
+            if (value != field) endShapeEdit()
             field = value
+            if (value != Tool.SHAPE) stopGrowing()
             if (value != Tool.LASER) laserLayer.clear()
             if (value != Tool.TABLE && tableKey != null) clearTableSelection()
         }
@@ -680,6 +683,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawTableOverlay(canvas)
             drawCrop(canvas)
             drawShapePreview(canvas)
+            drawShapeEdit(canvas)
             drawSpace(canvas)
             drawPdfLinks(canvas)
             drawPassageHover(canvas)
@@ -926,12 +930,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     // ---- Touch input -------------------------------------------------------------------------
 
-    private enum class Mode { IDLE, DRAW, ERASE, PAN, GUTTER_PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE }
+    private enum class Mode { IDLE, DRAW, ERASE, PAN, GUTTER_PAN, ZOOM, LASSO, MOVE, SCALE, ROTATE, SHAPE, TEXT_TAP, TEXT_DRAG, TEXT_HANDLE, LASER, BLOCKED, TABLE, LINE, SPACE, SHAPE_EDIT }
 
     private val Mode.isSelecting get() = this == Mode.LASSO || this == Mode.MOVE || this == Mode.SCALE || this == Mode.ROTATE
 
     /** Modes where the pen or finger is doing something (a palm or extra finger mustn't turn it into a zoom). */
-    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || this == Mode.GUTTER_PAN || isSelecting
+    private val Mode.isWorking get() = this == Mode.DRAW || this == Mode.ERASE || this == Mode.LASER || this == Mode.BLOCKED || this == Mode.LINE || this == Mode.SPACE || this == Mode.GUTTER_PAN || this == Mode.SHAPE_EDIT || isSelecting
 
     private var mode = Mode.IDLE
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -1001,6 +1005,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (event.actionMasked == MotionEvent.ACTION_DOWN && !viewOnly &&
             (stylus || !stylusOnly) &&
             stickyControlAt(event.x, event.y, if (stylus) 3f else 8f) == null &&
+            shapeDotAt(event.x, event.y, stylus) == null &&
             startStickyInk(event, 0, stylus)) return true
         if (stickyInkGesture == null && handleRulerTouch(event)) return true
         val stickyTap = event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -1077,6 +1082,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 Mode.TABLE -> moveTable(event)
                 Mode.LINE -> moveLine(event)
                 Mode.SPACE -> moveSpace(event)
+                Mode.SHAPE_EDIT -> moveShapeEdit(event)
                 Mode.IDLE, Mode.BLOCKED -> Unit
             }
 
@@ -1177,6 +1183,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val gutterPan = !viewOnly && penScrollsAt(event.getX(index), event.getY(index), stylus, erase)
         // Starting to write or erase puts a text selection away; scrolling keeps it.
         if (!viewOnly && !gutterPan && (stylus || !stylusOnly)) clearTextSelection()
+        if (shapeEdit != null && !viewOnly && !erase && grabShape(event, index, stylus)) return
         when {
             (viewOnly || (!stylus && stylusOnly)) && (tapeTarget != null || tool == Tool.TAPE) -> startPan(event, index)
             viewOnly -> { startPan(event, index); startLongPress(event, index) } // view-only: pen and finger just scroll
@@ -1449,6 +1456,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun tableCellRange(): CellRange? = tableCells
 
+    /** The one shape selected with the lasso, if that's all that's selected. */
+    fun selectionShape(): Pair<String, ShapeElement>? = selection.singleOrNull()?.let { only -> (only.element as? ShapeElement)?.let { only.key to it } }
+
     /** Adds a new table (document coordinates) and selects it. One undo step. */
     fun addTable(table: TableElement) {
         val to = regionForNewStroke(table.cx, table.cy) ?: return
@@ -1470,6 +1480,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     fun selectTable(regionKey: String, id: String, cells: CellRange? = null) {
         clearSelection()
+        endShapeEdit()
         tableKey = regionKey
         tableId = id
         tableCells = cells
@@ -2102,7 +2113,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val pressure = drawnPressure.copyOf(drawnCount).also { it.sort() }[drawnCount / 2].coerceIn(0f, 1f)
         beginLine(
             key, drawnXs[0], drawnYs[0], drawnXs[drawnCount - 1], drawnYs[drawnCount - 1], brush, pressure,
-            if (activeIsStylus) InputToolType.STYLUS else InputToolType.TOUCH, StraightLines.HOLD_SNAP_DEGREES, mark,
+            if (activeIsStylus) InputToolType.STYLUS else InputToolType.TOUCH, StraightLines.HOLD_SNAP_DEGREES, mark, held = true,
         )
         lineHeld = true
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -2115,23 +2126,30 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     )
     private var line: Line? = null
     private var lineStroke: Stroke? = null
+    /** The line as it shows while it's locked to an angle: all in the guides' colour. */
+    private var lineTinted: Stroke? = null
     /** The line came from holding still: its end stays until the pen really moves on. */
     private var lineHeld = false
 
-    private fun beginLine(key: String, x0: Float, y0: Float, x1: Float, y1: Float, brush: Brush, pressure: Float, toolType: InputToolType, snap: Float, mark: InkMark?) {
+    private fun beginLine(key: String, x0: Float, y0: Float, x1: Float, y1: Float, brush: Brush, pressure: Float, toolType: InputToolType, snap: Float, mark: InkMark?, held: Boolean = false) {
         line = Line(key, x0, y0, x1, y1, brush, pressure, toolType, snap, mark)
         lineHeld = false
         lineStroke = null
         mode = Mode.LINE
+        aim = if (held) Aim(snapTargets(0f, 0f)) else null
+        aimed = null
         updateLine(x1, y1)
     }
 
     private fun updateLine(x: Float, y: Float) {
         val l = line ?: return
-        val end = StraightLines.snapEnd(l.x0, l.y0, x, y, l.snap)
+        val a = aim?.line(l.x0, l.y0, x, y, SnapEngine.TOLERANCE_DP * density / scale)
+        aimed = a
+        val end = if (a != null) a.x to a.y else StraightLines.snapEnd(l.x0, l.y0, x, y, l.snap)
         l.x1 = end.first
         l.y1 = end.second
-        lineStroke = buildLine(l)
+        lineStroke = buildLine(l, l.brush)
+        lineTinted = if (a?.angle?.locked == true) buildLine(l, Brushes.recolor(l.brush, GUIDE_ARGB)) else null
         redraw()
     }
 
@@ -2145,10 +2163,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         updateLine(toDocX(event.getX(index)), toDocY(event.getY(index)))
     }
 
-    private fun buildLine(l: Line): Stroke? {
+    private fun buildLine(l: Line, brush: Brush): Stroke? {
         val (ox, oy) = regionOrigin(l.key) ?: return null
         if (hypot(l.x1 - l.x0, l.y1 - l.y0) * scale < MIN_LINE_DP * density) return null
-        return StraightLines.stroke(l.brush, l.x0 - ox, l.y0 - oy, l.x1 - ox, l.y1 - oy, l.pressure, l.toolType)
+        return StraightLines.stroke(brush, l.x0 - ox, l.y0 - oy, l.x1 - ox, l.y1 - oy, l.pressure, l.toolType)
     }
 
     private fun endLine(commit: Boolean) {
@@ -2156,6 +2174,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val stroke = lineStroke
         line = null
         lineStroke = null
+        lineTinted = null
+        aim = null
+        aimed = null
         mode = Mode.IDLE
         if (commit && l != null) {
             if (stroke == null) tapPlayed(screenX(l.x0), screenY(l.y0), PLAYED_PEN_DP) // a still tap leaves no ink
@@ -2171,7 +2192,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     /** The straight line being drawn in region [key] (null = whichever), to draw with the region's ink. */
-    protected fun lineOn(key: String?): Stroke? = lineStroke?.takeIf { key == null || line?.key == key }
+    protected fun lineOn(key: String?): Stroke? = (lineTinted ?: lineStroke)?.takeIf { key == null || line?.key == key }
 
     /** Draws strokes in their order (see [InkOrder]) with [drawOne], which uses [drawInk]. */
     protected inline fun drawInOrder(canvas: Canvas, strokes: List<Stroke>, dark: Boolean, drawOne: (Stroke) -> Unit) {
@@ -2809,7 +2830,13 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                 if (tapeTarget != null && tapeTap?.moved == false) {
                     cancelLasso()
                     if (!cancelled) tapTape(event)
-                } else endLasso()
+                } else {
+                    // A still tap on a shape is for changing it.
+                    val still = event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+                        (0 until lassoCount).all { hypot(lassoXs[it] - gestureStartX, lassoYs[it] - gestureStartY) * scale <= TOUCH_SLOP_DP * density }
+                    val shape = if (still && !cancelled) shapeAt(toDocX(event.x), toDocY(event.y)) else null
+                    if (shape != null) { cancelLasso(); editShape(shape.first, shape.second.id) } else endLasso()
+                }
             }
             Mode.MOVE, Mode.SCALE, Mode.ROTATE -> endTransform(commit = true)
             Mode.PAN, Mode.GUTTER_PAN -> {
@@ -2846,6 +2873,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TABLE -> endTable(commit = true)
             Mode.LINE -> endLine(commit = !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0))
             Mode.SPACE -> endSpace(commit = true)
+            Mode.SHAPE_EDIT -> endShapeEditDrag(commit = !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.flags and MotionEvent.FLAG_CANCELED) != 0))
             Mode.IDLE, Mode.BLOCKED -> Unit
         }
         endRulerSnap()
@@ -2870,6 +2898,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Mode.TABLE -> endTable(commit = false)
             Mode.LINE -> endLine(commit = false)
             Mode.SPACE -> endSpace(commit = false)
+            Mode.SHAPE_EDIT -> endShapeEditDrag(commit = false)
             else -> Unit
         }
         endRulerSnap()
@@ -2924,7 +2953,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Subclasses skip these while drawing; the selection overlay draws them instead. */
     protected fun isHidden(stroke: Stroke) = hidden.isNotEmpty() && stroke in hidden
-    protected fun isHidden(element: Element) = hiddenElements.isNotEmpty() && element.id in hiddenElements
+    protected fun isHidden(element: Element) = hiddenElements.isNotEmpty() && element.id in hiddenElements || shapeNow != null && element.id == shapeEdit?.id
 
     fun hasSelection() = selection.isNotEmpty()
 
@@ -3008,6 +3037,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     }
 
     private fun setSelection(items: List<Selected>) {
+        if (items.isNotEmpty()) endShapeEdit()
         selection = items
         recomputeSelectionBounds()
         redraw()
@@ -3101,6 +3131,10 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             Handle.MOVE -> Unit
         }
         startDistance = hypot(gestureStartX - anchorX, gestureStartY - anchorY).coerceAtLeast(0.01f)
+        // Several shapes moved together line up with the rest, like one alone does.
+        val shapes = selection.mapNotNull { (it.element as? ShapeElement)?.id }
+        aim = if (handle == Handle.MOVE && shapes.size == selection.size) Aim(snapTargets(0f, 0f, shapes.toSet())) else null
+        aimed = null
         hidden.clear()
         hiddenElements.clear()
         selection.forEach { item ->
@@ -3119,7 +3153,15 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         if (!gestureMoved && hypot(x - gestureStartX, y - gestureStartY) * scale > TOUCH_SLOP_DP * density) gestureMoved = true
         if (!gestureMoved) return
         when (mode) {
-            Mode.MOVE -> live.setTranslate(x - gestureStartX, y - gestureStartY)
+            Mode.MOVE -> {
+                val a = aim
+                if (a == null) live.setTranslate(x - gestureStartX, y - gestureStartY) else {
+                    val b = selectionBounds
+                    val now = a.move(SnapEngine.ofBox(b.left, b.top, b.right, b.bottom), x - gestureStartX, y - gestureStartY, SnapEngine.TOLERANCE_DP * density / scale)
+                    aimed = now
+                    live.setTranslate(now.x, now.y)
+                }
+            }
             Mode.SCALE -> {
                 liveSizeScale = (hypot(x - anchorX, y - anchorY) / startDistance).coerceIn(0.1f, 10f)
                 live.setScale(liveSizeScale, liveSizeScale, anchorX, anchorY)
@@ -3141,6 +3183,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     private fun endTransform(commit: Boolean) {
         val apply = commit && gestureMoved
+        aim = null
+        aimed = null
         hidden.clear()
         hiddenElements.clear()
         if (apply) applyTransform(Matrix(live), liveSizeScale) else redraw()
@@ -3970,6 +4014,8 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             redraw()
             onSelectionChanged()
         } else {
+            val only = picked.singleOrNull()
+            if (only?.element is ShapeElement) { editShape(only.key, only.element.id); return }
             setSelection(picked)
             loopArea = loop
         }
@@ -4082,6 +4128,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         for (i in 1..3) lassoPath.lineTo(corners[i * 2], corners[i * 2 + 1])
         lassoPath.close()
         canvas.drawPath(lassoPath, lassoStroke)
+        if (mode == Mode.MOVE) aimed?.let { for (g in it.guides) drawAimed(canvas, Aimed(0f, 0f, listOf(g)), 0f, 0f) }
 
         val r = HANDLE_RADIUS_DP * density
         if (sliderRotating) return
@@ -5412,7 +5459,12 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
                     if (!viewOnly) checklistAt(event.x, event.y)?.let { (key, box, start) -> flipChecklist(key, box, start); return }
                     if (tapPlayed(event.x, event.y, PLAYED_FINGER_DP)) return
                     pdfLinkAt(event.x, event.y, LINK_FINGER_DP)?.let { onPdfLinkTap(it.link); return }
-                    passageAt(event.x, event.y, LINK_FINGER_DP, writing = false)?.let { (key, note) -> onPassageTap(key, note) }
+                    passageAt(event.x, event.y, LINK_FINGER_DP, writing = false)?.let { (key, note) -> onPassageTap(key, note); return }
+                    // A shape: its dots and bar. A tap elsewhere puts it down.
+                    if (!viewOnly && !panMoved && panTapEdits) {
+                        val shape = if (notesHidden) null else shapeAt(toDocX(event.x), toDocY(event.y))
+                        if (shape != null) editShape(shape.first, shape.second.id) else endShapeEdit()
+                    }
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
@@ -5993,8 +6045,14 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
 
     /** Shape tool settings (set by the toolbar). */
     var shapeKind = ShapeKind.LINE
+        set(value) {
+            // Another kind was picked to draw it: it may start right on the shape that was being changed.
+            if (value != field) { stopGrowing(); endShapeEdit() }
+            field = value
+        }
     var shapeColorArgb = 0xFF1B1B1F.toInt()
     var shapeWidthPt = 2f
+    var shapeLineStyle = LineStyle.SOLID
 
     /**
      * Text tool: a tap or a drag on the page. [docLeft]/[docTop] = where the box starts,
@@ -6011,6 +6069,537 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     private var shapeStartY = 0f
     private var shapeEndX = 0f
     private var shapeEndY = 0f
+
+    /**
+     * The curve, connected lines or polygon being drawn point by point: the first drag puts it on the
+     * page, each tap or drag after that adds a point (one undo step each), a tap on the last point (or
+     * a polygon's first) ends it. [Growing.now] is its state when the pen went down.
+     */
+    private class Growing(val key: String, val id: String, val now: ShapeElement? = null)
+
+    private var growing: Growing? = null
+
+    private fun stopGrowing() {
+        if (growing == null) return
+        growing = null
+        redraw()
+    }
+
+    /** The growing shape as it's now on the page; null if there's none (any more, after undo or erasing). */
+    private fun grown(): ShapeElement? = growing?.let { g -> region(g.key, create = false)?.elements?.firstOrNull { it.id == g.id } as? ShapeElement }
+
+    private fun growingPoints(e: ShapeElement): List<ShapePoint> {
+        val (ox, oy) = growing?.let { regionOrigin(it.key) } ?: return emptyList()
+        return ShapeOutlines.pointsOf(e).map { ShapePoint(it.x + e.cx + ox, it.y + e.cy + oy) }
+    }
+
+    /** The pen is where a tap ends the growing shape. */
+    private fun onEndPoint(points: List<ShapePoint>): Boolean {
+        val reach = END_POINT_DP * density / scale
+        fun near(q: ShapePoint) = hypot(q.x - shapeEndX, q.y - shapeEndY) <= reach
+        return near(points.last()) || shapeKind == ShapeKind.POLYGON && points.size > 2 && near(points.first())
+    }
+
+    /** The growing shape with a point where the pen is, or a new one from the drag; document coordinates. */
+    private fun pointShape(): ShapeElement? {
+        val old = growing?.now
+        val points = if (old != null) growingPoints(old) else listOf(ShapePoint(shapeStartX, shapeStartY))
+        if (old == null && hypot(shapeEndX - shapeStartX, shapeEndY - shapeStartY) < MIN_SHAPE_PT) return null
+        if (points.isEmpty()) return null
+        val all = if (old != null && onEndPoint(points)) points else points + ShapePoint(shapeEndX, shapeEndY)
+        val box = ShapeOutlines.fit(shapeKind, all)
+        return ShapeElement(
+            old?.id ?: newId(), box.cx, box.cy, box.width, box.height, 0f, shapeKind,
+            old?.strokeArgb ?: shapeColorArgb, old?.strokeWidth ?: shapeWidthPt, null, old?.lineStyle ?: shapeLineStyle.name, points = box.points,
+        )
+    }
+
+    private fun endPointShape(shape: ShapeElement) {
+        val g = growing
+        val old = g?.now
+        if (g == null || old == null) {
+            val to = regionForNewStroke(shape.cx, shape.cy) ?: return redraw()
+            growing = Growing(to.key, shape.id)
+            addObject(shape)
+            return
+        }
+        if (onEndPoint(growingPoints(old))) { stopGrowing(); return editShape(g.key, g.id) }
+        growing = Growing(g.key, g.id)
+        val (ox, oy) = regionOrigin(g.key) ?: return
+        replaceObject(g.key, old, shape.placed(shape.cx - ox, shape.cy - oy, shape.width, shape.height, 0f))
+    }
+
+    /** Rings on the points of a shape that takes more of them; the one that ends it is filled. */
+    private fun drawGrowingPoints(canvas: Canvas) {
+        if (viewOnly) return
+        val e = (if (mode == Mode.SHAPE) growing?.now else grown()) ?: return
+        val points = growingPoints(e)
+        val r = 4f * density
+        points.forEachIndexed { i, q ->
+            val ends = i == points.lastIndex || i == 0 && e.shape == ShapeKind.POLYGON && points.size > 2
+            growingPaint.style = if (ends) Paint.Style.FILL else Paint.Style.STROKE
+            canvas.drawCircle(screenX(q.x), screenY(q.y), if (ends) r * 1.3f else r, growingPaint)
+        }
+    }
+
+    private val growingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF4C6EF5.toInt()
+        strokeWidth = 1.5f * resources.displayMetrics.density
+    }
+
+    // ---- A placed shape being changed --------------------------------------------------------
+    // Its dots (ShapeHandles) and, in the frame mode, the eight round its box. Each drag starts from
+    // the shape as it was (ShapeDrag) and is one undo step.
+
+    private class ShapeEdit(val key: String, val id: String, val frame: Boolean = false)
+    private var shapeEdit: ShapeEdit? = null
+    /** The shape as the drag (or a slider) has it now, in its region's coordinates; drawn instead of the saved one. */
+    private var shapeNow: ShapeElement? = null
+    private var shapeDrag: ShapeDrag? = null
+    private var shapeAimed: Aimed? = null
+    private var shapeStart: ShapeElement? = null
+    private var shapeGrabX = 0f
+    private var shapeGrabY = 0f
+    private var shapeTurns = false
+    private var shapePulled = false
+    /** The dot being pulled, or null: the whole shape. */
+    private var shapeHandleId: Int? = null
+
+    /** A shape was taken up for changing, changed or put down; or a drag at it began or ended. */
+    var onShapeEditChanged: () -> Unit = {}
+
+    /** The shape being changed (as saved) and its region. */
+    fun editedShape(): Pair<String, ShapeElement>? {
+        val s = shapeEdit ?: return null
+        val e = region(s.key, create = false)?.elements?.firstOrNull { it.id == s.id } as? ShapeElement ?: return null
+        return s.key to e
+    }
+
+    /** Its frame is shown (to resize and turn it) instead of its own dots. */
+    val shapeFrameShown get() = shapeEdit?.frame == true
+    val draggingShape get() = mode == Mode.SHAPE_EDIT
+
+    fun editShape(regionKey: String, id: String, frame: Boolean = false) {
+        clearSelection()
+        clearTextSelection()
+        growing = null
+        shapeEdit = ShapeEdit(regionKey, id, frame)
+        redraw()
+        onShapeEditChanged()
+    }
+
+    fun endShapeEdit() {
+        if (shapeEdit == null) return
+        endShapePreview(commit = true)
+        shapeEdit = null
+        shapeNow = null
+        redraw()
+        onShapeEditChanged()
+    }
+
+    fun showShapeFrame(on: Boolean) {
+        val s = shapeEdit ?: return
+        shapeEdit = ShapeEdit(s.key, s.id, on)
+        redraw()
+        onShapeEditChanged()
+    }
+
+    /** Where the shape being changed is on screen, with room for its dots. */
+    fun editedShapeScreenRect(): RectF? {
+        val (key, saved) = editedShape() ?: return null
+        val (ox, oy) = regionOrigin(key) ?: return null
+        val r = ElementGeometry.bounds(shapeNow ?: saved, ox, oy, RectF())
+        docToScreen.mapRect(r)
+        return r.apply { inset(-FRAME_PAD_DP * density, -FRAME_PAD_DP * density) }
+    }
+
+    /** Changes the shape as one undo step ([change] returns null = delete it). */
+    fun updateEditedShape(change: (ShapeElement) -> ShapeElement?) {
+        val (key, e) = editedShape() ?: return
+        keepShape(key, e, change(e))
+    }
+
+    /** Shows the shape changed by [change] (to how it is saved) while a slider moves. */
+    fun previewEditedShape(change: (ShapeElement) -> ShapeElement) {
+        shapeNow = change(editedShape()?.second ?: return)
+        redraw()
+    }
+
+    fun endShapePreview(commit: Boolean) {
+        val now = shapeNow ?: return
+        if (mode == Mode.SHAPE_EDIT) return
+        shapeNow = null
+        val (key, e) = editedShape() ?: return
+        if (commit) keepShape(key, e, now) else redraw()
+    }
+
+    /** Puts the shape on the clipboard, like [copySelection]. */
+    fun copyEditedShape() {
+        val (key, e) = editedShape() ?: return
+        val (ox, oy) = regionOrigin(key) ?: return
+        val bounds = ElementGeometry.bounds(e, ox, oy, RectF())
+        val toOrigin = Matrix().apply { setTranslate(-bounds.left, -bounds.top) }
+        InkClipboard.set(emptyList(), listOf(ElementGeometry.transformed(e, ox, oy, toOrigin, 0f, 0f)), assets?.dir, bounds.width(), bounds.height())
+        onCopied()
+        onShapeEditChanged()
+    }
+
+    /** A copy a little lower and to the right; that one is then the one being changed. */
+    fun duplicateEditedShape() {
+        val (key, e) = editedShape() ?: return
+        val region = region(key, create = false) ?: return
+        val copy = e.copy(id = newId(), cx = e.cx + DUPLICATE_OFFSET_PT, cy = e.cy + DUPLICATE_OFFSET_PT)
+        region.elements.add(copy)
+        ChangeSet().apply { addElement(key, copy) }.commit()
+        editShape(key, copy.id, shapeFrameShown)
+    }
+
+    /** Puts the shape in front of all other objects on its page, or behind them. */
+    fun layerEditedShape(front: Boolean) {
+        val (key, e) = editedShape() ?: return
+        val region = region(key, create = false) ?: return
+        val from = region.elements.indexOfFirst { it.id == e.id }
+        // A PDF page is the paper: nothing goes behind it.
+        val to = if (front) region.elements.lastIndex else region.elements.indexOfLast { it is io.github.parthkinkar.openink.model.PdfPageElement } + 1
+        if (from < 0 || from == to) return
+        region.elements.removeAt(from)
+        region.elements.add(to.coerceIn(0, region.elements.size), e)
+        ChangeSet().apply { removeElement(key, e, from); addElement(key, e, to) }.commit()
+        onShapeEditChanged()
+    }
+
+    private fun keepShape(key: String, old: ShapeElement, new: ShapeElement?) {
+        val region = region(key, create = false) ?: return
+        val at = region.elements.indexOfFirst { it.id == old.id }
+        if (at < 0 || new == old) { redraw(); return }
+        val changes = ChangeSet()
+        changes.removeElement(key, old, at)
+        if (new == null) {
+            region.elements.removeAt(at)
+            shapeEdit = null
+        } else {
+            // Moved to another page: it belongs there now.
+            val to = regionForNewStroke(new.cx + region.originX, new.cy + region.originY)?.takeIf { it.key != key }
+            if (to == null) {
+                region.elements[at] = new
+                changes.addElement(key, new, at)
+            } else {
+                val there = new.copy(cx = new.cx + region.originX - to.originX, cy = new.cy + region.originY - to.originY)
+                region.elements.removeAt(at)
+                to.elements.add(there)
+                changes.addElement(to.key, there)
+                shapeEdit = shapeEdit?.let { ShapeEdit(to.key, it.id, it.frame) }
+            }
+        }
+        changes.commit()
+        onShapeEditChanged()
+    }
+
+    /** The topmost shape a touch at these document points is on: its lines, or anywhere on a filled one. */
+    private fun shapeAt(ax: Float, ay: Float, bx: Float = ax, by: Float = ay): Pair<String, ShapeElement>? {
+        val reach = SHAPE_TOUCH_DP * density / scale
+        for (region in regionsIn(minOf(ax, bx) - reach, minOf(ay, by) - reach, maxOf(ax, bx) + reach, maxOf(ay, by) + reach)) {
+            for (e in region.elements.asReversed()) if (e is ShapeElement && onShape(e, ax - region.originX, ay - region.originY, bx - region.originX, by - region.originY, reach)) return region.key to e
+        }
+        return null
+    }
+
+    private fun onShape(e: ShapeElement, ax: Float, ay: Float, bx: Float, by: Float, reach: Float): Boolean {
+        if (ObjectEraser.touches(e, ax, ay, bx, by, reach)) return true
+        if (e.fillArgb == null) return false
+        val p = ShapeHandles.own(e, ax, ay)
+        return abs(p.x) <= e.width / 2 && abs(p.y) <= e.height / 2
+    }
+
+    private fun shapeDots(e: ShapeElement): List<ShapeHandle> =
+        if (shapeFrameShown) ShapeHandles.box(e) else ShapeHandles.of(e, SHAPE_GRAB_DP * density / scale)
+
+    /** The dot that turns the shape, above its frame; screen coordinates. */
+    private fun shapeTurnDot(e: ShapeElement, ox: Float, oy: Float): FloatArray {
+        val f = ShapeHandles.frame(e)
+        // The side that is on top now, whichever way the shape is turned.
+        val (a, b) = (0..3).map { f[it] to f[(it + 1) % 4] }.minBy { (p, q) -> p.y + q.y }
+        val mx = screenX((a.x + b.x) / 2 + ox)
+        val my = screenY((a.y + b.y) / 2 + oy)
+        val cx = screenX(e.cx + ox)
+        val cy = screenY(e.cy + oy)
+        val l = hypot(mx - cx, my - cy)
+        val out = ROTATE_HANDLE_DP * density
+        return if (l < 1f) floatArrayOf(mx, my, mx, my - out) else floatArrayOf(mx, my, mx + (mx - cx) / l * out, my + (my - cy) / l * out)
+    }
+
+    /** The shape's dot under a touch, or null. The nearest one if several are. */
+    private fun shapeDotAt(x: Float, y: Float, stylus: Boolean): ShapeHandle? {
+        val (key, e) = editedShape() ?: return null
+        val (ox, oy) = regionOrigin(key) ?: return null
+        val reach = (if (stylus) SHAPE_DOT_PEN_DP else HANDLE_TOUCH_DP) * density
+        fun far(h: ShapeHandle) = hypot(screenX(h.x + ox) - x, screenY(h.y + oy) - y)
+        return shapeDots(e).filter { far(it) <= reach }.minByOrNull(::far)
+    }
+
+    private fun onShapeTurnDot(x: Float, y: Float): Boolean {
+        if (!shapeFrameShown) return false
+        val (key, e) = editedShape() ?: return false
+        val (ox, oy) = regionOrigin(key) ?: return false
+        val d = shapeTurnDot(e, ox, oy)
+        return hypot(d[2] - x, d[3] - y) <= HANDLE_TOUCH_DP * density
+    }
+
+    /**
+     * A touch while a shape is being changed: true if it takes hold of the shape. A finger that only
+     * scrolls can still pull its dots, but not the shape itself; nor can a pen that writes. Any other
+     * touch that draws puts it down.
+     */
+    private fun grabShape(event: MotionEvent, index: Int, stylus: Boolean): Boolean {
+        val (key, e) = editedShape() ?: return false
+        val (ox, oy) = regionOrigin(key) ?: return false
+        endShapePreview(commit = true)
+        if (!stylus && (event.getTouchMajor(index) > PALM_DP * density || penElsewhere())) return false
+        val x = event.getX(index)
+        val y = event.getY(index)
+        val scrolls = !stylus && stylusOnly
+        val turns = onShapeTurnDot(x, y)
+        val dot = if (turns) null else shapeDotAt(x, y, stylus)
+        val dx = toDocX(x) - ox
+        val dy = toDocY(y) - oy
+        // With a pen or the text tool only the dots are for the shape: on and inside it there's writing.
+        val takesHold = tool == Tool.SHAPE || tool == Tool.LASSO
+        if (!turns && dot == null && (scrolls || !takesHold || !onShape(e, dx, dy, dx, dy, SHAPE_TOUCH_DP * density / scale))) {
+            if (!scrolls) endShapeEdit()
+            return false
+        }
+        activePointerId = event.getPointerId(index)
+        activeIsStylus = stylus
+        removeCallbacks(longPress)
+        shapeStart = e
+        shapeGrabX = x; shapeGrabY = y
+        shapeTurns = turns
+        shapeHandleId = dot?.id
+        shapePulled = false
+        shapeAimed = null
+        shapeDrag = if (turns) null else ShapeDrag(e, dot, snapTargets(ox, oy, setOf(e.id)), SHAPE_GRAB_DP * density / scale)
+        mode = Mode.SHAPE_EDIT
+        onShapeEditChanged()
+        return true
+    }
+
+    private fun moveShapeEdit(event: MotionEvent) {
+        val i = event.findPointerIndex(activePointerId)
+        if (i < 0) return
+        val start = shapeStart ?: return
+        val x = event.getX(i)
+        val y = event.getY(i)
+        if (!shapePulled && hypot(x - shapeGrabX, y - shapeGrabY) <= TOUCH_SLOP_DP * density) return
+        shapePulled = true
+        if (shapeTurns) {
+            val (ox, oy) = shapeEdit?.let { regionOrigin(it.key) } ?: return
+            val cx = screenX(start.cx + ox)
+            val cy = screenY(start.cy + oy)
+            val by = Math.toDegrees((atan2(y - cy, x - cx) - atan2(shapeGrabY - cy, shapeGrabX - cx)).toDouble()).toFloat()
+            var to = normalizeDegrees(start.rotation + by)
+            val step = (to / 45f).roundToInt() * 45f
+            if (abs(to - step) < SNAP_DEGREES) to = normalizeDegrees(step)
+            shapeNow = start.copy(rotation = to)
+        } else {
+            val now = shapeDrag?.by((x - shapeGrabX) / scale, (y - shapeGrabY) / scale, SnapEngine.TOLERANCE_DP * density / scale) ?: return
+            shapeNow = now.shape
+            shapeAimed = now.aimed
+        }
+        redraw()
+    }
+
+    private fun endShapeEditDrag(commit: Boolean) {
+        val now = shapeNow
+        val start = shapeStart
+        shapeNow = null
+        shapeAimed = null
+        shapeDrag = null
+        shapeStart = null
+        mode = Mode.IDLE
+        val key = shapeEdit?.key
+        if (commit && shapePulled && now != null && start != null && key != null) keepShape(key, start, now)
+        redraw()
+        onShapeEditChanged()
+    }
+
+    /**
+     * What a dragged shape can line up with: the objects in view (their sides, middles, corners and
+     * ends) and straight strokes, in the coordinates of a region at ([ox], [oy]). Gathered once, when
+     * the drag starts.
+     */
+    private fun snapTargets(ox: Float, oy: Float, without: Set<String> = emptySet()): List<ShapePoint> {
+        val view = RectF().also(::visibleDocRect)
+        val out = ArrayList<ShapePoint>()
+        val r = RectF()
+        val point = StrokeInput()
+        var looked = 0
+        for (region in regionsIn(view.left, view.top, view.right, view.bottom)) {
+            val dx = region.originX - ox
+            val dy = region.originY - oy
+            fun add(p: ShapePoint) { out += ShapePoint(p.x + dx, p.y + dy) }
+            for (e in region.elements) {
+                if (e.id in without || isHidden(e)) continue
+                if (!RectF.intersects(ElementGeometry.bounds(e, region.originX, region.originY, r), view)) continue
+                when (e) {
+                    is ShapeElement -> ShapeHandles.anchors(e).forEach(::add)
+                    is TableElement, is ImageElement, is StickyElement -> {
+                        ElementGeometry.bounds(e, 0f, 0f, r)
+                        SnapEngine.ofBox(r.left, r.top, r.right, r.bottom, corners = e.rotation % 90f == 0f).forEach(::add)
+                    }
+                    else -> Unit
+                }
+            }
+            for (s in region.strokes) {
+                if (looked >= MAX_SNAP_STROKES) break
+                if (!SelectionMath.bounds(s, region.originX, region.originY, r) || !RectF.intersects(r, view)) continue
+                looked++
+                val n = s.inputs.size
+                if (n < 2) continue
+                s.inputs.populate(0, point)
+                val x0 = point.x; val y0 = point.y
+                s.inputs.populate(n - 1, point)
+                val x1 = point.x; val y1 = point.y
+                if (StraightLines.isExactlyStraight(x0, y0, x1, y1, n) { k -> s.inputs.populate(k, point); ShapePoint(point.x, point.y) }) {
+                    add(ShapePoint(x0, y0)); add(ShapePoint(x1, y1)); add(ShapePoint((x0 + x1) / 2, (y0 + y1) / 2))
+                }
+            }
+        }
+        return out
+    }
+
+    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = GUIDE_ARGB
+        strokeWidth = 1.25f * resources.displayMetrics.density
+        pathEffect = DashPathEffect(floatArrayOf(5f * resources.displayMetrics.density, 4f * resources.displayMetrics.density), 0f)
+    }
+    private val guideMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = GUIDE_ARGB
+        strokeWidth = 1.5f * resources.displayMetrics.density
+    }
+    private val guideText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13f * resources.displayMetrics.density
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+
+    private fun drawGuide(canvas: Canvas, x0: Float, y0: Float, x1: Float, y1: Float) {
+        guidePaint.alpha = 255
+        // A path: dashes on drawLine are ignored by some devices' graphics.
+        guidePath.rewind(); guidePath.moveTo(x0, y0); guidePath.lineTo(x1, y1)
+        canvas.drawPath(guidePath, guidePaint)
+    }
+    private val guidePath = Path()
+
+    /** The lines, marks and angle that go with [aimed], whose coordinates start at ([ox], [oy]) in the document. */
+    private fun drawAimed(canvas: Canvas, aimed: Aimed, ox: Float, oy: Float) {
+        val m = 3f * density
+        for (g in aimed.guides) {
+            val x0 = screenX(g.x0 + ox); val y0 = screenY(g.y0 + oy)
+            val x1 = screenX(g.x1 + ox); val y1 = screenY(g.y1 + oy)
+            drawGuide(canvas, x0, y0, x1, y1)
+            canvas.drawLine(x0 - m, y0 - m, x0 + m, y0 + m, guideMark)
+            canvas.drawLine(x0 - m, y0 + m, x0 + m, y0 - m, guideMark)
+            canvas.drawCircle(x1, y1, m * 0.7f, guideMark)
+        }
+        val a = aimed.angle ?: return
+        val x0 = screenX(a.x + ox)
+        val y0 = screenY(a.y + oy)
+        val x1 = screenX(aimed.x + ox)
+        val y1 = screenY(aimed.y + oy)
+        if (!a.locked && a.near != null) {
+            // Where it would lock: a faint ray from the start, a little longer than the line.
+            val t = Math.toRadians(a.near.toDouble())
+            val l = hypot(x1 - x0, y1 - y0) + 40f * density
+            guidePaint.alpha = 150
+            guidePath.rewind(); guidePath.moveTo(x0, y0); guidePath.lineTo(x0 + (cos(t) * l).toFloat(), y0 - (sin(t) * l).toFloat())
+            canvas.drawPath(guidePath, guidePaint)
+        }
+        // Behind the start, seen from the line, so the line never runs through it.
+        val length = hypot(x1 - x0, y1 - y0).coerceAtLeast(1f)
+        val tx = (x0 - (x1 - x0) / length * 34f * density).coerceIn(28f * density, (width - 28f * density).coerceAtLeast(28f * density))
+        val ty = (y0 - (y1 - y0) / length * 22f * density).coerceIn(20f * density, (height - 8f * density).coerceAtLeast(20f * density)) + 5f * density
+        guideText.style = Paint.Style.STROKE; guideText.strokeWidth = 3f * density
+        guideText.color = if (looksDark(a.x + ox, a.y + oy)) 0xCC000000.toInt() else 0xCCFFFFFF.toInt()
+        canvas.drawText(a.label, tx, ty, guideText)
+        guideText.style = Paint.Style.FILL; guideText.color = GUIDE_ARGB
+        canvas.drawText(a.label, tx, ty, guideText)
+    }
+
+    /** The dashed line across a box that is exactly as wide as high. */
+    private fun drawSquare(canvas: Canvas, e: ShapeElement, ox: Float, oy: Float) {
+        val f = ShapeHandles.frame(e)
+        drawGuide(canvas, screenX(f[0].x + ox), screenY(f[0].y + oy), screenX(f[2].x + ox), screenY(f[2].y + oy))
+    }
+
+    /** A shape in a region at ([ox], [oy]), drawn over the page while it changes. */
+    private fun drawLiveShape(canvas: Canvas, e: ShapeElement, ox: Float, oy: Float) {
+        val save = canvas.save()
+        canvas.concat(docToScreen)
+        canvas.translate(ox, oy)
+        NightMode.drawElements(canvas, listOf(e), showsNight(e.cx + ox, e.cy + oy), nightInvertsPictures) { ElementPainter.draw(canvas, it, null) }
+        canvas.restoreToCount(save)
+    }
+
+    /** The shape being changed: as the drag has it, its dots, and what it lines up with. */
+    private fun drawShapeEdit(canvas: Canvas) {
+        if (viewOnly || notesHidden) return
+        val (key, saved) = editedShape() ?: return
+        val (ox, oy) = regionOrigin(key) ?: return
+        val e = shapeNow ?: saved
+        val aimed = shapeAimed
+        val locked = aimed?.angle?.locked == true && e.shape in ShapeHandles.STRAIGHT && !shapeFrameShown
+        if (shapeNow != null) drawLiveShape(canvas, if (locked) e.copy(strokeArgb = GUIDE_ARGB) else e, ox, oy)
+        fun sx(p: ShapePoint) = screenX(p.x + ox)
+        fun sy(p: ShapePoint) = screenY(p.y + oy)
+        guidePaint.alpha = 255
+        if (shapeFrameShown || e.shape == ShapeKind.RECTANGLE) {
+            val f = ShapeHandles.frame(e)
+            guidePath.rewind()
+            f.forEachIndexed { i, p -> if (i == 0) guidePath.moveTo(sx(p), sy(p)) else guidePath.lineTo(sx(p), sy(p)) }
+            guidePath.close()
+            canvas.drawPath(guidePath, guidePaint)
+        } else if (ShapeHandles.isWave(e)) {
+            // The midline, and upright lines from its start and end.
+            val hw = e.width / 2
+            val hh = e.height / 2
+            guidePaint.alpha = 140
+            for ((a, b) in listOf(
+                ShapeHandles.placed(e, -hw, 0f) to ShapeHandles.placed(e, hw, 0f),
+                ShapeHandles.placed(e, -hw, -hh) to ShapeHandles.placed(e, -hw, hh), ShapeHandles.placed(e, hw, -hh) to ShapeHandles.placed(e, hw, hh),
+            )) { guidePath.rewind(); guidePath.moveTo(sx(a), sy(a)); guidePath.lineTo(sx(b), sy(b)); canvas.drawPath(guidePath, guidePaint) }
+            guidePaint.alpha = 255
+        }
+        if (aimed != null) {
+            if (aimed.square) drawSquare(canvas, e, ox, oy)
+            drawAimed(canvas, aimed, ox, oy)
+        }
+        fun dot(x: Float, y: Float, held: Boolean) {
+            val r = (if (held) 8.5f else 6.5f) * density
+            canvas.drawCircle(x, y, r, shapeDotFill)
+            canvas.drawCircle(x, y, r, shapeDotRing)
+        }
+        if (shapeFrameShown && (mode != Mode.SHAPE_EDIT || shapeTurns)) {
+            val t = shapeTurnDot(e, ox, oy)
+            canvas.drawLine(t[0], t[1], t[2], t[3], shapeDotRing)
+            dot(t[2], t[3], shapeTurns)
+            if (shapeTurns && shapeNow != null) {
+                val by = t[3] - 28 * density
+                canvas.drawRoundRect(t[2] - 26 * density, by - 16 * density, t[2] + 26 * density, by + 8 * density, 12 * density, 12 * density, angleBubble)
+                canvas.drawText("${e.rotation.roundToInt()}°", t[2], by + density, angleText)
+            }
+        }
+        if (mode == Mode.SHAPE_EDIT && (shapeTurns || shapeHandleId == null)) return // moving or turning: nothing in the way
+        for (h in shapeDots(e)) dot(screenX(h.x + ox), screenY(h.y + oy), mode == Mode.SHAPE_EDIT && h.id == shapeHandleId)
+    }
+
+    private val shapeDotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val shapeDotRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFFFF3D7F.toInt()
+        strokeWidth = 2.5f * resources.displayMetrics.density
+    }
 
     private var tapeTarget: Pair<String, TapeElement>? = null
     private var tapeTap: TapeTap? = null
@@ -6042,6 +6631,9 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         shapeStartX = toDocX(event.getX(index)); shapeStartY = toDocY(event.getY(index))
         shapeEndX = shapeStartX; shapeEndY = shapeStartY
         drawingTape = tapeStyle.takeIf { tool == Tool.TAPE }
+        growing = growing?.takeIf { drawingTape == null }?.let { g -> grown()?.let { Growing(g.key, g.id, it) } }
+        aim = if (drawingTape == null) Aim(snapTargets(0f, 0f, setOfNotNull(growing?.id))) else null
+        aimed = null
         tapePage = if (drawingTape != null && this is PagedCanvasView) {
             regionForNewStroke(shapeStartX, shapeStartY)?.let {
                 RectF(it.originX, it.originY, it.originX + (regionWidth(it.key) ?: 0f), it.originY + (regionHeight(it.key) ?: 0f))
@@ -6054,11 +6646,26 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         val i = event.findPointerIndex(activePointerId)
         if (i < 0) return
         shapeEndX = toDocX(event.getX(i)); shapeEndY = toDocY(event.getY(i))
+        val a = aim
+        // A tap (to add a point, or to pick a shape) stays exactly where it is.
+        if (a != null && (aimed != null || hypot(shapeEndX - shapeStartX, shapeEndY - shapeStartY) * scale > TOUCH_SLOP_DP * density)) {
+            val tolerance = SnapEngine.TOLERANCE_DP * density / scale
+            val from = growing?.now?.let(::growingPoints)?.lastOrNull() ?: ShapePoint(shapeStartX, shapeStartY)
+            val now = if (shapeKind in ShapeHandles.STRAIGHT || shapeKind in ShapeOutlines.POINT_KINDS) a.line(from.x, from.y, shapeEndX, shapeEndY, tolerance)
+                else a.corner(from.x, from.y, shapeEndX, shapeEndY, tolerance, squares = shapeKind in ShapeHandles.SQUARABLE)
+            aimed = now
+            shapeEndX = now.x; shapeEndY = now.y
+        }
         redraw()
     }
 
+    /** Lines up the end of the shape (or of the line made by holding still) being drawn; document coordinates. */
+    private var aim: Aim? = null
+    private var aimed: Aimed? = null
+
     /** The shape being dragged, in document coordinates; null while it's too small to count. */
     private fun draggedShape(): ShapeElement? {
+        if (shapeKind in ShapeOutlines.POINT_KINDS) return pointShape()
         val dx = shapeEndX - shapeStartX
         val dy = shapeEndY - shapeStartY
         if (hypot(dx, dy) < MIN_SHAPE_PT) return null
@@ -6068,11 +6675,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             ShapeKind.LINE, ShapeKind.ARROW -> ShapeElement(
                 newId(), cx, cy, hypot(dx, dy), maxOf(shapeWidthPt * 8, 12f),
                 Math.toDegrees(atan2(dy, dx).toDouble()).toFloat(),
-                shapeKind, shapeColorArgb, shapeWidthPt, null,
+                shapeKind, shapeColorArgb, shapeWidthPt, null, lineStyle = shapeLineStyle.name,
             )
             else -> ShapeElement(
                 newId(), cx, cy, abs(dx).coerceAtLeast(1f), abs(dy).coerceAtLeast(1f), 0f,
-                shapeKind, shapeColorArgb, shapeWidthPt, null,
+                shapeKind, shapeColorArgb, shapeWidthPt, null, lineStyle = shapeLineStyle.name,
             )
         }
     }
@@ -6083,9 +6690,25 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             drawingTape != null -> draggedTape()
             else -> draggedShape()
         }
+        val tape = drawingTape != null
         drawingTape = null
+        aim = null
+        aimed = null
         mode = Mode.IDLE
-        if (shape != null) addElement(shape) else redraw()
+        // A tap on a placed shape, or a short stroke across it, takes that one up instead of drawing.
+        if (commit && !tape && growing == null && hypot(shapeEndX - shapeStartX, shapeEndY - shapeStartY) * scale <= SHAPE_PICK_DP * density) {
+            shapeAt(shapeStartX, shapeStartY, shapeEndX, shapeEndY)?.let { (key, e) -> editShape(key, e.id); return }
+        }
+        when {
+            shape is ShapeElement && shape.shape in ShapeOutlines.POINT_KINDS -> endPointShape(shape)
+            shape is ShapeElement -> {
+                addObject(shape)
+                // Its dots are there right away; drawing the next one puts them away.
+                regionForNewStroke(shape.cx, shape.cy)?.let { editShape(it.key, shape.id) }
+            }
+            shape != null -> addElement(shape)
+            else -> redraw()
+        }
     }
 
     private val previewBox = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -6101,8 +6724,17 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             canvas.drawRect(minOf(tapDownX, dragX), minOf(tapDownY, dragY), maxOf(tapDownX, dragX), maxOf(tapDownY, dragY), previewBox)
             return
         }
+        if (growing != null) drawGrowingPoints(canvas)
+        if (mode == Mode.LINE) aimed?.let { drawAimed(canvas, it, 0f, 0f) }
         if (mode != Mode.SHAPE) return
-        val shape = (if (drawingTape != null) draggedTape() else draggedShape()) ?: return
+        val plain = (if (drawingTape != null) draggedTape() else draggedShape()) ?: return
+        val a = aimed
+        // Locked to an angle: the whole line shows it.
+        val shape = if (plain is ShapeElement && a?.angle?.locked == true && plain.shape in ShapeHandles.STRAIGHT) plain.copy(strokeArgb = GUIDE_ARGB) else plain
+        if (a != null && plain is ShapeElement) {
+            if (a.square) drawSquare(canvas, plain, 0f, 0f)
+            drawAimed(canvas, a, 0f, 0f)
+        }
         val save = canvas.save()
         canvas.concat(docToScreen)
         NightMode.drawElements(canvas, listOf(shape), showsNight(shape.cx, shape.cy), nightInvertsPictures) { ElementPainter.draw(canvas, it, null) }
@@ -6288,6 +6920,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         cancelStickyInkGesture()
         landInk()
         clearSelection() // first: a slider still open adds its change as a step of its own
+        endShapePreview(commit = true)
         val edit = from.removeLastOrNull() ?: return
         if (edit.structure != null) clearTapeReveals()
         if (edit.structure != null) beforePagesStep()
@@ -6304,6 +6937,7 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
             markModified(change.key)
         }
         to.addLast(edit)
+        if (shapeEdit != null) { if (editedShape() == null) shapeEdit = null; onShapeEditChanged() }
         redraw()
         notifyHistory()
     }
@@ -6402,6 +7036,19 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
         const val PAGE_SIDE_MARGIN_DP = 20f
         /** A shape drag shorter than this (points) is ignored, so a stray tap draws nothing. */
         const val MIN_SHAPE_PT = 4f
+        /** How near a touch must be to a shape's lines, and to its dots with the pen. */
+        const val SHAPE_TOUCH_DP = 10f
+        const val SHAPE_DOT_PEN_DP = 16f
+        /** Dots of a shape that would lie on top of each other are kept about so far apart. */
+        const val SHAPE_GRAB_DP = 24f
+        /** A stroke with the shape tool no longer than this picks the shape it goes over. */
+        const val SHAPE_PICK_DP = 20f
+        /** Straight strokes are looked for among so many in view. */
+        const val MAX_SNAP_STROKES = 3000
+        /** Guides, angles and lines locked to an angle. */
+        const val GUIDE_ARGB = -0xAFA6 // 0xFFFF505A
+        /** How near a tap has to be to the last point of a growing shape to end it. */
+        const val END_POINT_DP = 14f
         /** Picture border widths for the selection bar's five thickness choices, points. */
         val IMAGE_BORDER_WIDTHS = floatArrayOf(1f, 2f, 4f, 6f, 10f)
         /** Smallest crop, as a fraction of the picture. */
