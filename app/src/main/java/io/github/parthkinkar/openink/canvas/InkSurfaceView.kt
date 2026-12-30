@@ -188,9 +188,11 @@ abstract class InkSurfaceView(context: Context) : FrameLayout(context), InProgre
     protected var nightInvertsPictures = false
         private set
 
-    fun setNight(on: Boolean, invertPictures: Boolean, blackPaper: Boolean) {
-        if (on == nightMode && invertPictures == nightInvertsPictures && blackPaper == NightMode.blackPaper) return
+    /** [blackInks]: see [NightMode.blackInks]. */
+    fun setNight(on: Boolean, invertPictures: Boolean, blackPaper: Boolean, blackInks: Map<Int, Int> = NightMode.blackInks) {
+        if (on == nightMode && invertPictures == nightInvertsPictures && blackPaper == NightMode.blackPaper && blackInks == NightMode.blackInks) return
         NightMode.blackPaper = blackPaper
+        NightMode.blackInks = blackInks
         nightMode = on
         nightInvertsPictures = invertPictures
         onNightChanged()

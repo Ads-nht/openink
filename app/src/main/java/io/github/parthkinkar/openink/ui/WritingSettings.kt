@@ -94,9 +94,9 @@ private fun AppearanceSettings(settings: AppSettings, repo: SettingsRepository, 
         SwitchRow("appearance_awake", lit, "Keep the screen awake", "While a notebook is open. Uses more battery.", settings.keepScreenOn, repo::setKeepScreenOn)
     }
     Section("Night mode") {
-        SwitchRow("appearance_darken_pics", lit, "Darken pictures in night mode", "Imported PDFs always darken with the page.", settings.nightInvertPictures, repo::setNightInvertPictures)
+        SwitchRow("appearance_night_black", lit, "Pure black night mode", "Black pages and background instead of dark grey.", settings.nightBlackPaper, repo::setNightBlackPaper)
         SettingsInsetRule()
-        SwitchRow("appearance_night_black", lit, "Black background in night mode", "Black pages instead of dark grey.", settings.nightBlackPaper, repo::setNightBlackPaper)
+        SwitchRow("appearance_darken_pics", lit, "Darken pictures in night mode", "Imported PDFs always darken with the page.", settings.nightInvertPictures, repo::setNightInvertPictures)
     }
 }
 

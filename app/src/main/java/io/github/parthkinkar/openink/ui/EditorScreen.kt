@@ -1371,9 +1371,10 @@ fun EditorScreen(
 
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
     val nightShown = viewportTick.let { nightMode && !surface.currentPaperDark() }
-    LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
+    LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper, light, dark) {
         session.nightMode = nightMode
-        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper)
+        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper, inksOnDark(light, dark))
+        NightLook.changes++
         viewportTick++ // what's being typed changes its colours too
     }
 
@@ -1454,11 +1455,15 @@ fun EditorScreen(
     }
     // Around the pages: the same colour as the library's background.
     val deskColor = MaterialTheme.colorScheme.surfaceContainerLow.toArgb()
-    LaunchedEffect(surface, darkUi, deskColor, nightMode) {
+    LaunchedEffect(surface, darkUi, deskColor, nightMode, settings.nightBlackPaper) {
         (surface as? PagedCanvasView)?.apply {
             // A light desk around dark pages would glare, so night mode darkens it in light app mode too.
             darkDesk = darkUi || nightMode
-            deskArgb = if (nightMode && !darkUi) NightMode.DESK else deskColor
+            deskArgb = when {
+                nightMode && settings.nightBlackPaper -> NightMode.BLACK_DESK
+                nightMode && !darkUi -> NightMode.DESK
+                else -> deskColor
+            }
         }
     }
     LaunchedEffect(surface, notesHidden) { surface.notesHidden = notesHidden }
