@@ -90,6 +90,36 @@ pub const LIGHT: Colors = Colors {
 
 pub const STAR: Color32 = rgb(0xFFC53D);
 pub const BOOKMARK: Color32 = rgb(0xE03131);
+/// The rubber end of the eraser icon.
+pub const RUBBER: Color32 = rgb(0xF08CA0);
+/// Eraser and lasso previews.
+pub const PREVIEW: Color32 = rgb(0x3B5BDB);
+/// Paper colours of the page template card (ui/PageStyleEditor.kt).
+pub const PAPERS: [(Color32, &str); 9] = [
+    (rgb(0xFFFFFF), "White"),
+    (rgb(0xFFFBF0), "Ivory"),
+    (rgb(0xFFF9DB), "Yellow"),
+    (rgb(0xEBFBEE), "Green"),
+    (rgb(0xE7F5FF), "Blue"),
+    (rgb(0xFFF0F6), "Pink"),
+    (rgb(0xF1F3F5), "Grey"),
+    (rgb(0x2B2D31), "Charcoal"),
+    (rgb(0x000000), "Black"),
+];
+
+/// The soft black shadow of floating bars and cards; `elevation` as in the Android app.
+pub fn shadow(elevation: f32) -> egui::Shadow {
+    egui::Shadow { offset: [0, (elevation * 0.4) as i8], blur: (elevation * 1.6) as u8, spread: 0, color: Color32::from_black_alpha(55) }
+}
+
+/// Hue, saturation and value, each 0..1, as a colour.
+pub fn hsv(h: f32, s: f32, v: f32) -> Color32 {
+    let channel = |n: f32| {
+        let k = (n + h * 6.0) % 6.0;
+        (255.0 * v * (1.0 - s * k.min(4.0 - k).clamp(0.0, 1.0))).round() as u8
+    };
+    Color32::from_rgb(channel(5.0), channel(3.0), channel(1.0))
+}
 
 /// Inter in one weight. `display` is the cut for titles.
 #[derive(Clone, Copy, PartialEq, Eq)]

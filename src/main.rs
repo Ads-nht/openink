@@ -41,6 +41,7 @@ pub struct Cx<'a> {
     pub settings: &'a mut Settings,
     pub colors: Colors,
     pub gpu: &'a gpu::Renderer,
+    pub pdfs: &'a mut pdf::Pdfs,
     pub library_changed: &'a mut bool,
 }
 
@@ -383,13 +384,14 @@ impl eframe::App for App {
             settings: &mut self.settings,
             colors: c,
             gpu: &self.gpu,
+            pdfs: &mut self.pdfs,
             library_changed: &mut library_changed,
         };
         let mut paper = None;
         let action = if let Some(canvas) = &mut self.canvas {
             let r = self.editor_ui.paper_rect(rect);
             paper = Some(r);
-            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, &self.gpu, &mut self.pdfs);
+            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, cx.gpu, cx.pdfs);
             self.editor_ui.show(ui, rect, canvas, &mut cx)
         } else {
             self.library_ui.show(ui, rect, &mut cx)
