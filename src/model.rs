@@ -170,6 +170,75 @@ impl Library {
         }
         self.folders.retain(|f| f.id != id);
     }
+
+    pub fn folder(&self, id: &str) -> Option<&Folder> {
+        self.folders.iter().find(|f| f.id == id)
+    }
+
+    pub fn folder_mut(&mut self, id: &str) -> Option<&mut Folder> {
+        self.folders.iter_mut().find(|f| f.id == id)
+    }
+
+    pub fn notebook(&self, id: &str) -> Option<&NotebookMeta> {
+        self.notebooks.iter().find(|n| n.id == id)
+    }
+
+    pub fn tag(&self, id: &str) -> Option<&Tag> {
+        self.tags.iter().find(|t| t.id == id)
+    }
+
+    /// The folder and the folders around it, outermost first.
+    pub fn folder_path(&self, id: Option<&str>) -> Vec<&Folder> {
+        let mut path: Vec<&Folder> = vec![];
+        let mut at = id.and_then(|id| self.folder(id));
+        // The length check stops a damaged file with a loop in it.
+        while let Some(f) = at.filter(|_| path.len() <= self.folders.len()) {
+            path.push(f);
+            at = f.parent.as_deref().and_then(|p| self.folder(p));
+        }
+        path.reverse();
+        path
+    }
+
+    /// Whether `id` is `folder` or lies somewhere inside it.
+    pub fn is_inside(&self, id: &str, folder: &str) -> bool {
+        self.folder_path(Some(id)).iter().any(|f| f.id == folder)
+    }
+
+    /// How many folders and notebooks lie directly in a folder.
+    pub fn item_count(&self, id: &str) -> usize {
+        self.folders.iter().filter(|f| f.parent.as_deref() == Some(id)).count()
+            + self.notebooks.iter().filter(|n| n.folder.as_deref() == Some(id)).count()
+    }
+
+    pub fn add_folder(&mut self, name: &str, parent: Option<Id>, color: Option<Rgba>) -> Id {
+        let id = new_id();
+        self.folders.push(Folder { id: id.clone(), name: name.into(), parent, created: now_ms(), color, tags: vec![] });
+        id
+    }
+
+    pub fn add_tag(&mut self, name: &str, color: Option<Rgba>) -> Id {
+        let id = new_id();
+        self.tags.push(Tag { id: id.clone(), name: name.into(), color });
+        id
+    }
+
+    /// Deletes a tag and takes it off everything; the items themselves stay.
+    pub fn remove_tag(&mut self, id: &str) {
+        self.tags.retain(|t| t.id != id);
+        self.folders.iter_mut().for_each(|f| f.tags.retain(|t| t != id));
+        self.notebooks.iter_mut().for_each(|n| n.tags.retain(|t| t != id));
+    }
+
+    pub fn tag_use_count(&self, id: &str) -> usize {
+        let has = |tags: &[Id]| tags.iter().any(|t| t == id);
+        self.folders.iter().filter(|f| has(&f.tags)).count() + self.notebooks.iter().filter(|n| has(&n.tags)).count()
+    }
+
+    /// The colour of the first of these tags that has one.
+    pub fn tag_color(&self, tags: &[Id]) -> Option<(&Tag, Rgba)> {
+        tags.iter().filter_map(|id| self.tag(id)).find_map(|t| t.color.map(|c| (t, c)))
+    }
 }
 
 /// A page of a PDF in the notebook's assets, shown under the ink.
@@ -249,7 +318,8 @@ impl Store {
         self.root.join("notebooks").join(id)
     }
 
-    fn assets(&self, id: &str) -> PathBuf {
+    /// Where a notebook keeps its PDFs and pictures.
+    pub fn assets(&self, id: &str) -> PathBuf {
         self.dir(id).join("assets")
     }
 
@@ -340,6 +410,59 @@ impl Store {
             pages.push(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false });
         }
         Ok(Notebook { id: id.into(), kind: file.kind, pages, assets: self.assets(id) })
+    }
+
+    /// The first page alone, for a notebook's cover.
+    pub fn first_page(&self, id: &str) -> io::Result<Page> {
+        let dir = self.dir(id);
+        let file: NotebookFile = serde_json::from_slice(&fs::read(dir.join("notebook.json"))?)?;
+        let p = file.pages.into_iter().next().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "The notebook has no pages"))?;
+        let strokes = match fs::read(dir.join(format!("{}.ink", p.id))) {
+            Ok(bytes) => decode(&bytes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
+            Err(e) => return Err(e),
+        };
+        Ok(Page { id: p.id, style: p.style, bookmarked: p.bookmarked, pdf: p.pdf, strokes, dirty: false })
+    }
+
+    /// Copies a notebook under a new name, next to the original.
+    pub fn duplicate(&self, library: &mut Library, id: &str) -> io::Result<Id> {
+        let mut meta = library.notebook(id).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let mut book = self.open(id)?;
+        book.id = new_id();
+        for p in &mut book.pages {
+            p.id = new_id();
+            p.dirty = true;
+        }
+        if book.assets.exists() {
+            let target = self.assets(&book.id);
+            fs::create_dir_all(&target)?;
+            for file in fs::read_dir(&book.assets)? {
+                let file = file?;
+                fs::copy(file.path(), target.join(file.file_name()))?;
+            }
+        }
+        self.save_notebook(&mut book)?;
+        meta.id = book.id.clone();
+        meta.title = format!("{} (copy)", meta.title);
+        meta.created = now_ms();
+        meta.modified = meta.created;
+        meta.favorite = false;
+        library.notebooks.push(meta);
+        self.save("library.json", library)?;
+        Ok(book.id)
+    }
+
+    /// Removes a folder with everything inside; the notebooks' files go to `<data>/trash`.
+    pub fn trash_folder(&self, library: &mut Library, id: &str) -> io::Result<()> {
+        let doomed: Vec<Id> = library.folders.iter().filter(|f| library.is_inside(&f.id, id)).map(|f| f.id.clone()).collect();
+        let books: Vec<Id> =
+            library.notebooks.iter().filter(|n| n.folder.as_ref().is_some_and(|f| doomed.contains(f))).map(|n| n.id.clone()).collect();
+        for book in books {
+            self.trash(library, &book)?;
+        }
+        library.folders.retain(|f| !doomed.contains(&f.id));
+        self.save("library.json", library)
     }
 
     /// Writes changed pages first and the page list last, so the list never names missing ink.
@@ -510,6 +633,23 @@ mod tests {
     }
 
     #[test]
+    fn a_trashed_folder_takes_its_contents_and_a_copy_is_its_own() {
+        let s = store("trash");
+        let mut lib = Library::default();
+        let a = lib.add_folder("a", None, None);
+        let b = lib.add_folder("b", Some(a.clone()), None);
+        let id = s.create(&mut lib, "Deep", Some(b), Kind::Pages, PageStyle::default()).unwrap();
+        let copy = s.duplicate(&mut lib, &id).unwrap();
+        lib.notebook_mut(&copy).unwrap().folder = None;
+        s.trash_folder(&mut lib, &a).unwrap();
+        assert!(lib.folders.is_empty());
+        assert_eq!(lib.notebooks.len(), 1);
+        assert!(s.root().join("trash").join(&id).join("notebook.json").exists());
+        assert_eq!(s.first_page(&copy).unwrap().strokes.len(), 0);
+        fs::remove_dir_all(s.root()).unwrap();
+    }
+
+    #[test]
     fn deleting_a_folder_keeps_its_notebooks() {
         let mut lib = Library::default();
         lib.folders = vec![
@@ -535,10 +675,14 @@ mod tests {
         assert!(book.assets.join(&pdf.asset).exists());
         assert!((book.pages[1].style.width - 400.0).abs() < 1.0);
 
+        let copy = s.duplicate(&mut lib, &id).unwrap();
+        let copied = s.open(&copy).unwrap();
+        assert!(copied.assets != book.assets && copied.assets.join(&pdf.asset).exists());
+
         fs::write(&source, b"no pdf").unwrap();
         assert!(s.import_pdf(&mut lib, None, &source).is_err());
-        assert_eq!(lib.notebooks.len(), 1);
-        assert_eq!(fs::read_dir(s.root().join("notebooks")).unwrap().count(), 1);
+        assert_eq!(lib.notebooks.len(), 2);
+        assert_eq!(fs::read_dir(s.root().join("notebooks")).unwrap().count(), 2);
         fs::remove_dir_all(s.root()).unwrap();
     }
 
