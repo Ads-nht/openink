@@ -260,8 +260,9 @@ is about 47 MB; AI models are separate, optional downloads.
   the list as text
 - **Night mode**: a moon button shows paper, ink and imported PDFs dark, on dark grey or pure black (Settings → Appearance).
   Colours that read well on dark paper stay exactly as you picked them, dark ones are lightened;
-  sticky notes, tables and other filled boxes keep their colour, dimmed. Pure black looks just like
-  a notebook with black paper. Dark PDF pages stay as they are. Saved colours don't change
+  sticky notes, tables and other filled boxes keep their colour, dimmed. On pure black, lines and
+  pen colours look like those of a notebook with black paper. Dark PDF pages stay as they are. Saved
+  colours don't change
 - **Reopens where you left off**: every notebook and canvas remembers its position, zoom and
   zoom lock on this tablet
 - **Finger taps**: tap the page with two fingers to undo and with three to redo, or give them another

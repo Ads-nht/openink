@@ -1371,9 +1371,9 @@ fun EditorScreen(
 
     // Night mode darkens light paper only, so colour swatches follow the paper on screen too.
     val nightShown = viewportTick.let { nightMode && !surface.currentPaperDark() }
-    LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper, light, dark) {
+    LaunchedEffect(surface, nightMode, settings.nightInvertPictures, settings.nightBlackPaper) {
         session.nightMode = nightMode
-        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper, inksOnDark(light, dark))
+        surface.setNight(nightMode, settings.nightInvertPictures, settings.nightBlackPaper, InksOnDark)
         NightLook.changes++
         viewportTick++ // what's being typed changes its colours too
     }
