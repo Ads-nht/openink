@@ -5,6 +5,8 @@
 mod canvas;
 mod dialogs;
 mod editor_ui;
+mod export;
+mod export_ui;
 mod gpu;
 mod ink;
 mod library_ui;
@@ -62,6 +64,8 @@ pub enum Action {
     ImportPdf(Option<Id>),
     /// Ask for PDFs and put their pages behind the current page.
     InsertPdf,
+    /// The export dialog for a notebook of the library, or (None) the open one.
+    Export(Option<Id>),
 }
 
 /// Writes notebooks on its own thread, so saving never holds up the pen.
@@ -113,6 +117,7 @@ struct App {
     canvas: Option<Canvas>,
     library_ui: library_ui::LibraryUi,
     editor_ui: editor_ui::EditorUi,
+    export_ui: export_ui::ExportUi,
     /// Pen packets of this frame.
     pen: Vec<pen::Sample>,
     pen_erases: bool,
@@ -150,6 +155,7 @@ impl App {
             canvas: None,
             library_ui: Default::default(),
             editor_ui: Default::default(),
+            export_ui: Default::default(),
             pen: vec![],
             pen_erases: false,
             pen_seen: None,
@@ -163,6 +169,15 @@ impl App {
             && let Some(id) = app.library.notebooks.iter().find(|n| n.title == title).map(|n| n.id.clone())
         {
             app.act(Action::Open(id));
+        }
+        // OPENINK_VIEW=export: its dialog right away (for checking).
+        #[cfg(debug_assertions)]
+        if let Ok(views) = std::env::var("OPENINK_VIEW")
+            && views.split(',').any(|v| v.starts_with("export"))
+            && app.canvas.is_some()
+        {
+            app.act(Action::Export(None));
+            app.export_ui.debug_view(&views);
         }
         Ok(app)
     }
@@ -188,16 +203,35 @@ impl App {
                 let files = dialogs::pick_pdfs(self.window);
                 self.insert_pdfs(files);
             }
+            Action::Export(None) => {
+                if let Some(canvas) = &self.canvas {
+                    let title = self.library.notebook(&canvas.book.id).map(|n| n.title.clone()).unwrap_or_default();
+                    let page = (canvas.book.kind == model::Kind::Pages).then(|| canvas.current_page());
+                    self.export_ui.open(canvas.book.clone(), title, page);
+                }
+            }
+            Action::Export(Some(id)) => {
+                self.finish_saving();
+                let title = self.library.notebook(&id).map(|n| n.title.clone()).unwrap_or_default();
+                match self.store.open(&id) {
+                    Ok(book) => self.export_ui.open(book, title, None),
+                    Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
+                }
+            }
             Action::Open(id) => {
-                // The file may still be on its way to the disk.
-                self.saver.finish();
-                self.saver = Saver::new(self.store.root().to_owned());
+                self.finish_saving();
                 match self.store.open(&id) {
                     Ok(book) => self.canvas = Some(Canvas::new(book)),
                     Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
                 }
             }
         }
+    }
+
+    /// Before reading a notebook: its file may still be on its way to the disk.
+    fn finish_saving(&mut self) {
+        self.saver.finish();
+        self.saver = Saver::new(self.store.root().to_owned());
     }
 
     /// One PDF opens right away; several stay in the library.
@@ -386,6 +420,8 @@ impl eframe::App for App {
         self.dropped(&ctx);
         let rect = ctx.content_rect();
         ui.painter().rect_filled(rect, 0.0, c.bg);
+        // Before the screens, so its keys don't reach them.
+        self.export_ui.show(&ctx, &c, self.window);
         let mut library_changed = false;
         let mut cx = Cx {
             store: &self.store,

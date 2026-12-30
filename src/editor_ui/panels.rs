@@ -22,6 +22,10 @@ impl EditorUi {
                 ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
                 let page = canvas.current_page();
                 let paged = canvas.book.kind == Kind::Pages;
+                if !canvas.view_only && panel_row(ui, &c, sym::IosShare, "Export", "PDF or pictures", true).clicked() {
+                    *action = Some(Action::Export(None));
+                    this.popup = Popup::None;
+                }
                 if paged {
                     let title = format!("PAGE {} OF {}", page + 1, canvas.book.pages.len());
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));

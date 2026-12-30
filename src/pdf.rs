@@ -48,6 +48,13 @@ pub fn page_sizes(path: &Path) -> Result<Vec<[f32; 2]>, String> {
     }
 }
 
+/// One page as a picture `width` pixels wide, for exports. Call off the UI thread.
+pub fn render_page(path: &Path, page: u32, width: u32) -> Result<ColorImage, String> {
+    let wrong = |e: &dyn std::fmt::Display| format!("PDF page {} couldn't be drawn: {e}", page + 1);
+    let pdf = open(path).map_err(|e| wrong(&e))?;
+    render(&pdf, page, width, None).map_err(|e| wrong(&e))
+}
+
 /// `part`: x, y, width, height in points; None for the whole page.
 fn render(pdf: &PdfDocument, page: u32, width: u32, part: Option<[f32; 4]>) -> Result<ColorImage, Box<dyn std::error::Error>> {
     let page = pdf.GetPage(page)?;

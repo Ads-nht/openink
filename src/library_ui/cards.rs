@@ -82,6 +82,9 @@ fn notebook_menu(view: &mut View, button: &Response, n: &NotebookMeta) {
         if menu_item(ui, &c, Item { label: "Duplicate", icon: Some(sym::ContentCopy), ..Default::default() }) {
             cmds.push(Cmd::Duplicate(n.id.clone()));
         }
+        if menu_item(ui, &c, Item { label: "Export…", icon: Some(sym::IosShare), ..Default::default() }) {
+            cmds.push(Cmd::Export(n.id.clone()));
+        }
         menu_divider(ui, &c);
         if menu_item(ui, &c, Item { label: "Delete", icon: Some(sym::Delete), danger: true, ..Default::default() }) {
             cmds.push(Cmd::Show(Dialog::Delete(target)));
