@@ -112,7 +112,11 @@ import io.github.parthkinkar.openink.canvas.WidthPresets
 import io.github.parthkinkar.openink.canvas.SelectMode
 import io.github.parthkinkar.openink.canvas.Tool
 import io.github.parthkinkar.openink.model.ImageElement
+import io.github.parthkinkar.openink.model.LinkMarkElement
+import io.github.parthkinkar.openink.model.LinkTarget
 import io.github.parthkinkar.openink.model.NotebookKind
+import io.github.parthkinkar.openink.model.leadingTo
+import io.github.parthkinkar.openink.model.target
 import io.github.parthkinkar.openink.model.newId
 import io.github.parthkinkar.openink.settings.AppSettings
 import io.github.parthkinkar.openink.settings.TapAction
@@ -480,6 +484,8 @@ fun EditorScreen(
     var linkAnchor by remember { mutableStateOf<InkSurfaceView.LinkAnchor?>(null) }
     var linkChange by remember { mutableStateOf<Pair<String, io.github.parthkinkar.openink.model.LinkMarkElement>?>(null) }
     var linkTap by remember { mutableStateOf<LinkTap?>(null) }
+    /** Set while the user goes to the place on this canvas a link should open: makes the link. */
+    var linkPlacing by remember(notebookId) { mutableStateOf<((LinkTarget) -> Unit)?>(null) }
     /** AI panel (summarize / explain): null = closed, else where it was opened from. */
     var aiPanel by remember(notebookId) { mutableStateOf<AiPanelSource?>(null) }
     // Search inside the notebook; opened from the library's results, it starts on that match.
@@ -898,11 +904,11 @@ fun EditorScreen(
         if (saved != null) {
             zoomLocked = saved.zoomLocked
             // Reopen where the notebook was left, unless a search result says where to go.
-            if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null) surface.restoreView(saved)
+            if (searchJump == null && taskJump == null && noteJump?.pageId == null && noteJump?.pageIndex == null && noteJump?.spot == null) surface.restoreView(saved)
         }
         loaded = true
         split.loaded(pane.second, OpenPane(notebookId, surface, session::flush, { !viewOnlyNow }, { notesHidden }, { hideNotesNow(it) }))
-        noteJump?.let { j -> if (j.pageId != null || j.pageIndex != null) surface.post { showPlace(surface, j.pageId, j.pageIndex, j.y) } }
+        noteJump?.let { j -> if (j.pageId != null || j.pageIndex != null || j.spot != null) surface.post { showPlace(surface, j.pageId, j.pageIndex, j.spot) } }
         taskJump?.regionKey?.let { key -> surface.post { surface.showTaskPlace(key, taskJump.markId) } }
     }
 
@@ -948,23 +954,55 @@ fun EditorScreen(
 
     // ---- Links to other notes --------------------------------------------------------------------
 
-    SideEffect { surface.onLinkMarkTap = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) } }
-
     /** Opens a linked or related note, leaving a way back here. */
-    fun followNote(id: String, pageId: String?, pageIndex: Int?, y: Float? = null) {
+    fun followNote(id: String, pageId: String?, pageIndex: Int?, spot: LinkTarget.Spot? = null) {
         if (app.library.state.value.notebook(id) == null) return
         commitTyping()
-        if (split.showElsewhere(pane.second, id, pageId, pageIndex, y)) return // it's open beside this one
+        if (split.showElsewhere(pane.second, id, pageId, pageIndex, spot)) return // it's open beside this one
         val here = (surface as? PagedCanvasView)?.currentPageIndex()
         val label = "Back to ${title.ifEmpty { "the last note" }}" + if (here != null) " · p. ${here + 1}" else ""
         if (id == notebookId) {
-            val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id } ?: return
+            val key = pageId ?: pageIndex?.let { (surface as? PagedCanvasView)?.pageList()?.getOrNull(it)?.id }
+            if (key == null && spot == null) return
             NoteJump.push(NoteJump.Back(notebookId, label, here, surface.currentView(zoomLocked), notebookId))
-            showPlace(surface, key, null, y)
+            showPlace(surface, key, null, spot)
         } else {
             NoteJump.push(NoteJump.Back(notebookId, label, here, null, id))
-            NoteJump.open(NoteJump.Target(id, pageId, pageIndex, y))
+            NoteJump.open(NoteJump.Target(id, pageId, pageIndex, spot))
             onOpenNotebook(id)
+        }
+    }
+
+    /** This notebook's pages as they are now; none on a canvas. */
+    fun ownPages() = (surface as? PagedCanvasView)?.pageList()?.map { it.id }.orEmpty()
+
+    /** Goes where a link leads. */
+    fun openLink(mark: LinkMarkElement) {
+        when (val to = mark.target(notebookId)) {
+            is LinkTarget.ExternalUrl -> openLinkUrl(context, to.url)
+            is LinkTarget.InternalPage -> followNote(notebookId, to.pageId, null, to.spot)
+            is LinkTarget.Notebook -> followNote(to.notebookId, to.pageId, null, to.spot)
+        }
+    }
+
+    /** Opens a link, or its card when what it leads to is gone. */
+    fun tapLink(key: String, mark: LinkMarkElement, x: Float, y: Float) {
+        scope.launch {
+            if (linkTarget(app, mark, notebookId, ownPages()).targetMissing) linkTap = LinkTap(key, mark, x, y) else openLink(mark)
+        }
+    }
+
+    SideEffect {
+        // A tap opens the link; with that switched off (Settings), it only offers to while writing. Holding always shows the card.
+        surface.linkTapsAnywhere = settings.tapOpensLinks
+        surface.onLinkMarkHold = { key, mark, x, y -> linkTap = LinkTap(key, mark, x, y) }
+        surface.onLinkMarkTap = { key, mark, x, y -> if (viewOnly || tool == Tool.LASSO || settings.tapOpensLinks) tapLink(key, mark, x, y) else linkTap = LinkTap(key, mark, x, y) }
+        surface.linkMarkName = { mark ->
+            when (val to = mark.target(notebookId)) {
+                is LinkTarget.ExternalUrl -> to.url.removePrefix("mailto:").removePrefix("https://").removePrefix("http://")
+                is LinkTarget.InternalPage -> to.pageId?.let { surface.regionNumber(it) }?.let { "Page $it" } ?: if (surface is PagedCanvasView) "A deleted page" else "A place on this canvas"
+                is LinkTarget.Notebook -> app.library.state.value.notebook(to.notebookId)?.title ?: "A deleted note"
+            }
         }
     }
 
@@ -1063,7 +1101,7 @@ fun EditorScreen(
         val left = typed.cx - typed.width / 2
         val area = android.graphics.RectF(left, top, left + TextMeasure.textRight(typed), top + TextMeasure.height(typed))
         commitText()
-        linkAnchor = InkSurfaceView.LinkAnchor(area, (typed.fontSize * 1.1f).coerceIn(13f, 20f))
+        linkAnchor = InkSurfaceView.LinkAnchor(area, (typed.fontSize * 1.1f).coerceIn(13f, 20f), objects = setOf(typed.id))
     }
 
     // Save when the app goes to the background, and when this screen closes.
@@ -1680,7 +1718,14 @@ fun EditorScreen(
                     onConvert = { showConvert = true },
                     onSummarize = { aiPanel = AiPanelSource.Lasso; tasksPanel = false; relatedPanel = false; marksPanel = false },
                     onMakeTask = { makeTaskInk = surface.selectedInk() },
-                    onLinkToNote = { linkAnchor = surface.selectionLinkAnchor() },
+                    onLink = { linkAnchor = surface.selectionLinkAnchor() },
+                    link = remember(selectionTick) { surface.selectionLink() }?.let { (key, mark) ->
+                        SelectedLink(
+                            onOpen = { tapLink(key, mark, selectionRect.centerX(), selectionRect.bottom) },
+                            onEdit = { linkChange = key to mark },
+                            onRemove = { surface.replaceObject(key, mark, null) },
+                        )
+                    },
                     onSend = if (canSend) ::sendSelection else null,
                     onLinkedNote = if (lone != null) null else ({ surface.lassoPassage()?.let { startLinkedNote(it, lassoReturn ?: Tool.LASSO) } }),
                     onLinkPassage = lone?.takeIf { it.second.link == null }?.let { (_, note) -> { surface.clearSelection(); linkingNote = note.id } },
@@ -1967,25 +2012,39 @@ fun EditorScreen(
         if (linkAnchor != null || linkChange != null) {
             val change = linkChange
             val anchor = linkAnchor
-            LinkPicker(
-                fromNotebookId = notebookId,
+            fun make(target: LinkTarget) {
+                if (change != null) surface.replaceObject(change.first, change.second, change.second.leadingTo(target, notebookId))
+                else if (anchor != null) surface.addLinkMark(anchor, target, notebookId)
+            }
+            LinkEditor(
+                notebookId = notebookId,
                 fromPageId = change?.first?.takeIf { surface is PagedCanvasView } ?: anchor?.let { surface.pageAt(it.area.centerX(), it.area.centerY()) },
+                ownPages = ownPages(),
+                now = change?.second?.target(notebookId),
+                onChoosePlace = { linkAnchor = null; linkChange = null; linkPlacing = ::make },
                 onDismiss = { linkAnchor = null; linkChange = null },
-                onPick = { id, page ->
-                    linkAnchor = null; linkChange = null
-                    if (change != null) surface.replaceObject(change.first, change.second, change.second.copy(targetNotebookId = id, targetPageId = page, targetY = null))
-                    else if (anchor != null) surface.addLinkMark(anchor, id, page)
+                onPick = { target -> linkAnchor = null; linkChange = null; make(target) },
+            )
+        }
+        linkPlacing?.let { make ->
+            BackHandler { linkPlacing = null }
+            LinkPlacePill(
+                onHere = {
+                    linkPlacing = null
+                    surface.currentView(zoomLocked)?.let { make(LinkTarget.InternalPage(null, LinkTarget.Spot(it.y, it.x, it.zoom))) }
                 },
+                onCancel = { linkPlacing = null },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + chrome.bottom),
             )
         }
         linkTap?.let { tap ->
-            rememberLinkTarget(tap.mark.id, tap.mark.targetNotebookId, tap.mark.targetPageId)?.let { target ->
+            rememberLinkTarget(tap.mark, notebookId, ownPages())?.let { target ->
                 LinkPopoverPlacement(tap.x, tap.y, onDismiss = { linkTap = null }) {
                     LinkBadgePopover(
                         state = target,
                         viewOnly = viewOnly,
                         actions = OnPageLinkPopoverActions(
-                            onOpen = { followNote(tap.mark.targetNotebookId, tap.mark.targetPageId, null, tap.mark.targetY) },
+                            onOpen = { openLink(tap.mark) },
                             onChange = { linkChange = tap.key to tap.mark },
                             onRemove = { surface.replaceObject(tap.key, tap.mark, null) },
                         ),

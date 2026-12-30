@@ -302,6 +302,9 @@ data class LinkPickerState(
     val selectedNotebook: NoteLinkTargetUi? = null,
     val pages: List<LinkPickerPageUi> = emptyList(),
     val selectedPageIndex: Int? = null,
+    /** A picked canvas: whether the place it was last left at is known, and picked. */
+    val hasLastPlace: Boolean = false,
+    val atLastPlace: Boolean = false,
 )
 
 @Immutable
@@ -322,6 +325,8 @@ data class OnPageLinkPopoverUi(
     val targetTitle: String,
     val targetSubtitle: String,
     val targetMissing: Boolean = false,
+    /** A web or email address, not a note. */
+    val web: Boolean = false,
 )
 
 @Immutable

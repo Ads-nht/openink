@@ -33,7 +33,7 @@ internal object Flip {
             is ShapeElement -> at(if (horizontal && (e.shape == ShapeKind.LINE || e.shape == ShapeKind.ARROW)) 180f - e.rotation else -e.rotation)
             // The circle stays on its side of the writing, so the box gives up the room on the other one.
             is TaskMarkElement -> aside(-e.rotation, if (horizontal) -e.markSize * TASK_ROOM else 0f, cx, cy, ::at)
-            is LinkMarkElement -> aside(-e.rotation, if (horizontal && e.width > e.markSize * LINK_ROOM) e.markSize * LINK_ROOM else 0f, cx, cy, ::at)
+            is LinkMarkElement -> aside(-e.rotation, if (horizontal && e.isAround) e.roomBeside else 0f, cx, cy, ::at)
             else -> at(-e.rotation)
         }
     }
@@ -56,5 +56,5 @@ internal object Flip {
 
     /** Room a to-do tick / a link badge takes beside the ink, in badge sizes (see where they're made). */
     const val TASK_ROOM = 1.6f
-    const val LINK_ROOM = 1.35f
+    const val LINK_ROOM = LinkMarkElement.USUAL_ROOM
 }

@@ -148,6 +148,8 @@ private fun PenEraserSettings(settings: AppSettings, repo: SettingsRepository, l
         SettingsInsetRule()
         SwitchRow("notebooks_eraser_grows", lit, "Eraser grows when moving fast", "For the Partial eraser. May lag on older tablets.", settings.eraserGrows, repo::setEraserGrows)
         SettingsInsetRule()
+        SwitchRow("notebooks_tap_links", lit, "Open your links with one tap", "Tap anything you linked to go there. Hold it to change or remove the link. Off: a tap on the badge shows the link first.", settings.tapOpensLinks, repo::setTapOpensLinks)
+        SettingsInsetRule()
         SwitchRow("notebooks_pdf_links", lit, "Open PDF links with the pen", "Off: links open with a finger, or with the pen in View only.", settings.penOpensLinks, repo::setPenOpensLinks)
         // Only there once something was marked "Not a link".
         if (settings.ignoredLinks.isNotEmpty()) {

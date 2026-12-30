@@ -232,8 +232,9 @@ is about 47 MB; AI models are separate, optional downloads.
   forest birds, stream, fireplace, café, night crickets and train. Or add your own audio files
   (MP3, WAV, FLAC, OGG, M4A). Sounds play during focus only and pause for breaks, for other apps'
   audio and when headphones are unplugged
-- **Links and graph**: link handwriting (with the lasso) or a text box to another notebook or page;
-  a small badge opens it, with a way back. The library's **Graph** page draws your notebooks and
+- **Links and graph**: link anything you pick with the lasso, or a text box, to a page or a place in this notebook, to
+  another notebook, or to a web or email address; a tap anywhere on it opens the link, with a way back, and holding it changes or removes the link. Links to pages and
+  addresses also work in an exported PDF. The library's **Graph** page draws your notebooks and
   what connects them: your links, tags and the **key terms** notes share, found on the tablet
   without AI. Tap one to see its details beside the graph and follow its links, tags and terms from
   there. Filter by kind or folder, focus on one notebook, hide a term or turn it into a tag, and see
