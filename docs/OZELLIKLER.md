@@ -40,7 +40,7 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 - [ ] PDF ve notlar yan yana, alıntıyı notlara gönderme
 - [ ] Özgün PDF dosyasının içine kaydetme
 - [ ] Klasörü PDF'leriyle içe aktarma
-- [ ] PDF ve PNG olarak dışa aktarma
+- [~] PDF ve PNG olarak dışa aktarma · [ ] uzun tuvali A4'lere bölme, kalite seçimi
 
 ## 4. Sayfaya eklenenler
 

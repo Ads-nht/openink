@@ -15,6 +15,7 @@ follows the original's look and behaviour. It was started for a screenless pen t
 - Pressure-sensitive pens (ballpoint, fountain, calligraphy, brush), highlighter, eraser, lasso
 - Notebooks with pages and an infinite canvas, saved automatically
 - PDFs as notebooks: open one and write on it, or add its pages to a notebook
+- Export to PDF (ink stays vector, the original PDF text stays selectable) and PNG
 - Library with folders, tags, favourites and search by title
 - A small hollow ring instead of the mouse arrow
 

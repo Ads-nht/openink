@@ -13,6 +13,7 @@ Uygulama açılıyor; kütüphane, defter ekranı, kalemler, silgi, kement, PDF 
 | Tuval | `canvas.rs` | Sınamalar ve yapay kalem |
 | Kayıt | `model.rs` | Sınamalar: geri okuma, bozuk dosya, kopyalama |
 | PDF | `pdf.rs`, `dialogs.rs` | Sınamalar ve ekran görüntüsü. Dosya seçme penceresi ve sürükle bırak elle denenmedi |
+| Dışa aktarma | `export.rs`, `export/`, `export_ui.rs` | Sınamalar: çıkan PDF Windows'un okuyucusuyla çizilip karşılaştırıldı. Pencerenin düğmeleri ve kaydetme penceresi elle denenmedi |
 | Kütüphane ekranı | `library_ui.rs`, `library_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
 | Defter çubukları | `editor_ui.rs`, `editor_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
 
@@ -38,6 +39,6 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 `OZELLIKLER.md` 1-5. bölümler, sonra 6. Sıra:
 
 1. Nesne altyapısı: kementle seçilen, taşınan, silinen ve kaydedilen resim, metin, şekil, tablo, not.
-2. PDF ve PNG olarak dışa aktarma; kalan kâğıt şablonları; sayfa düzenleyici.
-3. Görevler, not grafiği, odak sayacı.
+2. Kalan kâğıt şablonları ve sayfa düzenleyici (yazılıyor).
+3. Görevler ve not grafiği (yazılıyor), odak sayacı.
 4. Sekmeler, yan yana, gece modu.

@@ -57,6 +57,7 @@ C derleyicisi isteyen kütüphane ekleme: GNU zincirinde ayrı bir C derleyicisi
 | `src/canvas.rs` | Kâğıt, kaydırma, yakınlaştırma, araçlar, geri al, halka imleç | arayüz düğmesi içermez |
 | `src/theme.rs` | Openink'in renkleri, yazı stilleri, simgeleri | renkler yalnız burada |
 | `src/pdf.rs` | PDF sayfalarını Windows'un kendi okuyucusuyla resme çevirme | arka planda çalışır |
+| `src/export.rs`, `export/`, `export_ui.rs` | PDF ve PNG dışa aktarma; özgün PDF sayfası `lopdf` ile korunur | ekran kartını kullanmaz |
 | `src/dialogs.rs` | Windows dosya seçme pencereleri | |
 | `src/library_ui.rs`, `library_ui/` | Kütüphane ekranı | motoru değiştirmez |
 | `src/editor_ui.rs`, `editor_ui/` | Defter ekranının çubukları ve kartları | motoru `canvas.rs` üzerinden kullanır |
