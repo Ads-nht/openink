@@ -1,0 +1,9 @@
+D:\openink-windows\tablet\target\aarch64-unknown-linux-musl\release\build\chacha20poly1305/854311b4c3c884bb\out\chacha20poly1305-854311b4c3c884bb.d: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\cipher.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\../README.md
+
+D:\openink-windows\tablet\target\aarch64-unknown-linux-musl\release\build\chacha20poly1305/854311b4c3c884bb\out\libchacha20poly1305-854311b4c3c884bb.rlib: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\cipher.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\../README.md
+
+D:\openink-windows\tablet\target\aarch64-unknown-linux-musl\release\build\chacha20poly1305/854311b4c3c884bb\out\libchacha20poly1305-854311b4c3c884bb.rmeta: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\cipher.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\../README.md
+
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\lib.rs:
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\cipher.rs:
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\chacha20poly1305-0.10.1\src\../README.md:

@@ -43,7 +43,8 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 Şablonlar ve sayfa düzenleyici yazıldı ama birleştirilmedi: `is/sablonlar` dalı,
 `ortak/isler/2026-12-31-sablonlar-ve-sayfalar.md` kartı.
 
-**İlk yapılacak: gerçek tabletle deneme.** Hiçbir şey VEIKK S640 ile denenmedi. Kullanıcıyla birlikte bak:
+**Tablet:** 31 Aralık 2026'da kullanıcılar 0.2.0'ı tabletle denedi ve çalıştığını söyledi. Ayrıntı
+bildirilmedi; şunlar tek tek doğrulanmadı:
 
 1. Kalem yaklaşınca yalnız halka mı görünüyor, fare oku ya da Windows'un kendi noktası çıkıyor mu?
 2. Bastırdıkça çizgi kalınlaşıyor mu, hafif dokunuşta kopuyor mu?

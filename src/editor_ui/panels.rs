@@ -26,6 +26,10 @@ impl EditorUi {
                     *action = Some(Action::Export(None));
                     this.popup = Popup::None;
                 }
+                if panel_row(ui, &c, sym::Draw, "Android tablet as pen", "Write with its pen", true).clicked() {
+                    *action = Some(Action::Tablet);
+                    this.popup = Popup::None;
+                }
                 if paged {
                     let title = format!("PAGE {} OF {}", page + 1, canvas.book.pages.len());
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));
