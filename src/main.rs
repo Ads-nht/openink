@@ -2,6 +2,7 @@
 //! Start with AGENTS.md for how the parts fit together.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod android_pen;
 mod canvas;
 mod dialogs;
 mod editor_ui;
@@ -17,6 +18,7 @@ mod pen;
 #[cfg(test)]
 mod quick_exit;
 mod sym;
+mod tablet_ui;
 mod tasks;
 mod tasks_ui;
 mod theme;
@@ -39,6 +41,10 @@ pub struct Settings {
     pub tools: Tools,
     /// The editor's settings bar under the tools is folded away.
     pub tool_bar_closed: bool,
+    /// The Android tablet used as a pen last: its address, or its serial number with a cable.
+    pub tablet_address: String,
+    /// The tablet still reacts to fingers while its pen writes here.
+    pub tablet_keep_touch: bool,
     pub sort: library_ui::Sort,
     pub list_view: bool,
     pub sidebar_folded: bool,
@@ -59,6 +65,8 @@ pub struct Cx<'a> {
     pub gpu: &'a gpu::Renderer,
     pub pdfs: &'a mut pdf::Pdfs,
     pub library_changed: &'a mut bool,
+    /// Set to show the card for an Android tablet.
+    pub show_tablet: &'a mut bool,
     /// Edits mark it changed; the app writes `tasks.json`.
     pub tasks: &'a mut tasks::Tasks,
 }
@@ -69,6 +77,8 @@ pub enum Action {
     /// Open a notebook at the page a task is linked to.
     OpenAt(tasks::Link),
     BackToLibrary,
+    /// Show the card for an Android tablet used as a pen.
+    Tablet,
     /// Ask for PDFs and make a notebook of each, in this folder.
     ImportPdf(Option<Id>),
     /// Ask for PDFs and put their pages behind the current page.
@@ -127,6 +137,8 @@ struct App {
     gpu: gpu::Renderer,
     pdfs: pdf::Pdfs,
     window: isize,
+    tablet: android_pen::AndroidPen,
+    tablet_ui: tablet_ui::TabletUi,
     canvas: Option<Canvas>,
     library_ui: library_ui::LibraryUi,
     editor_ui: editor_ui::EditorUi,
@@ -169,6 +181,8 @@ impl App {
             gpu: Default::default(),
             pdfs: pdf::Pdfs::new(cc.egui_ctx.clone()),
             window,
+            tablet: android_pen::AndroidPen::new(window, cc.egui_ctx.clone()),
+            tablet_ui: Default::default(),
             canvas: None,
             library_ui: Default::default(),
             editor_ui: Default::default(),
@@ -187,6 +201,13 @@ impl App {
             && let Some(t) = app.tasks.tasks.iter().find(|t| !t.done && t.due_minute.is_some())
         {
             app.reminders.preview(t.id.clone());
+        }
+        // OPENINK_TABLET=1: show the tablet card; =<serial>: start with that tablet (for checking).
+        if let Ok(serial) = std::env::var("OPENINK_TABLET") {
+            app.tablet_ui.open(&app.tablet);
+            if serial != "1" {
+                app.tablet.start(serial, false, app.settings.tablet_keep_touch);
+            }
         }
         // OPENINK_OPEN=<title>: start in that notebook (for checking).
         if let Ok(title) = std::env::var("OPENINK_OPEN")
@@ -219,6 +240,7 @@ impl App {
         self.save_book();
         match action {
             Action::BackToLibrary => self.canvas = None,
+            Action::Tablet => self.tablet_ui.open(&self.tablet),
             Action::ImportPdf(folder) => {
                 let files = dialogs::pick_pdfs(self.window);
                 self.import_pdfs(files, folder);
@@ -410,8 +432,9 @@ impl App {
             return;
         }
         ctx.request_repaint();
-        // A few frames for fonts and layout to settle.
-        if ctx.cumulative_frame_nr() == 20 {
+        // A few frames for fonts and layout to settle; OPENINK_SHOT_FRAMES for what takes longer.
+        let frames = std::env::var("OPENINK_SHOT_FRAMES").ok().and_then(|n| n.parse().ok()).unwrap_or(20);
+        if ctx.cumulative_frame_nr() == frames {
             let path = self.shot.clone().unwrap();
             let done = ctx.clone();
             let callback = egui::ScreenshotCallback::new(move |image: Arc<egui::ColorImage>| {
@@ -473,7 +496,9 @@ impl eframe::App for App {
         ui.painter().rect_filled(rect, 0.0, c.bg);
         // Before the screens, so its keys don't reach them.
         self.export_ui.show(&ctx, &c, self.window);
+        self.tablet_ui.show(&ctx, &mut self.tablet, &mut self.settings, &c);
         let mut library_changed = false;
+        let mut show_tablet = false;
         let mut cx = Cx {
             store: &self.store,
             library: &mut self.library,
@@ -482,6 +507,7 @@ impl eframe::App for App {
             gpu: &self.gpu,
             pdfs: &mut self.pdfs,
             library_changed: &mut library_changed,
+            show_tablet: &mut show_tablet,
             tasks: &mut self.tasks,
         };
         let mut paper = None;
@@ -499,6 +525,9 @@ impl eframe::App for App {
         };
         if library_changed {
             self.save_library();
+        }
+        if show_tablet {
+            self.tablet_ui.open(&self.tablet);
         }
         if let Some(task) = self.reminders.show(&ctx, &c, &mut self.tasks, &self.library) {
             self.library_ui.open_task(&self.tasks, &task);
@@ -526,6 +555,7 @@ impl eframe::App for App {
             self.save_tasks();
         }
         self.saver.finish();
+        self.tablet.stop();
         self.pdfs.finish();
     }
 }

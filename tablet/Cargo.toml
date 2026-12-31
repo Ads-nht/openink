@@ -1,0 +1,17 @@
+# The helper that runs on the Android tablet. Built on its own: see tablet/README.md.
+[package]
+name = "openink-pen"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+chacha20poly1305 = { version = "0.10", default-features = false }
+
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
