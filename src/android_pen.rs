@@ -363,14 +363,8 @@ fn session(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, ser
         let _ = std::fs::remove_file(&file);
         pushed?;
         shell(&format!("chmod 755 {ON_TABLET}"))?;
-        let turned = shell("dumpsys window displays | grep -m1 -oE 'mCurrentRotation=ROTATION_[0-9]+'").unwrap_or_default();
-        let turn = match turned.rsplit('_').next() {
-            Some("90") => 1,
-            Some("180") => 2,
-            Some("270") => 3,
-            _ => 0,
-        };
-        shared.turn.store(turn, Ordering::Relaxed);
+        let turned = shell("dumpsys window displays 2>/dev/null | grep mCurrentRotation").unwrap_or_default();
+        shared.turn.store(quarter_turns(&turned), Ordering::Relaxed);
         // Over a cable ADB is quick. Over Wi-Fi it isn't, so then the pen comes straight from the
         // tablet's own address.
         let cable = !serial.contains(':') && !serial.contains("._adb");
@@ -391,6 +385,13 @@ fn session(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, ser
         Ended::Because(why) => why,
         Ended::NoAnswer => "The tablet didn't answer.".into(),
     }
+}
+
+/// "… mCurrentRotation=ROTATION_90 …", among other things Android may say.
+fn quarter_turns(text: &str) -> u8 {
+    let digits = text.split_once("mCurrentRotation=ROTATION_").map_or("", |(_, t)| t);
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    digits[..end].parse::<u16>().map_or(0, |d| (d / 90 % 4) as u8)
 }
 
 /// "30: wlan0    inet 192.168.137.119/24 brd …"
@@ -632,5 +633,7 @@ mod tests {
         assert!(parse_hello("error no-pen").is_none() && parse_hello("pen x 0 0 0 5 1 1 1 9").is_none());
         assert_eq!(wifi_address("30: wlan0    inet 192.168.137.119/24 brd 192.168.137.255 scope global wlan0").unwrap().to_string(), "192.168.137.119");
         assert!(wifi_address("").is_none());
+        let said = "  mCurrentRotation=ROTATION_90 mFixed\nFailed to write while dumping service window: Broken pipe";
+        assert_eq!((quarter_turns(said), quarter_turns("mCurrentRotation=ROTATION_270"), quarter_turns("")), (1, 3, 0));
     }
 }
