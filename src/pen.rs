@@ -47,6 +47,14 @@ pub fn drain() -> Vec<Sample> {
     std::mem::take(&mut *QUEUE.lock().unwrap())
 }
 
+/// Adds a packet from somewhere else than Windows, in the same terms (see `android_pen.rs`).
+pub fn push(sample: Sample) {
+    QUEUE.lock().unwrap().push(sample);
+    if let Some(ctx) = WAKE.lock().unwrap().as_ref() {
+        ctx.request_repaint();
+    }
+}
+
 /// Starts listening on the app's window. Call once, on the UI thread.
 pub fn attach(hwnd: isize, ctx: eframe::egui::Context) {
     *WAKE.lock().unwrap() = Some(ctx);

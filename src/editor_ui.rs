@@ -7,7 +7,7 @@ mod icons;
 mod panels;
 mod settings_bar;
 mod tasks_panel;
-mod widgets;
+pub mod widgets;
 
 use crate::canvas::{Canvas, Tool};
 use crate::gpu::{Batch, Renderer};
