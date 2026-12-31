@@ -31,7 +31,7 @@ impl TabletUi {
         let outside = widgets::popup(ctx, "android tablet", Place::Centre, Some(c.scrim), |ui| {
             close |= widgets::card(ui, c, sym::Draw, "Android tablet as pen", |ui| {
                 match &status {
-                    Status::On { name, takes_pen, .. } => self.connected(ui, name, *takes_pen, tablet, settings, c),
+                    Status::On { name, takes_pen, slowly } => self.connected(ui, name, (*takes_pen, *slowly), tablet, settings, c),
                     Status::Working(what) => {
                         ui.horizontal(|ui| {
                             ui.add(egui::Spinner::new().size(18.0).color(c.primary));
@@ -49,7 +49,7 @@ impl TabletUi {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
 
-    fn connected(&mut self, ui: &mut Ui, name: &str, takes_pen: bool, tablet: &mut AndroidPen, settings: &mut Settings, c: &Colors) {
+    fn connected(&mut self, ui: &mut Ui, name: &str, (takes_pen, slowly): (bool, bool), tablet: &mut AndroidPen, settings: &mut Settings, c: &Colors) {
         let width = ui.available_width();
         let (row, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
         let p = ui.painter();
@@ -65,6 +65,9 @@ impl TabletUi {
         }
         let hint = if tablet.pressing().is_some() { "The pen is there." } else { "Touch the tablet with its pen to try it." };
         widgets::hint(ui, c, hint);
+        if slowly {
+            widgets::hint(ui, c, "This Wi-Fi doesn't let the two talk directly, so the pen lags. A USB cable or a phone's hotspot is quicker.");
+        }
         if !takes_pen {
             widgets::hint(ui, c, "The tablet also reacts to the pen itself: open something empty on it.");
         }

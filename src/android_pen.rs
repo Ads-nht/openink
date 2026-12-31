@@ -3,6 +3,9 @@
 //! packets as those of a pen tablet, see `pen.rs`.
 
 use crate::pen::{self, Phase, Sample};
+use chacha20poly1305::aead::{Aead, KeyInit, OsRng};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce};
+use std::net::{IpAddr, UdpSocket};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -16,6 +19,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow
 /// Built from `tablet/`, see its README.
 const HELPER: &[u8] = include_bytes!("../assets/openink-pen-arm64");
 const ON_TABLET: &str = "/data/local/tmp/openink-pen";
+/// Bytes of one packet, see `tablet/src/main.rs`.
+const PACKET: usize = 20;
 const NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +29,8 @@ pub enum Status {
     /// What is being done right now.
     Working(String),
     /// The tablet's pen writes here. `takes_pen`: the tablet itself no longer reacts to it.
-    On { name: String, takes_pen: bool, takes_touch: bool },
+    /// `slowly`: over Wi-Fi, but only through ADB.
+    On { name: String, takes_pen: bool, slowly: bool },
     Failed(String),
     /// Paired; now it has to be connected.
     Paired,
@@ -129,14 +135,15 @@ struct Pen {
     y: [f32; 2],
     hardest: f32,
     takes_pen: bool,
-    takes_touch: bool,
+    /// Where the helper listens for us.
+    port: u16,
 }
 
 fn parse_hello(line: &str) -> Option<Pen> {
     let words: Vec<&str> = line.split_whitespace().collect();
-    let ["pen", _, x0, x1, y0, y1, hardest, pen, touch] = words[..] else { return None };
+    let ["pen", _, x0, x1, y0, y1, hardest, pen, _touch, port] = words[..] else { return None };
     let n = |t: &str| t.parse::<f32>().ok().filter(|v| v.is_finite());
-    let p = Pen { x: [n(x0)?, n(x1)?], y: [n(y0)?, n(y1)?], hardest: n(hardest)?, takes_pen: pen == "1", takes_touch: touch == "1" };
+    let p = Pen { x: [n(x0)?, n(x1)?], y: [n(y0)?, n(y1)?], hardest: n(hardest)?, takes_pen: pen == "1", port: port.parse().ok()? };
     (p.x[1] > p.x[0] && p.y[1] > p.y[0] && p.hardest > 0.0).then_some(p)
 }
 
@@ -161,6 +168,8 @@ fn place(pen: &Pen, x: f32, y: f32, turn: u8, size: [f32; 2]) -> [f32; 2] {
 /// Turns the helper's packets into those of a pen tablet.
 struct Reader {
     pen: Pen,
+    /// The number of the last packet; each arrives several times.
+    count: Option<u32>,
     near: bool,
     touching: bool,
     last_ms: u16,
@@ -170,10 +179,18 @@ struct Reader {
 
 impl Reader {
     fn new(pen: Pen) -> Reader {
-        Reader { pen, near: false, touching: false, last_ms: 0, time_ms: 0, last: None }
+        Reader { pen, count: None, near: false, touching: false, last_ms: 0, time_ms: 0, last: None }
     }
 
-    fn packet(&mut self, b: &[u8; 16], turn: u8, size: [f32; 2]) -> Option<Sample> {
+    /// None: nothing new, or nothing that matters.
+    fn packet(&mut self, b: &[u8], turn: u8, size: [f32; 2]) -> Option<Sample> {
+        let (count, b) = b.split_first_chunk::<4>()?;
+        let b: &[u8; PACKET - 4] = b.try_into().ok()?;
+        let count = u32::from_le_bytes(*count);
+        if self.count.is_some_and(|last| count.wrapping_sub(last) as i32 <= 0) {
+            return None;
+        }
+        self.count = Some(count);
         let long = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as f32;
         let short = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
         let (buttons, ms) = (b[13], short(14));
@@ -354,31 +371,75 @@ fn session(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, ser
             _ => 0,
         };
         shared.turn.store(turn, Ordering::Relaxed);
-        let mut args = vec!["-s", serial, "shell", "-T", ON_TABLET];
-        if keep_touch {
-            args.push("keep-touch");
-        }
-        let child = adb(&args)?.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
-        Ok((name, child))
+        // Over a cable ADB is quick. Over Wi-Fi it isn't, so then the pen comes straight from the
+        // tablet's own address.
+        let cable = !serial.contains(':') && !serial.contains("._adb");
+        let ip = if cable { None } else { shell("ip -4 -o addr show wlan0").ok().and_then(|t| wifi_address(&t)) };
+        Ok((name, ip, cable))
     })();
-    let (name, mut child) = match prepared {
+    let (name, ip, cable) = match prepared {
         Ok(p) => p,
         Err(e) => return e,
     };
-    let ended = listen(shared, ctx, window, &name, serial, &mut child);
-    let _ = child.kill();
-    let _ = child.wait();
-    ended
+    if let Some(ip) = ip {
+        match listen(shared, ctx, window, &name, serial, keep_touch, Some(ip), false) {
+            Ended::NoAnswer => {}
+            Ended::Because(why) => return why,
+        }
+    }
+    match listen(shared, ctx, window, &name, serial, keep_touch, None, !cable) {
+        Ended::Because(why) => why,
+        Ended::NoAnswer => "The tablet didn't answer.".into(),
+    }
 }
 
-fn listen(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, name: &str, serial: &str, child: &mut Child) -> String {
-    let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return "ADB didn't start.".into() };
+/// "30: wlan0    inet 192.168.137.119/24 brd …"
+fn wifi_address(text: &str) -> Option<IpAddr> {
+    text.split_whitespace().skip_while(|w| *w != "inet").nth(1)?.split('/').next()?.parse().ok()
+}
+
+enum Ended {
+    Because(String),
+    /// Nothing came back over the network: a firewall, or a Wi-Fi that keeps devices apart.
+    NoAnswer,
+}
+
+fn nonce(from_tablet: bool, number: u64) -> Nonce {
+    let mut n = [0u8; 12];
+    n[0] = from_tablet as u8;
+    n[4..].copy_from_slice(&number.to_le_bytes());
+    n.into()
+}
+
+/// Starts the helper and passes on what the pen does until it ends. With `ip` over the network,
+/// otherwise through ADB.
+#[allow(clippy::too_many_arguments)]
+fn listen(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, name: &str, serial: &str, keep_touch: bool, ip: Option<IpAddr>, slowly: bool) -> Ended {
+    let because = |e: &str| Ended::Because(e.to_owned());
+    let mut args = vec!["-s", serial, "shell", "-T", ON_TABLET];
+    args.extend(keep_touch.then_some("keep-touch"));
+    args.extend(ip.is_none().then_some("through-adb"));
+    let started = adb(&args).and_then(|mut c| c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string()));
+    let mut child = match started {
+        Ok(c) => Running(c),
+        Err(e) => return Ended::Because(e),
+    };
+    let (Some(mut input), Some(output)) = (child.0.stdin.take(), child.0.stdout.take()) else { return because("ADB didn't start.") };
+    let key = ChaCha20Poly1305::generate_key(&mut OsRng);
+    if input.write_all(&key).and_then(|_| input.flush()).is_err() {
+        return because("The tablet went out of reach.");
+    }
     let mut output = BufReader::with_capacity(4096, output);
-    // The helper ends when it hears nothing. This also ends the reading below when we stop: closing
-    // its input makes it leave.
-    let (beating, alive) = (shared.clone(), Arc::new(AtomicBool::new(true)));
-    let (heart, serial) = (alive.clone(), serial.to_owned());
-    let beat = std::thread::spawn(move || {
+    let mut hello = String::new();
+    let Some(pen) = output.read_line(&mut hello).ok().and_then(|_| parse_hello(&hello)) else {
+        return because(if hello.starts_with("error no-pen") { "This tablet has no pen of its own that Openink can read." } else { "The tablet didn't let Openink read its pen." });
+    };
+
+    // The helper ends when it hears nothing; closing its input makes it leave at once.
+    let alive = Arc::new(AtomicBool::new(true));
+    let _heart = Heart(alive.clone());
+    let (beating, heart, tablet) = (shared.clone(), alive.clone(), serial.to_owned());
+    std::thread::spawn(move || {
         let mut woken = Instant::now();
         while heart.load(Ordering::Relaxed) && !beating.stop.load(Ordering::Relaxed) {
             if input.write_all(b".").and_then(|_| input.flush()).is_err() {
@@ -387,49 +448,109 @@ fn listen(shared: &Arc<Shared>, ctx: &eframe::egui::Context, window: isize, name
             // With its pen and touch taken, Android sees nobody and would switch the screen off.
             if woken.elapsed() > Duration::from_secs(60) {
                 woken = Instant::now();
-                let _ = run(&["-s", &serial, "shell", "input keyevent KEYCODE_WAKEUP"], Duration::from_secs(5));
+                let _ = run(&["-s", &tablet, "shell", "input keyevent KEYCODE_WAKEUP"], Duration::from_secs(5));
             }
-            for _ in 0..10 {
-                if beating.stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(100));
+            let rest = Instant::now();
+            while rest.elapsed() < Duration::from_secs(1) && heart.load(Ordering::Relaxed) && !beating.stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(50));
             }
         }
     });
-    let mut hello = String::new();
-    let pen = output.read_line(&mut hello).ok().and_then(|_| parse_hello(&hello));
-    let ended = if let Some(pen) = pen {
-        *shared.status.lock().unwrap() = Some(Status::On { name: name.into(), takes_pen: pen.takes_pen, takes_touch: pen.takes_touch });
+
+    let on = Status::On { name: name.into(), takes_pen: pen.takes_pen, slowly };
+    let say = |status: Status| {
+        *shared.status.lock().unwrap() = Some(status);
         ctx.request_repaint();
-        let mut reader = Reader::new(pen);
-        let mut packet = [0u8; 16];
-        while output.read_exact(&mut packet).is_ok() {
-            let hwnd = HWND(window as *mut _);
-            let mut r = RECT::default();
-            let in_front = unsafe { GetForegroundWindow() == hwnd && GetClientRect(hwnd, &mut r).is_ok() } && r.right > 0 && r.bottom > 0;
-            let sample = if in_front {
-                reader.packet(&packet, shared.turn.load(Ordering::Relaxed), [r.right as f32, r.bottom as f32])
-            } else {
-                reader.let_go()
-            };
-            if let Some(s) = sample {
-                *shared.heard.lock().unwrap() = Some((Instant::now(), if s.phase == Phase::Hover { 0.0 } else { s.pressure }));
-                pen::push(s);
-            }
-        }
-        if let Some(s) = reader.let_go() {
+    };
+    let port = pen.port;
+    let mut reader = Reader::new(pen);
+    let mut pass_on = |packet: &[u8]| {
+        let hwnd = HWND(window as *mut _);
+        let mut r = RECT::default();
+        let in_front = unsafe { GetForegroundWindow() == hwnd && GetClientRect(hwnd, &mut r).is_ok() } && r.right > 0 && r.bottom > 0;
+        let sample = if in_front {
+            reader.packet(packet, shared.turn.load(Ordering::Relaxed), [r.right as f32, r.bottom as f32])
+        } else {
+            reader.let_go()
+        };
+        if let Some(s) = sample {
+            *shared.heard.lock().unwrap() = Some((Instant::now(), if s.phase == Phase::Hover { 0.0 } else { s.pressure }));
             pen::push(s);
         }
-        "The tablet went out of reach.".into()
-    } else if hello.starts_with("error no-pen") {
-        "This tablet has no pen of its own that Openink can read.".into()
-    } else {
-        "The tablet didn't let Openink read its pen.".into()
     };
-    alive.store(false, Ordering::Relaxed);
-    let _ = beat.join();
+
+    let ended = if let Some(ip) = ip {
+        let cipher = ChaCha20Poly1305::new(&key);
+        let Ok(socket) = UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect((ip, port)).map(|_| s)) else { return Ended::NoAnswer };
+        let _ = socket.set_read_timeout(Some(Duration::from_millis(10)));
+        // A tablet that gives something to its Wi-Fi all the time doesn't let it doze.
+        let (busy, idle) = (Duration::from_millis(15), Duration::from_millis(150));
+        let begun = Instant::now();
+        let (mut number, mut asked) = (0u64, None::<Instant>);
+        let (mut newest, mut heard, mut answered) = (0u64, begun, false);
+        let mut buffer = [0u8; 512];
+        loop {
+            if shared.stop.load(Ordering::Relaxed) {
+                break because("Stopped.");
+            }
+            let writing = shared.heard.lock().unwrap().is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(2));
+            if asked.is_none_or(|t| t.elapsed() >= if writing || !answered { busy } else { idle }) {
+                asked = Some(Instant::now());
+                number += 1;
+                if let Ok(seal) = cipher.encrypt(&nonce(false, number), &b""[..]) {
+                    let _ = socket.send(&[&number.to_le_bytes()[..], &seal].concat());
+                }
+            }
+            match socket.recv(&mut buffer) {
+                Ok(n) if n >= 24 => {
+                    let number = u64::from_le_bytes(buffer[..8].try_into().unwrap());
+                    let Ok(message) = cipher.decrypt(&nonce(true, number), &buffer[8..n]) else { continue };
+                    heard = Instant::now();
+                    if !answered {
+                        answered = true;
+                        say(on.clone());
+                    }
+                    // Overtaken by a later one, which had the same packets in it.
+                    if number > newest {
+                        newest = number;
+                        message.chunks_exact(PACKET).for_each(&mut pass_on);
+                    }
+                }
+                _ if !answered && begun.elapsed() > Duration::from_millis(2500) => break Ended::NoAnswer,
+                _ if heard.elapsed() > Duration::from_secs(6) => break because("The tablet went out of reach."),
+                _ => {}
+            }
+        }
+    } else {
+        say(on);
+        let mut packet = [0u8; PACKET];
+        while output.read_exact(&mut packet).is_ok() {
+            pass_on(&packet);
+        }
+        because("The tablet went out of reach.")
+    };
+    if let Some(s) = reader.let_go() {
+        pen::push(s);
+    }
     ended
+}
+
+/// Ends the helper's side of ADB whichever way we leave.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Heart(Arc<AtomicBool>);
+
+impl Drop for Heart {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]
@@ -437,17 +558,18 @@ mod tests {
     use super::*;
 
     fn s9() -> Pen {
-        parse_hello("pen sec_e-pen 0 16622 0 26596 4095 1 0\n").unwrap()
+        parse_hello("pen sec_e-pen 0 16622 0 26596 4095 1 0 40795\n").unwrap()
     }
 
-    fn packet(x: i32, y: i32, pressure: u16, buttons: u8, ms: u16) -> [u8; 16] {
-        let mut b = [0u8; 16];
-        b[..4].copy_from_slice(&x.to_le_bytes());
-        b[4..8].copy_from_slice(&y.to_le_bytes());
-        b[8..10].copy_from_slice(&pressure.to_le_bytes());
-        b[11] = (-42i8) as u8;
-        b[13] = buttons;
-        b[14..].copy_from_slice(&ms.to_le_bytes());
+    fn packet(count: u32, x: i32, y: i32, pressure: u16, buttons: u8, ms: u16) -> [u8; PACKET] {
+        let mut b = [0u8; PACKET];
+        b[..4].copy_from_slice(&count.to_le_bytes());
+        b[4..8].copy_from_slice(&x.to_le_bytes());
+        b[8..12].copy_from_slice(&y.to_le_bytes());
+        b[12..14].copy_from_slice(&pressure.to_le_bytes());
+        b[15] = (-42i8) as u8;
+        b[17] = buttons;
+        b[18..].copy_from_slice(&ms.to_le_bytes());
         b
     }
 
@@ -473,19 +595,21 @@ mod tests {
     #[test]
     fn packets_become_strokes() {
         let mut r = Reader::new(s9());
-        let mut go = |b: [u8; 16]| r.packet(&b, 1, [1600.0, 1000.0]);
-        assert!(go(packet(0, 0, 0, 0, 65530)).is_none());
-        let hover = go(packet(8000, 9000, 0, 1, 65534)).unwrap();
+        let mut go = |b: [u8; PACKET]| r.packet(&b, 1, [1600.0, 1000.0]);
+        assert!(go(packet(1, 0, 0, 0, 0, 65530)).is_none());
+        let hover = go(packet(2, 8000, 9000, 0, 1, 65534)).unwrap();
         assert_eq!((hover.phase, hover.tilt_x), (Phase::Hover, -42.0));
-        let down = go(packet(8000, 9000, 2048, 3, 4)).unwrap();
+        let down = go(packet(3, 8000, 9000, 2048, 3, 4)).unwrap();
         assert_eq!((down.phase, down.time_ms - hover.time_ms), (Phase::Down, 6));
         assert!((down.pressure - 0.5).abs() < 0.01 && !down.barrel);
-        assert!(go(packet(8010, 9000, 4095, 7, 8)).is_some_and(|s| s.phase == Phase::Move && s.barrel && s.pressure == 1.0));
-        assert_eq!(go(packet(8010, 9000, 0, 1, 12)).unwrap().phase, Phase::Up);
-        assert_eq!(go(packet(8010, 9000, 0, 0, 16)).unwrap().phase, Phase::Leave);
-        assert!(go(packet(8010, 9000, 0, 0, 20)).is_none());
+        // Said again, as every packet is: nothing new.
+        assert!(go(packet(3, 8000, 9000, 2048, 3, 4)).is_none() && go(packet(2, 8000, 9000, 0, 1, 65534)).is_none());
+        assert!(go(packet(4, 8010, 9000, 4095, 7, 8)).is_some_and(|s| s.phase == Phase::Move && s.barrel && s.pressure == 1.0));
+        assert_eq!(go(packet(5, 8010, 9000, 0, 1, 12)).unwrap().phase, Phase::Up);
+        assert_eq!(go(packet(6, 8010, 9000, 0, 0, 16)).unwrap().phase, Phase::Leave);
+        assert!(go(packet(7, 8010, 9000, 0, 0, 20)).is_none());
         // Taken away in the middle of a stroke, it ends once.
-        assert!(r.packet(&packet(1, 1, 900, 3, 24), 1, [100.0, 100.0]).is_some());
+        assert!(r.packet(&packet(8, 1, 1, 900, 3, 24), 1, [100.0, 100.0]).is_some());
         assert_eq!(r.let_go().unwrap().phase, Phase::Leave);
         assert!(r.let_go().is_none());
     }
@@ -505,6 +629,8 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!((found[0].model.as_str(), found[0].ready), ("SM-X610", true));
         assert!(!found[1].ready);
-        assert!(parse_hello("error no-pen").is_none() && parse_hello("pen x 0 0 0 5 1 1 1").is_none());
+        assert!(parse_hello("error no-pen").is_none() && parse_hello("pen x 0 0 0 5 1 1 1 9").is_none());
+        assert_eq!(wifi_address("30: wlan0    inet 192.168.137.119/24 brd 192.168.137.255 scope global wlan0").unwrap().to_string(), "192.168.137.119");
+        assert!(wifi_address("").is_none());
     }
 }

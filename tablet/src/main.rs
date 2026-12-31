@@ -2,19 +2,34 @@
 //! installed). It borrows the pen, and the touch screen under the resting hand, so that the tablet
 //! itself doesn't react, and sends what the pen does to the computer.
 //!
-//! Out (stdout): one line of text about the pen, then 16-byte packets, little endian:
-//! x i32, y i32, pressure u16, distance u8, tilt x i8, tilt y i8, buttons u8, milliseconds u16.
-//! Buttons: 1 near, 2 touching, 4 side button, 8 eraser end.
-//! In (stdin): the computer says anything at least every few seconds. Silence means that it is gone;
-//! then this ends, and the tablet has its pen and touch screen back. Ending is what gives them back,
-//! so no way of dying can leave the tablet locked.
+//! In (stdin): 32 bytes of key first, then anything at least every few seconds. Silence means that the
+//! computer is gone; then this ends, and the tablet has its pen and touch screen back. Ending is what
+//! gives them back, so no way of dying can leave the tablet locked.
+//!
+//! Out (stdout): one line about the pen, with the UDP port this listens on.
+//!
+//! What the pen does goes out over UDP, not through ADB: ADB waits for an answer after every piece, and
+//! a tablet whose Wi-Fi dozes gets that answer 50 to 130 ms late. The computer sends the first
+//! datagram (so its firewall lets ours in), and ours go to where the last good one came from.
+//! A datagram is an 8-byte number, then the message with that number sealed with ChaCha20-Poly1305: up
+//! to `REPEAT` packets, newest last. Each packet is sent several times, so a lost one costs nothing.
+//! With the word `through-adb` packets go to stdout instead: right for a cable, where ADB is quick.
+//!
+//! A packet is 20 bytes, little endian: count u32, x i32, y i32, pressure u16, distance u8, tilt x i8,
+//! tilt y i8, buttons u8, milliseconds u16. Buttons: 1 near, 2 touching, 4 side button, 8 eraser end.
 
+use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::{ChaCha20Poly1305, Nonce, Tag};
+use std::collections::VecDeque;
 use std::ffi::{c_int, c_ulong, c_void};
 use std::fs::{self, File};
 use std::io::{Read, Write};
+use std::net::{SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
 
 const SILENCE_MS: c_int = 5000;
+const PACKET: usize = 20;
+const REPEAT: usize = 6;
 
 unsafe extern "C" {
     // musl takes the request as an int.
@@ -70,36 +85,128 @@ fn axis(f: &File, code: u16) -> [i32; 3] {
     [info[0], info[1], info[2]]
 }
 
+/// Seals messages to the computer and opens those from it. The two directions use different nonces.
+struct Line {
+    cipher: ChaCha20Poly1305,
+    socket: UdpSocket,
+    computer: Option<SocketAddr>,
+    sent: u64,
+    seen: u64,
+    recent: VecDeque<[u8; PACKET]>,
+    count: u32,
+    through_adb: bool,
+}
+
+fn nonce(from_tablet: bool, number: u64) -> Nonce {
+    let mut n = [0u8; 12];
+    n[0] = from_tablet as u8;
+    n[4..].copy_from_slice(&number.to_le_bytes());
+    n.into()
+}
+
+impl Line {
+    fn listen(&mut self) {
+        let mut b = [0u8; 64];
+        while let Ok((n, from)) = self.socket.recv_from(&mut b) {
+            if n != 24 {
+                continue;
+            }
+            let number = u64::from_le_bytes(b[..8].try_into().unwrap());
+            let tag = Tag::clone_from_slice(&b[8..24]);
+            if number > self.seen && self.cipher.decrypt_in_place_detached(&nonce(false, number), b"", &mut [], &tag).is_ok() {
+                self.seen = number;
+                self.computer = Some(from);
+                // An answer now and then, so the computer knows that this way is open.
+                if number < 10 || number % 32 == 0 {
+                    self.repeat();
+                }
+            }
+        }
+    }
+
+    fn send(&mut self, state: [u8; PACKET - 4]) {
+        self.count = self.count.wrapping_add(1);
+        let mut packet = [0u8; PACKET];
+        packet[..4].copy_from_slice(&self.count.to_le_bytes());
+        packet[4..].copy_from_slice(&state);
+        if self.recent.len() == REPEAT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(packet);
+        if self.through_adb {
+            let mut out = std::io::stdout().lock();
+            if out.write_all(&packet).and_then(|_| out.flush()).is_err() {
+                std::process::exit(0);
+            }
+            return;
+        }
+        self.repeat();
+    }
+
+    /// Sends the latest packets, new or not.
+    fn repeat(&mut self) {
+        let Some(to) = self.computer else { return };
+        self.sent += 1;
+        let mut b = Vec::with_capacity(8 + REPEAT * PACKET + 16);
+        b.extend(self.sent.to_le_bytes());
+        self.recent.iter().for_each(|p| b.extend(p));
+        if let Ok(tag) = self.cipher.encrypt_in_place_detached(&nonce(true, self.sent), b"", &mut b[8..]) {
+            b.extend(tag);
+            let _ = self.socket.send_to(&b, to);
+        }
+    }
+}
+
 fn main() {
-    let keep_touch = std::env::args().any(|a| a == "keep-touch");
+    let asked = |word: &str| std::env::args().any(|a| a == word);
+    // Without touching the pen: a circle in the air, 250 times a second, to measure the way.
+    let pretend = asked("pretend");
     let mut devices: Vec<File> = fs::read_dir("/dev/input").into_iter().flatten().flatten().filter_map(|e| File::open(e.path()).ok()).collect();
     let Some(at) = devices.iter().position(|f| has(f, EV_ABS, ABS_PRESSURE) && has(f, EV_KEY, BTN_TOOL_PEN)) else {
         println!("error no-pen");
         return;
     };
     let mut pen = devices.remove(at);
-    let grabbed = unsafe { ioctl(pen.as_raw_fd(), GRAB, 1 as c_int) } == 0;
+    let mut key = [0u8; 32];
+    let mut input = std::io::stdin().lock();
+    let Ok(socket) = UdpSocket::bind("0.0.0.0:0") else { return };
+    if input.read_exact(&mut key).is_err() || socket.set_nonblocking(true).is_err() {
+        return;
+    }
+    let port = socket.local_addr().map_or(0, |a| a.port());
+    let mut line = Line { cipher: ChaCha20Poly1305::new(&key.into()), socket, computer: None, sent: 0, seen: 0, recent: VecDeque::new(), count: 0, through_adb: asked("through-adb") };
+
+    let grab = |f: &File| !pretend && unsafe { ioctl(f.as_raw_fd(), GRAB, 1 as c_int) } == 0;
+    let grabbed = grab(&pen);
     let screens: Vec<File> = devices.into_iter().filter(|f| has(f, EV_ABS, ABS_MT_POSITION_X)).collect();
-    let touch = !keep_touch && screens.iter().filter(|f| unsafe { ioctl(f.as_raw_fd(), GRAB, 1 as c_int) } == 0).count() > 0;
+    let touch = !asked("keep-touch") && screens.iter().filter(|f| grab(f)).count() > 0;
     let ([mut x, x0, x1], [mut y, y0, y1]) = (axis(&pen, ABS_X), axis(&pen, ABS_Y));
     let [mut pressure, _, hardest] = axis(&pen, ABS_PRESSURE);
     let (mut distance, mut tilt_x, mut tilt_y, mut buttons) = (0i32, 0i32, 0i32, 0u8);
-    let mut out = std::io::stdout().lock();
-    if writeln!(out, "pen {} {x0} {x1} {y0} {y1} {hardest} {} {}", name(&pen), grabbed as u8, touch as u8).and_then(|_| out.flush()).is_err() {
-        return;
-    }
+    println!("pen {} {x0} {x1} {y0} {y1} {hardest} {} {} {port}", name(&pen), grabbed as u8, touch as u8);
 
-    let mut heard = std::time::Instant::now();
-    let mut input = std::io::stdin().lock();
+    let begun = std::time::Instant::now();
+    let mut heard = begun;
     let mut bytes = [0u8; 24 * 64];
+    let mut again = 0;
     loop {
         let left = SILENCE_MS - heard.elapsed().as_millis() as c_int;
         if left <= 0 {
             return;
         }
-        let mut wait = [PollFd { fd: 0, events: POLLIN, revents: 0 }, PollFd { fd: pen.as_raw_fd(), events: POLLIN, revents: 0 }];
-        if unsafe { poll(wait.as_mut_ptr(), 2, left) } <= 0 {
+        let wait_for = |fd| PollFd { fd, events: POLLIN, revents: 0 };
+        let mut wait = [wait_for(0), wait_for(line.socket.as_raw_fd()), wait_for(pen.as_raw_fd())];
+        // The last word must arrive: a lost "lifted" would leave a line running. So after the pen went
+        // quiet, what it said last is sent again a few times.
+        let patience = if pretend { 4 } else if again > 0 && !line.through_adb { 12 } else { left };
+        let ready = unsafe { poll(wait.as_mut_ptr(), 3, patience) };
+        if ready == 0 && again > 0 && !pretend && !line.through_adb {
+            again -= 1;
+            line.repeat();
             continue;
+        }
+        if wait[1].revents != 0 {
+            line.listen();
         }
         if wait[0].revents != 0 {
             match input.read(&mut [0u8; 64]) {
@@ -107,11 +214,26 @@ fn main() {
                 Ok(_) => heard = std::time::Instant::now(),
             }
         }
-        if wait[1].revents == 0 {
+        let mut report = |x: i32, y: i32, pressure: i32, rest: [u8; 4], ms: u16| {
+            let mut p = [0u8; PACKET - 4];
+            p[..4].copy_from_slice(&x.to_le_bytes());
+            p[4..8].copy_from_slice(&y.to_le_bytes());
+            p[8..10].copy_from_slice(&(pressure.clamp(0, 65535) as u16).to_le_bytes());
+            p[10..14].copy_from_slice(&rest);
+            p[14..].copy_from_slice(&ms.to_le_bytes());
+            line.send(p);
+        };
+        if pretend {
+            let t = begun.elapsed().as_secs_f32();
+            let at = |from: i32, to: i32, k: f32| (from + to) / 2 + ((to - from) as f32 * 0.3 * k) as i32;
+            report(at(x0, x1, (t * 4.0).sin()), at(y0, y1, (t * 4.0).cos()), 0, [0, 0, 0, 1], begun.elapsed().as_millis() as u16);
             continue;
         }
+        if ready <= 0 || wait[2].revents == 0 {
+            continue;
+        }
+        again = 5;
         let Ok(n) = pen.read(&mut bytes) else { return };
-        let mut packets = Vec::with_capacity(256);
         // struct input_event: seconds i64, microseconds i64, type u16, code u16, value i32
         for e in bytes[..n].chunks_exact(24) {
             let long = |at: usize| i64::from_le_bytes(e[at..at + 8].try_into().unwrap());
@@ -136,18 +258,11 @@ fn main() {
                 }
                 // End of one report.
                 (0, 0) => {
-                    let ms = (long(0) * 1000 + long(8) / 1000) as u16;
-                    packets.extend(x.to_le_bytes());
-                    packets.extend(y.to_le_bytes());
-                    packets.extend((pressure.clamp(0, 65535) as u16).to_le_bytes());
-                    packets.extend([distance.clamp(0, 255) as u8, tilt_x as i8 as u8, tilt_y as i8 as u8, buttons]);
-                    packets.extend(ms.to_le_bytes());
+                    let rest = [distance.clamp(0, 255) as u8, tilt_x as i8 as u8, tilt_y as i8 as u8, buttons];
+                    report(x, y, pressure, rest, (long(0) * 1000 + long(8) / 1000) as u16);
                 }
                 _ => {}
             }
-        }
-        if out.write_all(&packets).and_then(|_| out.flush()).is_err() {
-            return;
         }
     }
 }
