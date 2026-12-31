@@ -18,6 +18,8 @@ follows the original's look and behaviour. It was started for a screenless pen t
 - Export to PDF (ink stays vector, the original PDF text stays selectable) and PNG
 - Tasks with lists, repeats and a Today view, and a graph of your notebooks
 - Library with folders, tags, favourites and search by title
+- Tabs, and two notebooks side by side
+- The pen of an Android tablet as a wireless pen tablet, over ADB (nothing is installed on it)
 - A small hollow ring instead of the mouse arrow
 
 What is still missing: [docs/OZELLIKLER.md](docs/OZELLIKLER.md) (Turkish).

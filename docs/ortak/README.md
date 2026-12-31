@@ -80,5 +80,6 @@ Yeni karar en alta, tek satırla eklenir. Değişen kararın üstü çizilir, si
 | 2026-12-31 | Önce `OZELLIKLER.md` 1-5. bölümler, sonra 6 | Kullanıcının sırası | kullanıcı |
 | 2026-12-31 | Fare oku yerine içi boş halka, her ekranda | Kullanıcının isteği | kullanıcı |
 | 2026-12-31 | Tasarım Openink ile aynı kalır; değişiklik için kullanıcıya sorulur (`AGENTS.md`, "Tasarımı koru") | Kullanıcının isteği | kullanıcı |
+| 2026-12-31 | Android tabletini kalem olarak kullanma eklendi; Openink'te yok | Kullanıcının isteği | kullanıcı |
 | 2026-12-31 | Proje yeni ajana devredildi; açık işlerin hepsi alınabilir | Ads-nht'nin ajanı bıraktı | kullanıcı |
 | 2026-12-31 | Arayüz yazıları özgündeki gibi İngilizce, belgeler Türkçe | Aynı uygulama isteniyor | kullanıcı |

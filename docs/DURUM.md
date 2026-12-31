@@ -15,6 +15,8 @@ Uygulama açılıyor; kütüphane, defter ekranı, kalemler, silgi, kement, PDF 
 | PDF | `pdf.rs`, `dialogs.rs` | Sınamalar ve ekran görüntüsü. Dosya seçme penceresi ve sürükle bırak elle denenmedi |
 | Dışa aktarma | `export.rs`, `export/`, `export_ui.rs` | Sınamalar: çıkan PDF Windows'un okuyucusuyla çizilip karşılaştırıldı. Pencerenin düğmeleri ve kaydetme penceresi elle denenmedi |
 | Görevler, not grafiği | `tasks.rs`, `tasks_ui.rs`, `graph.rs`, `library_ui/tasks_page.rs`, `library_ui/graph_page.rs`, `editor_ui/tasks_panel.rs` | Sınamalar ve ekran görüntüsü; tıklamalar denenmedi |
+| Sekmeler, yan yana, kaldığı yer | `tabs.rs`, `main.rs` | Sınamalar ve ekran görüntüsü |
+| Android tabletinin kalemi | `android_pen.rs`, `tablet_ui.rs`, `tablet/` | Galaxy Tab S9 FE+ ile kullanıcı yazdı |
 | Kütüphane ekranı | `library_ui.rs`, `library_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
 | Defter çubukları | `editor_ui.rs`, `editor_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
 

@@ -1,6 +1,6 @@
 # Android tabletini kablosuz grafik tablet olarak kullanma
 
-- **Durum:** sürüyor (kod dalda, kalemle deneme bekliyor)
+- **Durum:** bitti, `windows`'a birleşti
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
 - **Dal:** `is/android-kalem`
 - **Başladı / son güncelleme:** 2026-12-31 13:55 / 2026-12-31 14:45
@@ -33,7 +33,8 @@ Kalem paketleri yine `pen::drain()` üzerinden gelir; `Sample` değişmez.
   Kablo takılıysa ya da ağ izin vermezse ADB yolu kullanılır.
 - Bilgisayar bir Wi-Fi'a bağlıyken başka kanaldan internet paylaşıyorsa 40-50 ms'lik duraklar kalır; bu
   Wi-Fi kartının kanal değiştirmesidir. Aynı ağa bağlanmak, telefon paylaşımı ya da kablo çözer.
-- Denenmedi: düzeltmeden sonra S Pen ile yazma, yan tuş, Wi-Fi kopunca yeniden bağlanma, USB kablo.
+- Kullanıcı düzeltmeden sonra S Pen ile yazdı: kasma geçti, küçük bir gecikme kalıyor.
+- Denenmedi: yan tuş, Wi-Fi kopunca yeniden bağlanma, USB kablo.
 - ADB programın içinde gelmiyor; `adb.exe` PATH'te ya da `Openink.exe`'nin yanında olmalı.
 
 ## Sorular ve cevaplar
