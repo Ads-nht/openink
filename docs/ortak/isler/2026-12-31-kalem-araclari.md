@@ -1,6 +1,6 @@
 # Kalem araçları ve düzeltilmiş yazıda silgi
 
-- **Durum:** sürüyor
+- **Durum:** bekliyor
 - **Sahibi:** ahmet-ceng adına Codex
 - **Dal:** yerel is/011-uyum, bekleyen şablon birleşimi korunuyor
 - **Başladı:** 31 Aralık 2026 06.50
@@ -19,6 +19,6 @@ Ham giriş, inputs ve raw_input_hook ile kayıt biçimi ve ortak arayüz imzalar
 
 ## Ne değişti
 
-Yerel çalışmalar ve testler sürüyor.
+0.2.0-local.2 yerelde derlendi. Kalem çubuğunda yazı düzeltme ve tablet paneli, kısmi silgide harflerin normal mürekkebe dönüşmesi, tüm çizgi modunda kelime silme ve silgiyi seçili tutma eklendi. Tahmin, basınç, eğim, aralık, karalama, tuşlar, dairesel menü, otomatik kaydırma, paket yaşı ve kişisel profil dahil. Standart kayıt biçimi değişmedi. 82 test geçti. Windows yapay kalemiyle araç çubuğu, tanınmış yazıyı silme ve geri alma, basınç kalibrasyonu ve dairesel menü denendi. Fiziksel S640 denemesi ve kaynak onayı bekleniyor.
 
 ## Sorular ve cevaplar
