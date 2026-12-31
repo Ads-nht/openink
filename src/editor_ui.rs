@@ -7,7 +7,7 @@ mod icons;
 mod panels;
 mod settings_bar;
 mod tasks_panel;
-mod widgets;
+pub mod widgets;
 
 use crate::canvas::{Canvas, Tool};
 use crate::gpu::{Batch, Renderer};
@@ -59,6 +59,8 @@ pub struct EditorUi {
     template: Option<PageStyle>,
     confirm: Option<Confirm>,
     pages_open: bool,
+    /// With two notebooks side by side: the paper the bars work on. Set by `main.rs`.
+    pub pane: Option<Rect>,
     /// The Tasks panel, when open.
     tasks: Option<tasks_panel::Panel>,
     /// The page the Pages bar last scrolled to.
@@ -86,8 +88,13 @@ impl EditorUi {
 
     pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, canvas: &mut Canvas, cx: &mut Cx) -> Option<Action> {
         if self.book != canvas.book.id {
-            *self = EditorUi { book: canvas.book.id.clone(), samples: std::mem::take(&mut self.samples), ..Default::default() };
-            cx.settings.tools.tool = Tool::Pen;
+            *self = EditorUi {
+                book: canvas.book.id.clone(),
+                samples: std::mem::take(&mut self.samples),
+                pages_open: self.pages_open,
+                pane: self.pane,
+                ..Default::default()
+            };
         }
         #[cfg(debug_assertions)]
         self.debug_step(ui, canvas, cx);
@@ -97,7 +104,7 @@ impl EditorUi {
             self.close_top();
         }
         let c = cx.colors;
-        let paper = self.paper_rect(rect);
+        let paper = self.pane.unwrap_or_else(|| self.paper_rect(rect));
         if canvas.view_only {
             canvas.selection = None;
         }
