@@ -3,7 +3,7 @@
 - **Durum:** sürüyor (kod dalda, kalemle deneme bekliyor)
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
 - **Dal:** `is/android-kalem`
-- **Başladı / son güncelleme:** 2026-12-31 13:55 / 2026-12-31 14:25
+- **Başladı / son güncelleme:** 2026-12-31 13:55 / 2026-12-31 14:45
 
 ## Ne yapılıyor
 
@@ -27,7 +27,13 @@ Kalem paketleri yine `pen::drain()` üzerinden gelir; `Sample` değişmez.
 - Nasıl: root gerekmiyor. `shell` kullanıcısı `/dev/input`'u okuyabiliyor ve kalemi ödünç alabiliyor
   (`EVIOCGRAB`). Yardımcı kapanınca ya da 5 saniye ses çıkmayınca kalem tablete döner.
 - Denendi: Galaxy Tab S9 FE+ (Android 16) ile bağlanma, kalemi alma, kapanınca geri verme. 49 sınama geçti.
-- Denenmedi: S Pen ile gerçekten yazma, gecikme, yan tuş, Wi-Fi kopunca yeniden bağlanma.
+- İlk kullanımda yazı çok geriden geldi. Sebep: ADB her paketten sonra onay bekliyor, tabletin uyuklayan
+  Wi-Fi'ı onayı 50-130 ms geciktiriyor. Artık kalem verisi ADB'den değil, tabletten doğrudan şifreli UDP ile
+  geliyor (`chacha20poly1305`). Yapay veriyle ölçüm: ortanca 109 -> 21 ms, 8 saniyede ulaşan nokta 276 -> 1771.
+  Kablo takılıysa ya da ağ izin vermezse ADB yolu kullanılır.
+- Bilgisayar bir Wi-Fi'a bağlıyken başka kanaldan internet paylaşıyorsa 40-50 ms'lik duraklar kalır; bu
+  Wi-Fi kartının kanal değiştirmesidir. Aynı ağa bağlanmak, telefon paylaşımı ya da kablo çözer.
+- Denenmedi: düzeltmeden sonra S Pen ile yazma, yan tuş, Wi-Fi kopunca yeniden bağlanma, USB kablo.
 - ADB programın içinde gelmiyor; `adb.exe` PATH'te ya da `Openink.exe`'nin yanında olmalı.
 
 ## Sorular ve cevaplar
