@@ -28,7 +28,8 @@ birebir alıp motoru yeniden yazıyoruz. Baktığımız sürüm: `36e070a` (31 A
 6. **Bütün özellikler isteniyor**; yalnız yapay zekâ özeti, açıklaması ve modelleri istenmiyor. Liste ve durum: `docs/OZELLIKLER.md`. Öncelik PDF
    ekleme. Çalışmayan özelliğin düğmesini koyma; özellik bitince düğmesi Openink'teki yerine gelir.
 
-İstenmeyenler: yapay zekâ özeti ve açıklaması. Android tabletle ortak `.openink` dosyası gerekmiyor.
+İstenmeyenler: yapay zekâ özeti ve açıklaması. (Değişti, 31 Aralık 2026: Android uygulamasıyla Drive üzerinden
+ortak notlar artık isteniyor, kart `docs/ortak/isler/2026-12-31-drive-esitleme.md`.) Eski hali: Android tabletle ortak `.openink` dosyası gerekmiyor.
 
 ## Tasarımı koru
 

@@ -1,9 +1,9 @@
 # İlk geri bildirimler: kopyala yapıştır, sayfalar arası taşıma, sekmeler, yan yana
 
-- **Durum:** sürüyor
+- **Durum:** bırakıldı, alınabilir
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
 - **Dal:** `is/geri-bildirim-1`
-- **Başladı / son güncelleme:** 2026-12-31 13:45 / 2026-12-31 13:45
+- **Başladı / son güncelleme:** 2026-12-31 13:45 / 2026-12-31 13:55
 
 ## Ne yapılıyor
 
@@ -32,7 +32,13 @@ Google Drive de istendi; kapsam dışında, kullanıcıya soruluyor.
 
 ## Ne değişti
 
-Henüz bitmedi.
+Kullanıcı sırayı değiştirdi, iş yarıda. `is/geri-bildirim-1` dalı derleniyor, `windows`'a birleştirilmedi:
+
+- **Yazıldı, denenmedi:** bütün defterlerin ortak panosu ve Ctrl+V düzeltmesi, seçimi başka sayfaya taşıma,
+  kenarda kendiliğinden kaydırma, köşeden büyütüp küçültme, defterin kaldığı yeri verme ve geri alma
+  (`Canvas::view_state`, `start_at`). Hepsi `canvas.rs` içinde.
+- **Yazıldı, bağlanmadı:** `tabs.rs` (sekme şeridi, yan yana, defter seçici). `main.rs`'e eklenmesi gerekiyor.
+- Ctrl+V neden kayboluyordu: egui, Windows panosunda metin yoksa olayı hiç iletmiyor.
 
 ## Sorular ve cevaplar
 
