@@ -26,11 +26,6 @@ impl EditorUi {
                     *action = Some(Action::Export(None));
                     this.popup = Popup::None;
                 }
-                let (symbol, sub) = if this.pane.is_some() { (sym::SplitscreenRight, "On: choose another, or close it") } else { (sym::SplitscreenRight, "Another notebook beside this one") };
-                if panel_row(ui, &c, symbol, "Side by side", sub, true).clicked() {
-                    *action = Some(Action::PickBeside);
-                    this.popup = Popup::None;
-                }
                 if paged {
                     let title = format!("PAGE {} OF {}", page + 1, canvas.book.pages.len());
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));
