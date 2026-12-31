@@ -19,11 +19,12 @@ mod pen;
 mod quick_exit;
 mod sym;
 mod tablet_ui;
+mod tabs;
 mod tasks;
 mod tasks_ui;
 mod theme;
 
-use canvas::{Canvas, Tools};
+use canvas::{Canvas, Tool, Tools};
 use eframe::egui::{self, CursorIcon, Event, PointerButton, Rect, ViewportCommand, pos2};
 use model::{Id, Library, Notebook, Store};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,8 @@ pub enum Action {
     Open(Id),
     /// Open a notebook at the page a task is linked to.
     OpenAt(tasks::Link),
+    /// Let the user pick a notebook to show beside this one.
+    PickBeside,
     BackToLibrary,
     /// Show the card for an Android tablet used as a pen.
     Tablet,
@@ -139,7 +142,17 @@ struct App {
     window: isize,
     tablet: android_pen::AndroidPen,
     tablet_ui: tablet_ui::TabletUi,
+    /// The notebook of the tab on screen.
     canvas: Option<Canvas>,
+    /// The one beside it.
+    beside: Option<Canvas>,
+    /// The bars and keys work on the one beside.
+    beside_active: bool,
+    /// Notebooks of the other tabs, with their undo steps.
+    parked: Vec<Canvas>,
+    tabs: tabs::Tabs,
+    saved_tabs: tabs::Tabs,
+    tabs_ui: tabs::TabsUi,
     library_ui: library_ui::LibraryUi,
     editor_ui: editor_ui::EditorUi,
     export_ui: export_ui::ExportUi,
@@ -184,6 +197,12 @@ impl App {
             tablet: android_pen::AndroidPen::new(window, cc.egui_ctx.clone()),
             tablet_ui: Default::default(),
             canvas: None,
+            beside: None,
+            beside_active: false,
+            parked: vec![],
+            tabs: Default::default(),
+            saved_tabs: Default::default(),
+            tabs_ui: Default::default(),
             library_ui: Default::default(),
             editor_ui: Default::default(),
             export_ui: Default::default(),
@@ -209,6 +228,8 @@ impl App {
                 app.tablet.start(serial, false, app.settings.tablet_keep_touch);
             }
         }
+        app.tabs = app.store.load("open.json");
+        app.tabs.keep_existing(&app.library);
         // OPENINK_OPEN=<title>: start in that notebook (for checking).
         if let Ok(title) = std::env::var("OPENINK_OPEN")
             && let Some(id) = app.library.notebooks.iter().find(|n| n.title == title).map(|n| n.id.clone())
@@ -239,7 +260,8 @@ impl App {
     fn act(&mut self, action: Action) {
         self.save_book();
         match action {
-            Action::BackToLibrary => self.canvas = None,
+            Action::BackToLibrary => self.park(),
+            Action::PickBeside => self.tabs_ui.pick_beside(),
             Action::Tablet => self.tablet_ui.open(&self.tablet),
             Action::ImportPdf(folder) => {
                 let files = dialogs::pick_pdfs(self.window);
@@ -250,7 +272,7 @@ impl App {
                 self.insert_pdfs(files);
             }
             Action::Export(None) => {
-                if let Some(canvas) = &self.canvas {
+                if let Some(canvas) = self.active() {
                     let title = self.library.notebook(&canvas.book.id).map(|n| n.title.clone()).unwrap_or_default();
                     let page = (canvas.book.kind == model::Kind::Pages).then(|| canvas.current_page());
                     self.export_ui.open(canvas.book.clone(), title, page);
@@ -266,7 +288,7 @@ impl App {
             }
             Action::OpenAt(link) => {
                 self.act(Action::Open(link.notebook_id.clone()));
-                if let Some(canvas) = self.canvas.as_ref().filter(|c| c.book.id == link.notebook_id) {
+                if let Some(canvas) = self.active().filter(|c| c.book.id == link.notebook_id) {
                     let pages = &canvas.book.pages;
                     let found = pages.iter().position(|p| Some(&p.id) == link.page_id.as_ref());
                     let numbered = link.page_number.checked_sub(1).filter(|i| *i < pages.len());
@@ -274,11 +296,133 @@ impl App {
                 }
             }
             Action::Open(id) => {
-                self.finish_saving();
-                match self.store.open(&id) {
-                    Ok(book) => self.canvas = Some(Canvas::new(book)),
-                    Err(e) => self.error = Some(format!("This notebook couldn't be opened: {e}")),
+                let from_library = self.canvas.is_none();
+                self.show(&id);
+                if from_library {
+                    self.settings.tools.tool = Tool::Pen;
                 }
+            }
+        }
+    }
+
+    fn active(&self) -> Option<&Canvas> {
+        self.beside.as_ref().filter(|_| self.beside_active).or(self.canvas.as_ref())
+    }
+
+    fn active_mut(&mut self) -> Option<&mut Canvas> {
+        if self.beside_active && self.beside.is_some() { self.beside.as_mut() } else { self.canvas.as_mut() }
+    }
+
+    /// Remembers where the notebooks on screen are.
+    fn note_views(&mut self) {
+        for c in self.canvas.iter().chain(&self.beside) {
+            if let Some(v) = c.view_state() {
+                self.tabs.views.insert(c.book.id.clone(), v);
+            }
+        }
+    }
+
+    /// Takes the notebooks off the screen; those with a tab stay loaded, with their undo steps.
+    fn park(&mut self) {
+        self.save_book();
+        self.note_views();
+        self.beside_active = false;
+        self.parked.extend(self.canvas.take().into_iter().chain(self.beside.take()));
+        self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
+        self.save_tabs();
+    }
+
+    /// The notebook, from another tab or from the disk, as it was left.
+    fn take_book(&mut self, id: &str) -> Option<Canvas> {
+        if let Some(i) = self.parked.iter().position(|c| c.book.id == id) {
+            return Some(self.parked.swap_remove(i));
+        }
+        self.finish_saving();
+        match self.store.open(id) {
+            Ok(book) => {
+                let mut canvas = Canvas::new(book);
+                if let Some(v) = self.tabs.views.get(id) {
+                    canvas.start_at(v.clone());
+                }
+                Some(canvas)
+            }
+            Err(e) => {
+                self.error = Some(format!("This notebook couldn't be opened: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Puts a notebook on screen in its tab, with what was beside it.
+    fn show(&mut self, id: &str) {
+        if self.beside.as_ref().is_some_and(|c| c.book.id == id) {
+            self.beside_active = true;
+            return;
+        }
+        if self.canvas.as_ref().is_some_and(|c| c.book.id == id) {
+            self.beside_active = false;
+            return;
+        }
+        self.park();
+        let Some(canvas) = self.take_book(id) else { return };
+        self.canvas = Some(canvas);
+        self.tabs.opened(id);
+        self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
+        if let Some(other) = self.tabs.splits.get(id).and_then(|s| s.other.clone()) {
+            self.show_beside(Some(other));
+            self.beside_active = false;
+        }
+        self.save_tabs();
+    }
+
+    fn show_beside(&mut self, other: Option<Id>) {
+        let Some(id) = self.canvas.as_ref().map(|c| c.book.id.clone()) else { return };
+        if other.as_ref() == Some(&id) {
+            return;
+        }
+        self.save_book();
+        self.note_views();
+        self.parked.extend(self.beside.take());
+        self.beside = other.and_then(|o| self.take_book(&o));
+        self.beside_active = self.beside.is_some();
+        self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
+        self.tabs.splits.entry(id).or_default().other = self.beside.as_ref().map(|c| c.book.id.clone());
+        self.save_tabs();
+    }
+
+    fn ask(&mut self, ask: tabs::Ask) {
+        let current = self.canvas.as_ref().map(|c| c.book.id.clone());
+        match ask {
+            tabs::Ask::Open(id) => self.act(Action::Open(id)),
+            tabs::Ask::Beside(other) => self.show_beside(other),
+            tabs::Ask::CloseOthers(id) => {
+                self.show(&id);
+                for other in self.tabs.ids.clone().iter().filter(|o| **o != id) {
+                    self.tabs.close(other);
+                }
+                self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
+                self.save_tabs();
+            }
+            tabs::Ask::Close(id) => {
+                let next = self.tabs.after(&id);
+                if current.as_ref() == Some(&id) {
+                    self.park();
+                }
+                self.tabs.close(&id);
+                self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
+                if let (Some(next), None) = (next, &self.canvas) {
+                    self.show(&next);
+                }
+                self.save_tabs();
+            }
+        }
+    }
+
+    fn save_tabs(&mut self) {
+        if self.tabs != self.saved_tabs {
+            self.saved_tabs = self.tabs.clone();
+            if let Err(e) = self.store.save("open.json", &self.tabs) {
+                self.error = Some(format!("The open tabs couldn't be saved: {e}"));
             }
         }
     }
@@ -305,9 +449,10 @@ impl App {
 
     fn insert_pdfs(&mut self, files: Vec<PathBuf>) {
         for f in files {
-            let Some(canvas) = &mut self.canvas else { return };
-            match self.store.add_pdf(&canvas.book.id, &f) {
+            let Some(id) = self.active().map(|c| c.book.id.clone()) else { return };
+            match self.store.add_pdf(&id, &f) {
                 Ok(pages) => {
+                    let Some(canvas) = self.active_mut() else { return };
                     let last = canvas.current_page();
                     canvas.insert_pages(last, pages);
                 }
@@ -327,7 +472,7 @@ impl App {
         if pdfs.is_empty() {
             return;
         }
-        match &self.canvas {
+        match self.active() {
             Some(c) if c.book.kind == model::Kind::Pages => self.insert_pdfs(pdfs),
             Some(_) => self.error = Some("PDF pages can't go on an endless canvas. Drop the file on the library instead.".into()),
             None => self.import_pdfs(pdfs, None),
@@ -336,18 +481,22 @@ impl App {
 
     fn save_book(&mut self) {
         self.unsaved_since = None;
-        let Some(canvas) = &mut self.canvas else { return };
-        if !canvas.book.pages.iter().any(|p| p.dirty) && !canvas.take_changed() {
-            return;
+        let mut saved = false;
+        for canvas in self.canvas.iter_mut().chain(&mut self.beside) {
+            if !canvas.take_changed() && !canvas.book.pages.iter().any(|p| p.dirty) {
+                continue;
+            }
+            saved = true;
+            self.tasks.refresh_page_numbers(&canvas.book);
+            self.saver.save(&mut canvas.book);
+            if let Some(meta) = self.library.notebook_mut(&canvas.book.id) {
+                meta.modified = model::now_ms();
+                meta.pages = canvas.book.pages.len();
+            }
         }
-        canvas.take_changed();
-        self.tasks.refresh_page_numbers(&canvas.book);
-        self.saver.save(&mut canvas.book);
-        if let Some(meta) = self.library.notebook_mut(&canvas.book.id) {
-            meta.modified = model::now_ms();
-            meta.pages = canvas.book.pages.len();
+        if saved {
+            self.save_library();
         }
-        self.save_library();
     }
 
     fn save_library(&mut self) {
@@ -365,18 +514,20 @@ impl App {
 
     fn autosave(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
-        if let Some(canvas) = &mut self.canvas {
+        let mut busy = false;
+        for canvas in self.canvas.iter_mut().chain(&mut self.beside) {
             if canvas.take_changed() {
                 // Remember that there is something to save even if only a bookmark changed.
                 let page = canvas.current_page();
                 canvas.book.pages[page].dirty = true;
                 self.unsaved_since.get_or_insert(now);
             }
-            if self.unsaved_since.is_some_and(|t| now - t > 1.0) && !canvas.is_busy() {
-                self.save_book();
-            } else if self.unsaved_since.is_some() {
-                ctx.request_repaint_after(Duration::from_millis(300));
-            }
+            busy |= canvas.is_busy();
+        }
+        if self.unsaved_since.is_some_and(|t| now - t > 1.0) && !busy {
+            self.save_book();
+        } else if self.unsaved_since.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(300));
         }
         if self.settings != self.saved_settings && !ctx.input(|i| i.pointer.any_down()) {
             self.saved_settings = self.settings.clone();
@@ -395,7 +546,7 @@ impl App {
             }
         }
         if let Ok(e) = self.saver.errors.try_recv() {
-            if let Some(c) = &mut self.canvas {
+            for c in self.canvas.iter_mut().chain(&mut self.beside).chain(&mut self.parked) {
                 c.book.pages.iter_mut().for_each(|p| p.dirty = true);
             }
             self.error = Some(format!("Your last changes couldn't be saved: {e}"));
@@ -413,14 +564,19 @@ impl App {
     }
 
     /// The hollow ring instead of the mouse arrow, over everything else.
-    fn ring(&self, ctx: &egui::Context, canvas_rect: Option<Rect>, c: &Colors) {
+    fn ring(&self, ctx: &egui::Context, papers: [Option<Rect>; 2], c: &Colors) {
         let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else { return };
-        let over_paper = canvas_rect.is_some_and(|r| r.contains(pos))
-            && ctx.layer_id_at(pos).is_none_or(|l| l.order == egui::Order::Background);
-        let ring = match (&self.canvas, canvas_rect) {
-            (Some(canvas), Some(r)) if over_paper || canvas.is_busy() => canvas.ring(&self.settings.tools, pos, r, c, self.pen_erases),
-            _ => Some((canvas::RING_RADIUS, c.dark)),
-        };
+        let free = ctx.layer_id_at(pos).is_none_or(|l| l.order == egui::Order::Background);
+        let on = [&self.canvas, &self.beside].into_iter().zip(papers).filter_map(|(canvas, r)| Some((canvas.as_ref()?, r?)));
+        let mut ring = Some((canvas::RING_RADIUS, c.dark));
+        for (canvas, r) in on {
+            if canvas.is_busy() || (free && r.contains(pos)) {
+                ring = canvas.ring(&self.settings.tools, pos, r, c, self.pen_erases);
+                if canvas.is_busy() {
+                    break;
+                }
+            }
+        }
         if let Some((radius, dark)) = ring {
             let layer = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("ring"));
             canvas::paint_ring(&ctx.layer_painter(layer), pos, radius, dark);
@@ -510,11 +666,46 @@ impl eframe::App for App {
             show_tablet: &mut show_tablet,
             tasks: &mut self.tasks,
         };
-        let mut paper = None;
+        let mut papers = [None, None];
+        let mut ask = None;
         let action = if let Some(canvas) = &mut self.canvas {
-            let r = self.editor_ui.paper_rect(rect);
-            paper = Some(r);
-            canvas.show(ui, r, editor_ui::BAR_SPAN, &mut cx.settings.tools, &self.pen, &c, cx.gpu, cx.pdfs);
+            let id = canvas.book.id.clone();
+            let mut rect = rect;
+            if self.tabs.ids.len() > 1 {
+                let strip = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + tabs::STRIP));
+                rect.min.y = strip.bottom();
+                ask = self.tabs_ui.strip(ui, strip, &mut self.tabs, &id, cx.library, &c);
+            }
+            let whole = self.editor_ui.paper_rect(rect);
+            let tools = &mut cx.settings.tools;
+            let mut draw = |canvas: &mut Canvas, r: Rect, active: bool| {
+                canvas.active = active;
+                canvas.show(ui, r, editor_ui::BAR_SPAN, tools, &self.pen, &c, cx.gpu, cx.pdfs);
+                canvas.take_touched()
+            };
+            if let Some(beside) = &mut self.beside {
+                let split = self.tabs.splits.entry(id.clone()).or_default();
+                let [first, second] = tabs::sides(whole, split);
+                papers = [Some(first), Some(second)];
+                let (a, b) = (draw(canvas, first, !self.beside_active), draw(beside, second, self.beside_active));
+                if a || b {
+                    self.beside_active = b;
+                }
+                self.editor_ui.pane = Some(if self.beside_active { second } else { first });
+                let title = cx.library.notebook(&beside.book.id).map(|n| n.title.clone()).unwrap_or_default();
+                let title = if title.is_empty() { "Untitled".to_owned() } else { title };
+                ask = self.tabs_ui.around_split(&ctx, whole, second, split, &title, &c).or(ask);
+            } else {
+                papers[0] = Some(whole);
+                self.editor_ui.pane = None;
+                draw(canvas, whole, true);
+            }
+            let shown: Vec<Id> = [Some(&id), self.beside.as_ref().map(|b| &b.book.id)].into_iter().flatten().cloned().collect();
+            ask = self.tabs_ui.picker(&ctx, cx.library, &shown, &c).or(ask);
+            let canvas = match &mut self.beside {
+                Some(b) if self.beside_active => b,
+                _ => canvas,
+            };
             if let Some(page) = self.jump.take() {
                 canvas.go_to_page(page);
                 ctx.request_repaint();
@@ -524,7 +715,12 @@ impl eframe::App for App {
             self.library_ui.show(ui, rect, &mut cx)
         };
         if library_changed {
+            self.tabs.keep_existing(&self.library);
+            self.parked.retain(|c| self.tabs.ids.contains(&c.book.id));
             self.save_library();
+        }
+        if let Some(ask) = ask {
+            self.ask(ask);
         }
         if show_tablet {
             self.tablet_ui.open(&self.tablet);
@@ -540,7 +736,7 @@ impl eframe::App for App {
         }
         self.autosave(&ctx);
         self.error_box(&ctx);
-        self.ring(&ctx, paper, &c);
+        self.ring(&ctx, papers, &c);
         self.take_shot(&ctx);
     }
 
@@ -551,6 +747,8 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&glow::Context>) {
         self.save_book();
+        self.note_views();
+        self.save_tabs();
         if self.tasks.changed {
             self.save_tasks();
         }

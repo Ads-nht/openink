@@ -1479,4 +1479,82 @@ mod tests {
         assert_eq!(strokes[0].pts.len(), 6);
         assert!(strokes[0].pts.iter().all(|p| p.pressure == 0.9));
     }
+
+    #[test]
+    fn a_selection_dragged_to_the_next_page_goes_there() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        c.add_page(0);
+        c.view = Some(View { scale: 1.0, origin: vec2(-600.0, 500.0) });
+        drag(&mut c, &mut t, &[(400.0, 200.0), (430.0, 210.0), (460.0, 200.0)], false);
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (1, 0));
+        let from = c.book.pages[0].strokes[0].pts[0];
+        t.tool = Tool::Lasso;
+        t.lasso_rectangle = true;
+        drag(&mut c, &mut t, &[(380.0, 180.0), (400.0, 190.0), (480.0, 230.0)], false);
+        // The gap between the pages is 842..870; 300 down is well inside the second one.
+        drag(&mut c, &mut t, &[(430.0, 205.0), (430.0, 300.0), (430.0, 505.0)], false);
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (0, 1));
+        let to = c.book.pages[1].strokes[0].pts[0];
+        assert!((to.x - from.x).abs() < 0.01 && (to.y - (from.y + 300.0 - 870.0)).abs() < 0.01);
+        assert_eq!(c.selection.as_ref().unwrap().page, 1);
+        assert!(c.book.pages[0].dirty && c.book.pages[1].dirty);
+        // One step back undoes both sides of the move.
+        c.undo();
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (1, 0));
+    }
+
+    #[test]
+    fn pulling_a_corner_enlarges_the_selection() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(100.0, 100.0), (150.0, 120.0), (200.0, 200.0)], false);
+        let before = c.book.pages[0].strokes[0].clone();
+        t.tool = Tool::Lasso;
+        t.lasso_rectangle = true;
+        drag(&mut c, &mut t, &[(80.0, 80.0), (100.0, 100.0), (220.0, 220.0)], false);
+        let frame = c.frame(Rect::from_min_size(Pos2::ZERO, c.size)).unwrap();
+        let (a, b) = (frame.right_bottom(), frame.right_bottom() + frame.size());
+        drag(&mut c, &mut t, &[(a.x, a.y), (b.x - 10.0, b.y - 10.0), (b.x, b.y)], false);
+        let after = &c.book.pages[0].strokes[0];
+        let span = |s: &Stroke| s.pts.last().unwrap().x - s.pts[0].x;
+        assert!((span(after) / span(&before) - 2.0).abs() < 0.01);
+        assert!((after.width / before.width - 2.0).abs() < 0.01);
+        c.undo();
+        assert_eq!(c.book.pages[0].strokes[0].pts, before.pts);
+    }
+
+    #[test]
+    fn copied_ink_goes_to_another_notebook_under_the_pointer() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(100.0, 100.0), (120.0, 110.0), (140.0, 120.0)], false);
+        let all = c.book.pages[0].strokes.clone();
+        c.select(0, all);
+        c.copy_selection();
+        let mut other = canvas();
+        assert!(other.can_paste());
+        other.paste_at(Some(pos2(50.0, 400.0)));
+        let b = other.selection.as_ref().unwrap().bounds;
+        let middle = vec2(b.x0 + b.x1, b.y0 + b.y1) / 2.0;
+        assert!((middle - vec2(50.0 + 297.5, 400.0)).length() < 0.01);
+        assert_eq!(c.book.pages[0].strokes.len(), 1);
+    }
+
+    #[test]
+    fn a_notebook_opens_where_it_was_left() {
+        let mut c = canvas();
+        c.add_page(0);
+        c.set_zoom(2.0);
+        c.pan(vec2(0.0, -700.0));
+        c.zoom_locked = true;
+        let left = c.view_state().unwrap();
+        let mut again = canvas();
+        again.book = c.book.clone();
+        again.view = None;
+        // Never shown: it still knows.
+        again.start_at(left.clone());
+        assert_eq!(again.view_state().as_ref(), Some(&left));
+        let view = again.restored(left.clone()).unwrap();
+        assert!((view.origin - c.view.unwrap().origin).length() < 0.01 && again.zoom_locked);
+        // Its page is gone: start at the top.
+        assert!(again.restored(ViewState { page: Some("gone".into()), ..left }).is_none());
+    }
 }
