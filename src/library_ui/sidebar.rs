@@ -74,7 +74,7 @@ fn new_menu(view: &mut View, button: &Response) {
         let item = Item {
             label: "Import PDF",
             icon: Some(sym::PictureAsPdf),
-            description: Some("Open a PDF and write on it"),
+            description: Some("A PDF, or notes from a tablet"),
             tile: tile((0xE5, 0x48, 0x4D)),
             icon_color: Some(Color32::from_rgb(0xFF, 0x8A, 0x80)),
             ..Default::default()

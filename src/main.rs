@@ -2,6 +2,7 @@
 //! Start with AGENTS.md for how the parts fit together.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod android_file;
 mod android_pen;
 mod canvas;
 mod dialogs;
@@ -88,6 +89,14 @@ pub enum Action {
     InsertPdf,
     /// The export dialog for a notebook of the library, or (None) the open one.
     Export(Option<Id>),
+    /// The open notebook as a PDF, at once, ready to paste elsewhere.
+    QuickExport,
+    /// The open notebook in the format of Openink for Android, ready to paste elsewhere.
+    SendToTablet,
+}
+
+fn is_pdf(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
 /// Writes notebooks on its own thread, so saving never holds up the pen.
@@ -140,6 +149,7 @@ struct App {
     gpu: gpu::Renderer,
     pdfs: pdf::Pdfs,
     window: isize,
+    ctx: egui::Context,
     tablet: android_pen::AndroidPen,
     tablet_ui: tablet_ui::TabletUi,
     /// The notebook of the tab on screen.
@@ -194,6 +204,7 @@ impl App {
             gpu: Default::default(),
             pdfs: pdf::Pdfs::new(cc.egui_ctx.clone()),
             window,
+            ctx: cc.egui_ctx.clone(),
             tablet: android_pen::AndroidPen::new(window, cc.egui_ctx.clone()),
             tablet_ui: Default::default(),
             canvas: None,
@@ -270,6 +281,21 @@ impl App {
             Action::InsertPdf => {
                 let files = dialogs::pick_pdfs(self.window);
                 self.insert_pdfs(files);
+            }
+            Action::SendToTablet => {
+                if let Some(book) = self.active().map(|c| c.book.clone())
+                    && let Some(meta) = self.library.notebook(&book.id)
+                    && let Err(e) = self.export_ui.send(&book, meta)
+                {
+                    self.error = Some(format!("This notebook couldn't be sent: {e}"));
+                }
+            }
+            Action::QuickExport => {
+                if let Some(canvas) = self.active() {
+                    let title = self.library.notebook(&canvas.book.id).map(|n| n.title.clone()).unwrap_or_default();
+                    let book = canvas.book.clone();
+                    self.export_ui.quick(book, title, &self.ctx);
+                }
             }
             Action::Export(None) => {
                 if let Some(canvas) = self.active() {
@@ -437,6 +463,20 @@ impl App {
     fn import_pdfs(&mut self, files: Vec<PathBuf>, folder: Option<Id>) {
         let mut made = vec![];
         for f in &files {
+            if !is_pdf(f) {
+                match android_file::import(&self.store, &mut self.library, folder.clone(), f) {
+                    Ok(done) => {
+                        if done.hidden {
+                            self.export_ui.say("Text, shapes and pictures from the tablet are kept, but not shown here.".into());
+                        } else if done.made.is_empty() {
+                            self.export_ui.say("These notes are already here.".into());
+                        }
+                        made.extend(done.made);
+                    }
+                    Err(e) => self.pdf_error(f, e),
+                }
+                continue;
+            }
             match self.store.import_pdf(&mut self.library, folder.clone(), f) {
                 Ok(id) => made.push(id),
                 Err(e) => self.pdf_error(f, e),
@@ -448,6 +488,11 @@ impl App {
     }
 
     fn insert_pdfs(&mut self, files: Vec<PathBuf>) {
+        let (files, notes): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|f| is_pdf(f));
+        if !notes.is_empty() {
+            // Notebooks of their own, not pages of this one.
+            return self.import_pdfs(notes, None);
+        }
         for f in files {
             let Some(id) = self.active().map(|c| c.book.id.clone()) else { return };
             match self.store.add_pdf(&id, &f) {
@@ -468,7 +513,12 @@ impl App {
     /// PDFs dropped on the window: new notebooks in the library, new pages in an open notebook.
     fn dropped(&mut self, ctx: &egui::Context) {
         let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
-        let pdfs: Vec<PathBuf> = files.into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))).collect();
+        let (pdfs, others): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|f| is_pdf(f));
+        let notes: Vec<PathBuf> =
+            others.into_iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("openink"))).collect();
+        if !notes.is_empty() {
+            self.import_pdfs(notes, None);
+        }
         if pdfs.is_empty() {
             return;
         }

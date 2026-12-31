@@ -1,7 +1,10 @@
 //! Windows' own file dialogs.
 
 use std::path::PathBuf;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
@@ -14,7 +17,7 @@ use windows::core::{HSTRING, w};
 pub fn pick_pdfs(window: isize) -> Vec<PathBuf> {
     let pick = || unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF"), pszSpec: w!("*.pdf") }])?;
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF or Openink notes"), pszSpec: w!("*.pdf;*.zip;*.openink") }])?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM)?;
         dialog.Show(Some(HWND(window as *mut _)))?;
         let items = dialog.GetResults()?;
@@ -61,4 +64,53 @@ pub fn pick_folder(window: isize) -> Option<PathBuf> {
         path_of(&dialog.GetResult()?)
     };
     pick().ok()
+}
+
+/// The user's Documents folder, wherever they keep it.
+pub fn documents() -> Option<PathBuf> {
+    unsafe {
+        let name = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let path = PathBuf::from(String::from_utf16_lossy(name.as_wide()));
+        CoTaskMemFree(Some(name.0 as *const _));
+        Some(path)
+    }
+}
+
+/// Copies a file as Explorer does, so it can be pasted in WhatsApp, a mail or a folder.
+pub fn copy_file(path: &std::path::Path) -> windows::core::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    const CF_HDROP: u32 = 15;
+    // DROPFILES: where the names start, a point, a flag, and "the names are UTF-16".
+    let mut bytes: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
+    bytes.extend(path.as_os_str().encode_wide().chain([0, 0]).flat_map(|c| c.to_le_bytes()));
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+        let to = GlobalLock(memory) as *mut u8;
+        if to.is_null() {
+            return Err(windows::core::Error::from_thread());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), to, bytes.len());
+        let _ = GlobalUnlock(memory);
+        // Another program may be looking at the clipboard this very moment.
+        let mut tries = 0;
+        while let Err(e) = OpenClipboard(None) {
+            tries += 1;
+            if tries > 20 {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        // From here on the memory belongs to Windows.
+        let put = EmptyClipboard().and_then(|_| SetClipboardData(CF_HDROP, Some(HANDLE(memory.0))).map(|_| ()));
+        let _ = CloseClipboard();
+        put
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn documents_is_a_folder() {
+        assert!(super::documents().is_some_and(|d| d.is_dir()));
+    }
 }

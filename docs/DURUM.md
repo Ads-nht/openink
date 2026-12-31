@@ -16,6 +16,7 @@ Uygulama açılıyor; kütüphane, defter ekranı, kalemler, silgi, kement, PDF 
 | Dışa aktarma | `export.rs`, `export/`, `export_ui.rs` | Sınamalar: çıkan PDF Windows'un okuyucusuyla çizilip karşılaştırıldı. Pencerenin düğmeleri ve kaydetme penceresi elle denenmedi |
 | Görevler, not grafiği | `tasks.rs`, `tasks_ui.rs`, `graph.rs`, `library_ui/tasks_page.rs`, `library_ui/graph_page.rs`, `editor_ui/tasks_panel.rs` | Sınamalar ve ekran görüntüsü; tıklamalar denenmedi |
 | Sekmeler, yan yana, kaldığı yer | `tabs.rs`, `main.rs` | Sınamalar ve ekran görüntüsü |
+| Android Openink defterleri | `android_file.rs` | Sınamalar ve bağımsız zip okuyucu. **Gerçek tablette "Bring in" denenmedi**, tabletten gelen gerçek dosya da okunmadı |
 | Android tabletinin kalemi | `android_pen.rs`, `tablet_ui.rs`, `tablet/` | Galaxy Tab S9 FE+ ile kullanıcı yazdı |
 | Kütüphane ekranı | `library_ui.rs`, `library_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
 | Defter çubukları | `editor_ui.rs`, `editor_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |
@@ -41,7 +42,7 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 
 ## Devir (31 Aralık 2026)
 
-İlk ajan burada bıraktı, işi yeni ajan sürdürüyor. `windows` dalı 0.2.0 sürümüdür ve çalışır.
+İlk ajan burada bıraktı, işi yeni ajan sürdürüyor. `windows` dalı 0.3.0 sürümüdür ve çalışır.
 Şablonlar ve sayfa düzenleyici yazıldı ama birleştirilmedi: `is/sablonlar` dalı,
 `ortak/isler/2026-12-31-sablonlar-ve-sayfalar.md` kartı.
 

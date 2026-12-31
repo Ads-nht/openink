@@ -26,6 +26,14 @@ impl EditorUi {
                     *action = Some(Action::Export(None));
                     this.popup = Popup::None;
                 }
+                if panel_row(ui, &c, sym::ContentCopy, "Send to tablet", "Ink stays editable; paste in WhatsApp", false).clicked() {
+                    *action = Some(Action::SendToTablet);
+                    this.popup = Popup::None;
+                }
+                if panel_row(ui, &c, sym::PictureAsPdf, "Copy as PDF", "Paste in WhatsApp or a mail", false).clicked() {
+                    *action = Some(Action::QuickExport);
+                    this.popup = Popup::None;
+                }
                 if panel_row(ui, &c, sym::Draw, "Android tablet as pen", "Write with its pen", true).clicked() {
                     *action = Some(Action::Tablet);
                     this.popup = Popup::None;

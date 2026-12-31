@@ -29,6 +29,12 @@ fn local_now() -> SystemTime {
     t
 }
 
+/// "2026-12-31 14.05", for file names.
+pub fn stamp() -> String {
+    let t = local_now();
+    format!("{:04}-{:02}-{:02} {:02}.{:02}", t.year, t.month, t.day, t.hour, t.minute)
+}
+
 /// Days since 1970-01-01 of a calendar date.
 pub fn days(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };

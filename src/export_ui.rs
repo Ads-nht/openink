@@ -101,7 +101,14 @@ impl Dialog {
         } else {
             dialogs::save_file(window, &self.file_name(&pages), ext).map(Target::File)
         };
-        let Some(target) = target else { return };
+        if let Some(target) = target {
+            self.start(target, false, ctx);
+        }
+    }
+
+    /// Writes the files on a thread. `copy`: then put the file on the clipboard.
+    fn start(&mut self, target: Target, copy: bool, ctx: &egui::Context) {
+        let pages = self.pages();
         let (report, inbox) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let status = if self.format == Format::Pdf { "Creating PDF…" } else { "Creating picture…" };
@@ -117,7 +124,14 @@ impl Dialog {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 write(&book, &pages, format, background, &stem, &target, &cancel, &|s| send(Message::Progress(s)))
             }));
-            send(Message::Done(result.unwrap_or_else(|_| Err("The export stopped unexpectedly.".into()))));
+            let mut said = result.unwrap_or_else(|_| Err("The export stopped unexpectedly.".into()));
+            if let (true, Ok(_), Target::File(path)) = (copy, &said, &target) {
+                said = Ok(match dialogs::copy_file(path) {
+                    Ok(()) => "PDF copied: paste it in WhatsApp with Ctrl+V. It is also in Documents, Openink.".into(),
+                    Err(_) => "PDF saved in Documents, Openink".into(),
+                });
+            }
+            send(Message::Done(said));
         });
     }
 }
@@ -188,6 +202,37 @@ impl ExportUi {
         });
     }
 
+    /// The whole notebook as a PDF in Documents, and on the clipboard to paste somewhere: the quickest way
+    /// to hand it to someone.
+    pub fn quick(&mut self, book: Notebook, title: String, ctx: &egui::Context) {
+        let stem = format!("{} {}", export::file_stem(&title), crate::library_ui::time::stamp());
+        self.open(book, title, None);
+        let Some(d) = &mut self.dialog else { return };
+        let dir = dialogs::documents().map(|d| d.join("Openink"));
+        match dir.map(|dir| std::fs::create_dir_all(&dir).map(|_| dir)) {
+            Some(Ok(dir)) => d.start(Target::File(export::free_path(&dir, &stem, "pdf")), true, ctx),
+            _ => d.error = Some("The Documents folder can't be written to. Choose a place with Save.".into()),
+        }
+    }
+
+    pub fn say(&mut self, said: String) {
+        self.notice = Some((said, Instant::now()));
+    }
+
+    /// The notebook with its ink as ink, for Openink on a tablet: in Documents and on the clipboard.
+    pub fn send(&mut self, book: &Notebook, meta: &crate::model::NotebookMeta) -> Result<(), String> {
+        let stem = format!("{} {}", export::file_stem(&meta.title), crate::library_ui::time::stamp());
+        let dir = dialogs::documents().ok_or("There is no Documents folder")?.join("Openink");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = export::free_path(&dir, &stem, "zip");
+        export::write_file(&path, &crate::android_file::export(book, meta)?).map_err(|e| e.to_string())?;
+        self.say(match dialogs::copy_file(&path) {
+            Ok(()) => "Copied: paste it in WhatsApp with Ctrl+V. It is also in Documents, Openink.".into(),
+            Err(_) => "Saved in Documents, Openink".into(),
+        });
+        Ok(())
+    }
+
     /// OPENINK_VIEW=export[-png|-choose]: the dialog at once, to take pictures of it.
     #[cfg(debug_assertions)]
     pub fn debug_view(&mut self, views: &str) {
@@ -244,7 +289,7 @@ impl ExportUi {
 
     fn show_notice(&mut self, ctx: &egui::Context, c: &Colors) {
         let Some((said, since)) = &self.notice else { return };
-        let left = Duration::from_millis(2500).saturating_sub(since.elapsed());
+        let left = Duration::from_millis(if said.len() > 40 { 9000 } else { 2500 }).saturating_sub(since.elapsed());
         if left.is_zero() {
             self.notice = None;
             return;
