@@ -1,9 +1,9 @@
 # Google Drive ile Android Openink'le ortak notlar
 
-- **Durum:** bekliyor (kullanıcının kararı)
+- **Durum:** askıda (kullanıcı şimdilik durdurdu)
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
 - **Dal:** henüz açılmadı
-- **Başladı / son güncelleme:** 2026-12-31 13:55 / 2026-12-31 13:55
+- **Başladı / son güncelleme:** 2026-12-31 13:55 / 2026-12-31 14:25
 
 ## Ne yapılıyor
 
