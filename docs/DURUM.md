@@ -46,7 +46,7 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 - PageStyle alanları, görev bağlantıları, grafik, kütüphane ve sayfa düzenleyicisi korundu. Önceki sürümlerde yeni kayıtları düzenleme. Veriler için ayrı OPENINK_DATA kullan.
 - Şablon değişiklikleri deneme kopyasında. Kullanıcı gerçek tablet sınamasını istedi. Son birleştirme kaydı ve ortak dala kod yayını ayrı adımlardır. Aşağıdaki devir notu geçmiş durumu anlatır.
 - cargo test --release --locked ile 66 sınama geçti, üç elle başlatılan yardımcı sınama atlandı. 18 şablon PDF ve PNG olarak yeniden okundu. Görsel alan, şekil ve yazı çıktıları, sayfa çoğaltma ve geri alma sınandı. Geçici defterlerle görevler, grafik, yeni defter, şablon, sayfa düzenleyici, dışa aktarma ve seçim ekranları incelendi.
-- Türkçe arayüzde bazı ikincil iletiler İngilizce kalabilir. Gerçek VEIKK S640 ve tüm tıklama akışları henüz doğrulanmadı. Ekran görüntüleri için araçlar sadece --features screenshots veya debug derlemesinde etkinleşir.
+- Türkçe arayüzde bazı ikincil iletiler İngilizce kalabilir. VEIKK S640 ile bazı kontroller ve tıklama akışları henüz doğrulanmadı. Ekran görüntüleri için araçlar sadece --features screenshots veya debug derlemesinde etkinleşir.
 
 ## Devir (31 Aralık 2026)
 
@@ -84,3 +84,21 @@ Kimin hangi işi yaptığı: `ortak/isler/`. `OZELLIKLER.md` 1-5. bölümler, so
 3. Zip'e `Openink.exe`, `LICENSE` ve kısa bir kullanım notu koy. GPL gereği kaynak koda bağlantı ver.
 4. GitHub'da `Ads-nht/openink` > Releases > Draft a new release: etiket `vX.Y.Z`, hedef dal `windows`.
    Yayımlamak herkese açıktır, kullanıcıya sormadan yapma.
+
+## Kalem ve el yazısı denemesi
+
+31 Aralık — Kalem düzeltmeleri yerel denemede. Kapalı tek çizimler yazı tanımadan ayrıldı. Tanınan kelimeler hizalanıyor ve silgiyle geri alınabilir şekilde siliniyor. Ekran ve çıktı için ortak satır hizası kullanılıyor. 71 sınama geçti, 3 isteğe bağlı sınama atlandı. Ayrıca demo defteri ve Windows yapay kalemiyle kare çizimi ve tek kelime silme denendi. Fiziksel S640 testi bekliyor. Kaynak gönderilmedi.
+
+Türkçe ve İngilizce Windows tanıyıcıları örnek REHBER çizimini okudu. Örnek cümlenin hizası tanıma sonrasına yapay veri verilerek denendi. Demo defteri öncesi ve sonrası ekran görüntüleri karşılaştırıldı. Geçici Rust ölçümünde 301 noktalı daire için guess, aynı test profilinde 11 kez 100 tekrarlı ölçümün ortancasında 217,30 µs yerine 63,14 µs sürdü. Ekran veya tablet gecikmesi ölçülmedi. Kaynak kodunun yayımlanması ve şablonların birleştirme kaydı bekliyor.
+
+## 0.2.0-local.2
+
+0.2.0-local.2 yerelde derlendi. Kalem çubuğunda yazı düzeltme ve tablet paneli, kısmi silgide harflerin normal mürekkebe dönüşmesi, tüm çizgi modunda kelime silme ve silgiyi seçili tutma eklendi. Tahmin, basınç, eğim, aralık, karalama, tuşlar, dairesel menü, otomatik kaydırma, paket yaşı ve kişisel profil dahil. Standart kayıt biçimi değişmedi. 82 test geçti. Windows yapay kalemiyle araç çubuğu, tanınmış yazıyı silme ve geri alma, basınç kalibrasyonu ve dairesel menü denendi. S640 sonuçları aşağıda. Kaynak onayı bekleniyor.
+
+cargo test --locked --offline --all-targets -- --include-ignored --nocapture --test-threads=1 ile 82/82. OPENINK_DATA geçici deftere, OPENINK_OCR_TEST örnek görsele ayarlandı. TR ve EN tanıma ve OCR denemelerinde REHBER okundu. Clippy hatasız tamamlandı, eski kodda uyarılar sürüyor. Açık, koyu, siyah arayüz ve defterin tekrar açılması ekran görüntüsüyle kontrol edildi. Gerçek kalem-ekran gecikmesi ve sürücü davranışı ölçülmedi. Canlı panel son paketin işlenene kadarki yaşını gösterir.
+
+Kısmi silgi ilk temasta harflerin vektör sınırlarını yatay mürekkep çizgilerine dönüştürür. Bu kelimenin kalan kısmı yalnız mürekkeptir. Düzenlenebilir metne dönmek için geri al. Eski tek nesneli uzun cümleler kısmi silmeden sonra daha çok çizgi içerebilir. Kişisel profil son 32 ölçüyü oturumda tutar, seçili boyutları ayarlara kaydeder. Özgün harfleri koruma açıksa yazı doğrudan kalem izleri olarak hizalanır. Şablon birleşimi fiziksel denemeden önce kaydedilmedi.
+
+### Gerçek tablet denemesi
+
+VEIKK S640 ile 0.2.0-local.2 ölçüm derlemesinde basınç verisi alındı. Kullanıcı hızlı çizgilerin akıcı olduğunu doğruladı. Son Windows kalem paketinden çizim komutunun gönderilmesine kadar ilk 9 çizgide 845 karede ortanca 2,03 ms, yüzde 95 değeri 4,34 ms. Silgi modunda 189 karede sırasıyla 2,27 ve 4,42 ms. Fiziksel ekran gecikmesi dahil değil. İlk denemede kısmi silme sonrası araç kaleme döndü. Kaleme otomatik dönüş kapalıyken iki harfin ayrı ayrı kısmen silindiği henüz doğrulanmadı.

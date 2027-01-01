@@ -5,6 +5,7 @@ mod outline;
 mod pdf_file;
 mod raster;
 mod regions;
+pub(crate) use regions::{word_ink, text_width};
 #[cfg(test)]
 mod tests;
 

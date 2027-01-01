@@ -7,6 +7,7 @@ mod icons;
 mod organizer;
 mod panels;
 mod settings_bar;
+mod tablet;
 mod tasks_panel;
 pub(crate) mod widgets;
 
@@ -77,6 +78,7 @@ pub struct EditorUi {
     left_end: f32,
     right_start: f32,
     dock_width: f32,
+    tablet_tab: usize,
     samples: HashMap<String, Arc<Stroke>>,
     #[cfg(any(debug_assertions, feature="screenshots"))]
     debug: debug::Debug,
@@ -130,6 +132,7 @@ impl EditorUi {
         self.save_page_dialog(&ctx, canvas, cx);
         self.confirm_dialog(&ctx, canvas, &c);
         self.picker_dialog(&ctx, canvas, cx);
+        self.tablet_controls(&ctx, rect, canvas, cx);
         action
     }
 
@@ -228,6 +231,23 @@ impl EditorUi {
             divider(ui, &c, 20.0);
             for tool in [Tool::Pen, Tool::Highlighter, Tool::Eraser, Tool::Lasso] {
                 self.tool_button(ui, tool, cx);
+            }
+            let t = &mut cx.settings.tools;
+            let tip = match (t.turkish,t.handwriting) {
+                (true,true) => "Yazı düzeltmeyi kapat",
+                (true,false) => "Yazı düzeltmeyi aç",
+                (false,true) => "Disable handwriting correction",
+                (false,false) => "Enable handwriting correction",
+            };
+            if round_button(ui,&c,40.,sym::AutoFixHigh,21.,t.handwriting,true,tip).clicked() {
+                t.handwriting = !t.handwriting;
+                canvas.reset_recognition();
+                self.popup=Popup::None;
+            }
+            if round_button(ui,&c,40.,sym::Settings,20.,canvas.tablet.settings,true,
+                if t.turkish {"Kalem ve tablet"} else {"Pen and tablet"}).clicked() {
+                canvas.tablet.settings = !canvas.tablet.settings;
+                self.popup=Popup::None;
             }
             divider(ui, &c, 20.0);
             let open = !cx.settings.tool_bar_closed;

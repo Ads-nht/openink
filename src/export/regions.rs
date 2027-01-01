@@ -94,7 +94,11 @@ fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
     let scale = (w / glyphs.iter().map(|g| g.1).sum::<f32>().max(1.)).min(h / height.max(1.));
     let mut out = Letters {
         paths: vec![],
-        origin: [x, y + (h - scale * height) / 2. + scale * font.ascender() as f32],
+        origin: [x, if !o.original.is_empty() && o.source.is_none() {
+            y + 0.75*h
+        } else {
+            y + (h - scale * height) / 2. + scale * font.ascender() as f32
+        }],
         scale,
         last: [0.; 2],
     };
@@ -103,6 +107,70 @@ fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
         out.origin[0] += scale * advance;
     }
     Ok(out.paths)
+}
+
+fn hand_font() -> Option<&'static [u8]> {
+    static FONT: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| std::env::var_os("WINDIR")
+        .and_then(|dir| std::fs::read(Path::new(&dir).join("Fonts/segoepr.ttf")).ok())).as_deref()
+}
+
+pub(crate) fn text_width(text: &str, height: f32) -> f32 {
+    let Some(font) = hand_font().and_then(|bytes| ttf_parser::Face::parse(bytes, 0).ok())
+        .or_else(|| ttf_parser::Face::parse(include_bytes!("../../assets/inter_variable.ttf"), 0).ok()) else {
+        return height * 0.5 * text.chars().count() as f32;
+    };
+    let advance = text.chars().filter_map(|c| font.glyph_hor_advance(font.glyph_index(c)?))
+        .map(f32::from).sum::<f32>();
+    height * advance / (font.height() as f32).max(1.)
+}
+
+// Cut the same outlines used for export into ordinary, serializable pen strokes.
+// Only touched words pay this cost. Winding counts preserve counters in letters such as "o".
+pub(crate) fn word_ink(o: &Object) -> Vec<std::sync::Arc<crate::ink::Stroke>> {
+    use crate::ink::{Tip, LineStyle, PenType, Pt, Stroke};
+    let Ok(paths) = letters(o, hand_font()) else { return vec![] };
+    let mut edges = Vec::new();
+    let mut min = f32::INFINITY;
+    let mut max = f32::NEG_INFINITY;
+    for sub in &paths {
+        let mut points = super::outline::flatten(sub, 0.06);
+        points.push(sub.start);
+        for w in points.windows(2) {
+            let (a,b) = (w[0],w[1]);
+            if a[1] == b[1] { continue; }
+            min = min.min(a[1]);
+            max = max.max(a[1]);
+            edges.push((a,b));
+        }
+    }
+    if !(max > min && max.is_finite() && min.is_finite()) { return vec![]; }
+    let count = ((max-min)/0.32).ceil().clamp(1.,160.) as usize;
+    let step = (max-min)/count as f32;
+    let tip = Tip::Pen {kind:PenType::Ballpoint,line:LineStyle::Solid,pressure:0,nib:45};
+    let mut result = Vec::new();
+    let mut crossings = Vec::new();
+    for j in 0..count {
+        let y = min + (j as f32 + 0.5)*step;
+        crossings.clear();
+        for &(a,b) in &edges {
+            if (a[1] > y) == (b[1] > y) { continue; }
+            let x = a[0] + (b[0]-a[0])*(y-a[1])/(b[1]-a[1]);
+            crossings.push((x,if b[1]>a[1] {1} else {-1}));
+        }
+        crossings.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
+        let (mut winding, mut left) = (0,0.);
+        for &(right,sign) in &crossings {
+            if winding == 0 { left = right; }
+            winding += sign;
+            if winding != 0 || right-left < 0.01 { continue; }
+            let width = (step*1.08).min(right-left).max(0.05);
+            let inset = (width*0.5).min((right-left)*0.48);
+            let pts = [left+inset,right-inset].map(|x| Pt{x,y,pressure:0.5,t:0.});
+            result.push(std::sync::Arc::new(Stroke::new(tip,o.color,width,pts.to_vec())));
+        }
+    }
+    result
 }
 
 pub(super) fn layers(sheet: &Sheet, assets: &Path, background: bool) -> Result<Vec<Layer>, String> {

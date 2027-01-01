@@ -5,11 +5,11 @@
 - [x] Kendi şablonların ve sayfa düzenleyici.
 - [x] Sayfa çoğaltıldığında dönüştürülmüş metni ve düzenlenen bölgeleri bağımsız kopyalama.
 - [x] Düzenlenmiş alanları PDF ve PNG olarak dışa aktarma.
-- [ ] Gerçek VEIKK S640 denemesi.
+- [x] Gerçek VEIKK S640 ile hızlı çizgi denemesi.
 
 ## 0.1.1 özellikleri
 
-İşaretli satırlar bu sürümde eklenen ve otomatik sınama veya uygulama ekranı ile kontrol edilen özelliklerdir. Gerçek VEIKK S640 ile kullanıcı testi yapılmadı.
+İşaretli satırlar bu sürümde eklenen ve otomatik sınama veya uygulama ekranı ile kontrol edilen özelliklerdir.
 
 ## Kalem ve kement
 
@@ -39,3 +39,28 @@
 - [ ] Karmaşık fotoğraflarda nesne ayırma ve arka planı otomatik tamamlama.
 
 Kaynak bölge seçilen arka plan rengiyle örtülür. Üzerine yeni öğe çizilir. Bu yöntem gizli bilgileri kalıcı olarak silmez. Eski sürüm yeni öğeleri tanımadığı için 0.1.1 ile düzenlenen defterleri 0.1.0 ile kaydetme.
+
+## Yerel kalem düzeltmeleri
+
+- [x] Tek çizgiyle kapatılan kare, dikdörtgen, eşkenar dörtgen, üçgen, daire ve elips için kalemi kaldırınca şekil denetimi. Yeterince benzemeyen büyük kapalı çizimler mürekkep olarak kalır.
+- [x] Tanınan komşu kelimelere ortak satır hizası. Ayrı noktalama çizimlerini koruma.
+- [x] Düzeltilmiş yazıyı silgi ve yan tuşla silme, geri alma ve yineleme. Tüm çizgi modunda eski defterlerde tek nesne olan cümle tek parça silinir.
+- [x] Değişmeyen canlı çizimi yeniden kullanma, yumuşatma sapmasını sınırlama. Bekletme 380 ms, yazı tanıma beklemesi 750 ms.
+- [ ] S640 ile uçtan ekrana gecikme ölçümü ve gerçek el yazısı denemesi.
+
+## 0.2.0-local.2 — Kalem ve tablet
+
+- [x] Kalem hareketi tahmini. Düz ilerleyen vuruşlarda en fazla 5 ms ileriye, 3,5 ekran birimiyle sınırlı önizleme. Deftere yalnız ölçülen hareket yazılır.
+- [x] Basınç kalibrasyonu. Hafiften serte çizilen en az 24 örneğin yüzde 5–95 aralığı ve basınç eğrisi.
+- [x] Yakın kelimelerin satır çizgisi, boyut ve boşluk hizalaması. Yeni satır ve geniş sütun boşlukları korunur.
+- [x] Karalayarak silme. Açıldığında yazının üzerinde enine en az beş geçiş yap. Ctrl+Z geri alır.
+- [x] Yan tuş ve silgi sinyaline ayrı görev. Windows'un bildirdiği tuşlar için silgi, geri alma, yineleme, menü, fosforlu veya kalem.
+- [x] Dairesel menü. R, sağ tıklama veya atanmış kalem tuşu. Ortası ve Esc kapatır.
+- [x] Eğim. Destekli cihazda fırça ve dolma kalemin kalınlığı, kaligrafi ucunun başlangıç açısı.
+- [x] Otomatik kaydırma. Alt kenara yakın yazarken kalem kalkınca sayfa yukarı kayar. Varsayılan olarak kapalıdır.
+- [x] Gecikme paneli. FPS, paket hızı, son Windows paketinin işlendiği andaki yaşı, basınç ve eğim. Ekranın fiziksel gecikmesini ölçmez.
+- [x] Kişisel yazı profili. En az üç tanınmış kelimeden ölçü öğrenme, boy, en ve aralık ayarları. Kendi harflerimi koru seçeneği özgün kalem izlerini hizalar.
+- [x] Üst araç çubuğunda yazı düzeltme ve tablet ayarları. Silgi çubuğunda silgiyi seçili tutma.
+- [x] Kısmi silgi düzeltilmiş kelimeyi dokunulduğunda mürekkebe çevirir. Geri kalan izler normal kalem çizgileridir. Tek adımda geri alma metin düzenlemeyi geri getirir. Tüm çizgi modu sözcük nesnesini kaldırır. Yalnız fosforlu filtresi yazıyı korur.
+- [x] S640 basınç verisi ve çizim gecikmesi kontrolü. Hızlı çizgiler akıcıydı.
+- [ ] S640 yan tuşları, eğim ve düzeltilmiş yazıda art arda kısmi silme.

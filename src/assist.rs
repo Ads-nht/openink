@@ -10,9 +10,12 @@ fn xy(p: Pt) -> Vec2 {
 pub fn smooth(prev: Pt, mut p: Pt, level: u8, scale: f32) -> Pt {
     if level > 0 {
         let dt = (p.t - prev.t).clamp(1., 100.);
-        let lag = 8. * level as f32;
-        let k = 1. - (-dt / lag - (xy(p) - xy(prev)).length() * scale / (level as f32 * 3.)).exp();
-        let q = xy(prev) + (xy(p) - xy(prev)) * k;
+        // Stabilize slow strokes, but keep fast strokes within two screen points of the tip.
+        let delta = xy(p) - xy(prev);
+        let distance = delta.length() * scale;
+        let strength = level as f32;
+        let lag = (-dt / (5. * strength) - distance / (2. * strength)).exp();
+        let q = xy(p) - delta * lag.min(2. / distance.max(0.01));
         p.x = q.x;
         p.y = q.y;
     }
@@ -52,6 +55,25 @@ pub fn line(pts: &[Pt], snap: bool, marker: bool) -> Vec<Pt> {
     path(&[a, a + d], pts[pts.len() / 2].pressure)
 }
 
+// A paused pen can resume drawing a loop. Never collapse that path onto its chord.
+pub fn line_like(pts: &[Pt]) -> bool {
+    if pts.len() < 2 { return false; }
+    let chord = (xy(pts[0]) - xy(pts[pts.len()-1])).length();
+    let length: f32 = pts.windows(2).map(|w| (xy(w[0])-xy(w[1])).length()).sum();
+    chord > 0. && chord >= 0.78 * length
+}
+
+// Keep large loops out of handwriting even when no geometric template fits.
+pub fn drawing_loop(pts: &[Pt], scale: f32) -> bool {
+    if pts.len() < 4 { return false; }
+    let start = xy(pts[0]);
+    let end = xy(pts[pts.len()-1]);
+    let (lo,hi) = pts.iter().fold((start,start), |(lo,hi), p| (lo.min(xy(*p)),hi.max(xy(*p))));
+    let size = hi-lo;
+    size.min_elem()*scale >= 14. && size.max_elem()*scale >= 35.
+        && (start-end).length() <= size.max_elem()*0.35
+}
+
 pub fn guess(pts: &[Pt], scale: f32) -> Option<Vec<Pt>> {
     if pts.len() < 4 {
         return None;
@@ -88,6 +110,10 @@ pub fn guess(pts: &[Pt], scale: f32) -> Option<Vec<Pt>> {
         nodes.push(nodes[0]);
         let mut error = 0.;
         for p in &samples {
+            if kind == 4 {
+                error += (p.length() - 1.).powi(2);
+                continue;
+            }
             let dist = nodes
                 .windows(2)
                 .map(|w| {
@@ -117,6 +143,28 @@ pub fn guess(pts: &[Pt], scale: f32) -> Option<Vec<Pt>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adaptive_lag_and_closed_paths() {
+        for level in 1..=10 {
+            for x in 1..100 {
+                let p = Pt { x:x as f32, y:0., t:1., pressure:0.5 };
+                let q = smooth(Pt{x:0.,t:0.,..p},p,level,2.);
+                assert!((p.x-q.x).abs()*2. <= 2.001);
+            }
+        }
+        for points in [
+            vec![vec2(50.,0.),vec2(100.,95.),vec2(0.,95.),vec2(51.,2.)],
+            vec![vec2(50.,0.),vec2(100.,50.),vec2(50.,100.),vec2(0.,50.),vec2(49.,2.)],
+            vec![Vec2::ZERO,vec2(150.,0.),vec2(150.,80.),vec2(0.,80.),Vec2::ZERO],
+            (0..=60).map(|i| Vec2::angled(i as f32 * TAU / 60.) * vec2(80.,48.)).collect(),
+        ] {
+            let p = path(&points, 0.5);
+            assert!(drawing_loop(&p,1.) && !line_like(&p));
+            let fixed = guess(&p,1.).unwrap();
+            assert!(drawing_loop(&fixed,1.) && fixed.len()>40);
+        }
+    }
+
     #[test]
     fn snap_and_shapes() {
         let p = path(&[Vec2::ZERO, vec2(90., 94.)], 0.5);

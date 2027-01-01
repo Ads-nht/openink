@@ -21,12 +21,15 @@ fn engine(tr: bool) -> Result<InkRecognizerContainer> {
     Err(windows::core::Error::from(windows::core::HRESULT(0x80070490u32 as i32)))
 }
 
-pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<String> {
+pub type Words = Vec<(String, Vec<Arc<Stroke>>)>;
+
+pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<Words> {
     let engine = engine(tr)?;
     let container = InkStrokeContainer::new()?;
     let builder = InkStrokeBuilder::new()?;
     let x = strokes[0].pts[0].x;
     let y = strokes[0].pts[0].y;
+    let mut by_id = std::collections::HashMap::new();
     for stroke in strokes {
         let mut v: Vec<_> = stroke
             .pts
@@ -41,16 +44,27 @@ pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<String> {
             v[1].X += 0.1;
         }
         let points: IIterable<Point> = v.into();
-        container.AddStroke(&builder.CreateStroke(&points)?)?;
+        let input = builder.CreateStroke(&points)?;
+        container.AddStroke(&input)?;
+        by_id.insert(input.Id()?, stroke.clone());
     }
     let mut words = vec![];
     for item in engine.RecognizeAsync(&container, InkRecognitionTarget::All)?.join()? {
         let candidates = item.GetTextCandidates()?;
         if candidates.Size()? > 0 {
-            words.push(candidates.GetAt(0)?.to_string_lossy());
+            let text = candidates.GetAt(0)?.to_string_lossy();
+            let mut ink = vec![];
+            for part in item.GetStrokes()? {
+                if let Some(stroke) = by_id.remove(&part.Id()?) {
+                    ink.push(stroke);
+                }
+            }
+            if !ink.is_empty() && !text.trim().is_empty() {
+                words.push((text,ink));
+            }
         }
     }
-    Ok(words.join(" "))
+    Ok(words)
 }
 
 pub fn ocr(image: eframe::egui::ColorImage, tr: bool) -> Result<String> {
@@ -147,9 +161,11 @@ fn installed_languages() {
                     Arc::new(Stroke::new(tip, [0; 4], 2., pts))
                 })
                 .collect();
-            let value = std::thread::spawn(move || handwriting(&strokes, tr)).join().unwrap().unwrap();
-            println!("TR={tr} test REHBER: {value}");
+            let samples=strokes.clone();
+            let value = std::thread::spawn(move || handwriting(&samples, tr)).join().unwrap().unwrap();
+            println!("TR={tr} test REHBER: {:?}", value.iter().map(|w| &w.0).collect::<Vec<_>>());
             assert!(!value.is_empty());
+            crate::canvas::Canvas::check_recognized_eraser(strokes,value);
         }
     }
     if let Ok(c) = InkRecognizerContainer::new() {

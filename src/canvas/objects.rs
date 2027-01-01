@@ -25,7 +25,9 @@ struct Word {
 pub(super) struct State {
     pub(super) draft: Option<Draft>,
     word: Option<Word>,
-    busy: Option<(Word, Receiver<Option<String>>)>,
+    // Geometry of the last aligned ink word, valid only while its stroke is still on this page.
+    line_anchor: Option<(std::sync::Weak<Stroke>, Object)>,
+    busy: Option<(Word, Receiver<Option<crate::recognize::Words>>)>,
     error: bool,
 }
 
@@ -45,6 +47,47 @@ fn object(r: [f32; 4], source: bool) -> Object {
 fn screen([x, y, w, h]: [f32; 4], origin: Pos2, k: f32) -> Rect {
     Rect::from_min_size(origin + vec2(x, y) * k, vec2(w, h) * k)
 }
+pub(super) fn handwriting(o: &Object) -> bool {
+    o.kind == Content::Text && o.source.is_none()
+}
+
+// Test the entire swept disk, including a stationary tap and fast passes between packets.
+pub(super) fn erased(o: &Object, from: [f32;2], to: [f32;2], radius: f32) -> bool {
+    if !handwriting(o) { return false; }
+    let rect = screen(o.rect, Pos2::ZERO, 1.);
+    if !rect.expand(radius).intersects(Rect::from_two_pos(from.into(), to.into())) {
+        return false;
+    }
+    let [x,y,w,h] = o.rect;
+    rect.contains(from.into()) || [[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].windows(2)
+        .any(|edge| ink::segment_to_segment(from,to,edge[0],edge[1]) <= radius)
+}
+
+fn align_word(obj: &mut Object, previous: &[Object], profile:&tablet::Profile) {
+    let [x,y,_,h] = obj.rect;
+    let mut gap = f32::INFINITY;
+    let mut target = None;
+    for other in previous.iter().rev().filter(|o| handwriting(o)) {
+        let [a,b,w,k] = other.rect;
+        let dx = x - (a+w);
+        let dy = (y + 0.5*h - (b + 0.5*k)).abs();
+        if dx >= -0.25*k && dx <= 3.*k && dx < gap && dy <= 0.55*k
+            && (0.55*k..=1.7*k).contains(&h) {
+            gap = dx;
+            target = Some((a+w,b,k));
+        }
+    }
+    if let Some((right,top,height)) = target {
+        let desired = if profile.personalize {profile.gap.clamp(0.1,0.7)} else {0.28};
+        // Keep intentional column breaks. Correct only ordinary inter-word gaps.
+        let natural = gap.clamp(0.12*height,0.65*height);
+        let spacing = if profile.personalize {desired*height} else {0.5*(natural+desired*height)};
+        obj.rect[0] = if gap>1.25*height {x} else {right+spacing};
+        obj.rect[1] = top;
+        obj.rect[3] = height;
+    }
+}
+
 fn color([r, g, b, a]: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
@@ -104,13 +147,17 @@ pub(super) fn paint(
                 let font = egui::FontId::new(32., family.clone());
                 let sample = p.layout_no_wrap(item.text.clone(), font, fg);
                 let factor = (r.width() / sample.size().x.max(1.)).min(r.height() / sample.size().y.max(1.));
-                p.text(
-                    r.left_center(),
-                    egui::Align2::LEFT_CENTER,
-                    &item.text,
-                    egui::FontId::new((32. * factor).clamp(1., 256.), family),
-                    fg,
-                );
+                let font = egui::FontId::new((32. * factor).clamp(1., 256.), family);
+                if handwriting(item) {
+                    // Narrow words can have a smaller font. Anchor the glyph baseline, not the box centre.
+                    let galley = p.layout_no_wrap(item.text.clone(), font, fg);
+                    if let Some(row) = galley.rows.first() && let Some(glyph) = row.glyphs.first() {
+                        let y = r.top() + 0.75*r.height() - row.pos.y - glyph.pos.y;
+                        p.galley(pos2(r.left(), y), galley, fg);
+                    }
+                } else {
+                    p.text(r.left_center(), egui::Align2::LEFT_CENTER, &item.text, font, fg);
+                }
             }
             Content::Ellipse => {
                 p.add(egui::Shape::ellipse_filled(r.center(), r.size() * 0.5, fill));
@@ -188,6 +235,52 @@ impl Canvas {
         w.last = Instant::now();
     }
 
+    // Apply a moved or edited word at its visible position before starting an erase.
+    pub(super) fn finish_word_draft(&mut self) {
+        if !self.objects.draft.as_ref().is_some_and(|d| handwriting(&d.item)) { return; }
+        let Some(d) = self.objects.draft.take() else { return };
+        let Some(index) = d.index else { return };
+        let Some(page) = self.book.pages.iter().position(|p|p.id==d.page) else { return };
+        if d.item.text.trim().is_empty() {
+            self.objects.draft=Some(d);
+            return;
+        }
+        if self.book.pages[page].objects.get(index).is_some_and(|item|item!=&d.item) {
+            self.remember_pages();
+            self.book.pages[page].objects[index] = d.item;
+            self.book.pages[page].dirty = true;
+            self.touch();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn check_recognized_eraser(ink:Vec<Arc<Stroke>>, words:crate::recognize::Words) {
+        let mut page = Page::new(PageStyle::default());
+        let id = page.id.clone();
+        page.strokes = ink;
+        let mut c = Canvas::new(Notebook {pages:vec![page],..Default::default()});
+        c.view = Some(View {origin:c.page_origin(0),scale:1.});
+        c.apply_words(id, words, &Default::default());
+        let before = c.book.pages[0].objects.clone();
+        assert!(!before.is_empty());
+        let mut t=Tools{tool:Tool::Eraser,handwriting:true,back_to_pen_after_erasing:false,..Default::default()};
+        for (phase,y) in [(Phase::Down,1.),(Phase::Move,24.),(Phase::Up,55.)] {
+            c.handle(Input{phase,pos:pos2(30.,y),pressure:0.5,mouse:false,erase:false,time_ms:0.},&mut t);
+        }
+        assert_eq!(t.tool,Tool::Eraser);
+        assert!(c.book.pages[0].objects.len()<before.len());
+        assert!(!c.book.pages[0].strokes.is_empty());
+        assert!(c.objects.word.is_none());
+        c.undo();
+        assert_eq!(c.book.pages[0].objects,before);
+    }
+
+    pub fn reset_recognition(&mut self) {
+        self.objects.word = None;
+        self.objects.busy = None;
+        self.objects.error = false;
+    }
+
     pub(super) fn update_objects(&mut self, ctx: &egui::Context, tools: &Tools) {
         if self.view_only {
             self.objects = State::default();
@@ -205,15 +298,14 @@ impl Canvas {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
                     self.objects.busy = Some((word, rx));
-                    ctx.request_repaint_after(Duration::from_millis(80));
                     return;
                 }
-                Ok(Some(text)) if !text.trim().is_empty() => self.apply_word(word, text),
+                Ok(Some(words)) if !words.is_empty() => self.apply_words(word.page, words, &tools.tablet),
                 _ => self.objects.error = true,
             }
         }
         let Some(word) = &self.objects.word else { return };
-        let delay = Duration::from_millis(1100);
+        let delay = Duration::from_millis(750);
         if word.last.elapsed() < delay {
             ctx.request_repaint_after(delay.saturating_sub(word.last.elapsed()));
             return;
@@ -222,42 +314,78 @@ impl Canvas {
         let strokes = word.ink.clone();
         let tr = tools.turkish;
         let (tx, rx) = mpsc::channel();
+        let repaint = ctx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(crate::recognize::handwriting(&strokes, tr).ok());
+            repaint.request_repaint();
         });
         self.objects.busy = Some((word, rx));
-        ctx.request_repaint_after(Duration::from_millis(80));
     }
 
+    #[cfg(test)]
     fn apply_word(&mut self, word: Word, text: String) {
-        let Some(i) = self.book.pages.iter().position(|p| p.id == word.page) else {
-            return;
-        };
-        let mut bounds = Bounds::EMPTY;
+        self.apply_words(word.page, vec![(text,word.ink)], &Default::default());
+    }
+
+    fn apply_words(&mut self, page: String, mut words: crate::recognize::Words, profile:&tablet::Profile) {
+        let Some(i) = self.book.pages.iter().position(|p| p.id == page) else { return };
         let p = &self.book.pages[i];
-        for stroke in &word.ink {
-            if !p.strokes.iter().any(|s| Arc::ptr_eq(s, stroke)) {
-                return;
-            }
-            bounds.union(&stroke.bounds);
-        }
-        let mut obj = object(
-            [
-                bounds.x0,
-                bounds.y0,
-                (bounds.x1 - bounds.x0).max(6.),
-                (bounds.y1 - bounds.y0).max(6.),
-            ],
-            false,
-        );
-        obj.original = crate::model::encode(&word.ink);
-        obj.text = text;
-        obj.color = word.ink[0].color;
+        // Stale results and standalone punctuation stay as the user's own ink.
+        words.retain(|(text, ink)| {
+            text.chars().any(char::is_alphanumeric) && !ink.is_empty()
+                && ink.iter().all(|stroke| p.strokes.iter().any(|s| Arc::ptr_eq(s, stroke)))
+        });
+        if words.is_empty() { return; }
         self.remember_pages();
         self.selection = None;
         let p = &mut self.book.pages[i];
-        p.strokes.retain(|s| !word.ink.iter().any(|k| Arc::ptr_eq(k, s)));
-        p.objects.push(obj);
+        for (text, ink) in words {
+            let mut bounds = Bounds::EMPTY;
+            for stroke in &ink { bounds.union(&stroke.bounds); }
+            let w = (bounds.x1 - bounds.x0).max(6.);
+            let h = (bounds.y1 - bounds.y0).max(6.);
+            // A tall flourish must not inflate an entire word.
+            let height = h.min((w * 3. / text.chars().count() as f32).max(0.8*h));
+            if text.chars().count()>=2 {
+                let width = crate::export::text_width(&text,height).max(1.);
+                if self.tablet.measured.len()>=32 {self.tablet.measured.remove(0);}
+                self.tablet.measured.push((height,w/width));
+            }
+            let height = if profile.personalize && profile.height>0. {
+                profile.height.clamp(height*0.8,height*1.2)
+            } else {height};
+            let factor = if profile.personalize {profile.width.clamp(0.8,1.2)} else {1.};
+            let natural = crate::export::text_width(&text,height)*factor;
+            let width = natural.clamp(w*0.8,w*1.15);
+            let mut obj = object([bounds.x0, bounds.y0 + (h-height)*0.5, width, height], false);
+            align_word(&mut obj, &p.objects, profile);
+            if profile.personalize && profile.keep_ink {
+                if let Some((anchor, previous)) = &self.objects.line_anchor
+                    && let Some(last) = anchor.upgrade()
+                    && p.strokes.iter().any(|s| Arc::ptr_eq(s,&last))
+                {
+                    align_word(&mut obj, std::slice::from_ref(previous), profile);
+                }
+                let [x,y,target_w,target_h] = obj.rect;
+                for s in &mut p.strokes {
+                    if !ink.iter().any(|k| Arc::ptr_eq(k,s)) { continue; }
+                    let points = s.pts.iter().map(|pt| Pt {
+                        x: x + (pt.x-bounds.x0)*target_w/w,
+                        y: y + (pt.y-bounds.y0)*target_h/h,
+                        ..*pt
+                    }).collect();
+                    *s = Arc::new(Stroke::new(s.tip,s.color,s.width,points));
+                    self.objects.line_anchor=Some((Arc::downgrade(s),obj.clone()));
+                }
+            } else {
+                self.objects.line_anchor=None;
+                obj.original = crate::model::encode(&ink);
+                obj.text = text;
+                obj.color = ink[0].color;
+                p.strokes.retain(|s| !ink.iter().any(|k| Arc::ptr_eq(k, s)));
+                p.objects.push(obj);
+            }
+        }
         p.dirty = true;
         self.touch();
     }
@@ -395,8 +523,8 @@ impl Canvas {
                 }
                 ui.horizontal(|ui| {
                     ui.label(l("Boyut", "Size"));
-                    for i in 2..4 {
-                        ui.add(egui::DragValue::new(&mut o.rect[i]).speed(0.5).range(1.0..=20000.));
+                    for dimension in &mut o.rect[2..] {
+                        ui.add(egui::DragValue::new(dimension).speed(0.5).range(1.0..=20000.));
                     }
                 });
                 ui.separator();
@@ -553,6 +681,170 @@ mod tests {
         assert_eq!(canvas.book.pages[1].objects[0].text,"Kopya");
     }
 
+    fn writing_canvas() -> (Canvas, Tools) {
+        let mut c = Canvas::new(Notebook {
+            pages: vec![Page::new(PageStyle::default())], ..Default::default()
+        });
+        c.size = vec2(1200., 800.);
+        c.view = Some(View { scale: 1., origin: Vec2::ZERO });
+        (c, Tools { handwriting: true, ..Default::default() })
+    }
+
+    pub(super) fn write(c: &mut Canvas, text: &str, x: f32, y: f32) {
+        let (tip, color, width) = Tools::default().brush(true);
+        let pts = [(x,y), (x+24.,y+19.), (x+55.,y)].map(|(x,y)| Pt{x,y,pressure:0.5,t:0.});
+        let stroke = Arc::new(Stroke::new(tip,color,width,pts.to_vec()));
+        c.book.pages[0].strokes.push(stroke.clone());
+        c.apply_word(Word {page:c.book.pages[0].id.clone(), ink:vec![stroke], last:Instant::now()}, text.into());
+    }
+
+    #[test]
+    fn aligned_sentence_keeps_second_line_separate() {
+        let (mut c,_) = writing_canvas();
+        for (x,y,s) in [(30.,50.,"ahmet"), (100.,58.,"bize"), (170.,45.,"geldi."), (30.,85.,"Yeni")] {
+            write(&mut c,s,x,y);
+        }
+        let words = &c.book.pages[0].objects;
+        assert_eq!(words.len(),4);
+        for w in &words[1..3] {
+            assert_eq!(w.rect[1],words[0].rect[1]);
+            assert_eq!(w.rect[3],words[0].rect[3]);
+        }
+        assert_ne!(words[3].rect[1],words[0].rect[1]);
+    }
+
+    #[test]
+    fn personal_ink_mode_preserves_pressure_and_aligns_real_strokes() {
+        let (mut c,tools)=writing_canvas();
+        let profile=tablet::Profile {personalize:true,keep_ink:true,height:21.,gap:0.35,..Default::default()};
+        let (tip,color,width)=tools.brush(false);
+        let id=c.book.pages[0].id.clone();
+        for (x,y,text) in [(50.,50.,"ahmet"),(118.,59.,"bize")] {
+            let pts=vec![Pt{x,y,pressure:0.2,t:0.},Pt{x:x+55.,y:y+19.,pressure:0.8,t:45.}];
+            let s=Arc::new(Stroke::new(tip,color,width,pts));
+            c.book.pages[0].strokes.push(s.clone());
+            c.apply_words(id.clone(),vec![(text.into(),vec![s])],&profile);
+        }
+        let p=&c.book.pages[0];
+        assert!(p.objects.is_empty());
+        assert_eq!(p.strokes.len(),2);
+        assert!((p.strokes[0].pts[0].y-p.strokes[1].pts[0].y).abs()<0.01);
+        assert_eq!(p.strokes[1].pts[1].pressure,0.8);
+        assert_eq!(p.strokes[1].pts[1].t,45.);
+        c.undo();
+        assert_eq!(c.book.pages[0].strokes[1].pts[0].y,59.);
+    }
+
+    #[test]
+    fn toolbar_partial_eraser_after_reopen_becomes_normal_ink() {
+        use crate::model::{Store,Library};
+        let path=std::env::temp_dir().join(format!("openink-cut-{}",crate::model::new_id()));
+        let store=Store::new(path.clone()).unwrap();
+        let id=store.create(&mut Library::default(),"ink",None,Kind::Pages,PageStyle::default()).unwrap();
+        let (mut c,mut t)=writing_canvas();
+        c.book=store.open(&id).unwrap();
+        write(&mut c,"ahmet",50.,50.);
+        write(&mut c,"bize",120.,51.);
+        store.save_notebook(&mut c.book).unwrap();
+        c.book=store.open(&id).unwrap();
+        let old=c.book.pages[0].objects.clone();
+        t.tool=Tool::Eraser;
+        t.eraser_size=0;
+        c.view=Some(View{scale:2.5,origin:c.page_origin(0)});
+        let erase=|c:&mut Canvas,t:&mut Tools,x:f32| {
+            for (y,phase) in [(40.,Phase::Down),(87.,Phase::Up)] {
+                c.handle(Input{pos:pos2(x*2.5,y*2.5),phase,erase:false,pressure:0.5,mouse:false,time_ms:0.},t);
+            }
+        };
+        erase(&mut c,&mut t,67.);
+        let p=&c.book.pages[0];
+        assert_eq!(p.objects.len(),1);
+        assert_eq!(p.objects[0].text,"bize");
+        assert!(p.strokes.iter().any(|s|s.bounds.x0<60.));
+        assert!(p.strokes.iter().any(|s|s.bounds.x1>74.));
+        assert!(p.strokes.iter().all(|s|!ink::touches(s,[67.,40.],[67.,87.],1.)));
+        c.undo();
+        assert_eq!(c.book.pages[0].objects,old);
+        assert!(c.book.pages[0].strokes.is_empty());
+        c.redo();
+        store.save_notebook(&mut c.book).unwrap();
+        c.book=store.open(&id).unwrap();
+        assert!(!c.book.pages[0].strokes.is_empty());
+        t.tool=Tool::Eraser;
+        t.eraser_whole=true;
+        erase(&mut c,&mut t,124.);
+        assert!(c.book.pages[0].objects.is_empty());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn scratch_removes_only_crossed_words_and_is_reversible() {
+        let (mut c,_)=writing_canvas();
+        write(&mut c,"ahmet",50.,50.);
+        write(&mut c,"bize",120.,51.);
+        let stroke:Vec<_>=(0..6).map(|i|Pt{x:if i%2==0 {47.} else {105.},y:54.+i as f32*2.,pressure:0.5,t:i as f32}).collect();
+        assert!(!c.scratch_out(0,&stroke[..4],1.));
+        assert!(c.scratch_out(0,&stroke,1.));
+        assert_eq!(c.book.pages[0].objects.len(),1);
+        assert_eq!(c.book.pages[0].objects[0].text,"bize");
+        c.undo();
+        assert_eq!(c.book.pages[0].objects.len(),2);
+    }
+
+    #[test]
+    fn eraser_sweep_and_undo_preserve_imports() {
+        let (mut c,mut tools) = writing_canvas();
+        write(&mut c,"ahmet",50.,50.);
+        let p=&mut c.book.pages[0];
+        p.objects.push(object([50.,50.,30.,30.],true));
+        let origin=c.page_origin(0);
+        let sweep=|c:&mut Canvas, tools:&mut Tools| {
+            for (x,phase) in [(15.,Phase::Down),(145.,Phase::Up)] {
+                c.handle(Input{pos:pos2(x,60.)+origin,phase,erase:true,pressure:0.5,mouse:false,time_ms:0.},tools);
+            }
+        };
+        tools.eraser_filter=EraserFilter::HighlighterOnly;
+        sweep(&mut c,&mut tools);
+        assert_eq!(c.book.pages[0].objects.len(),2);
+        tools.eraser_filter=EraserFilter::InkOnly;
+        sweep(&mut c,&mut tools);
+        assert_eq!(c.book.pages[0].objects.len(),1);
+        assert!(c.book.pages[0].objects[0].source.is_some());
+        c.undo();
+        assert_eq!(c.book.pages[0].objects[0].text,"ahmet");
+        c.redo();
+        assert_eq!(c.book.pages[0].objects.len(),1);
+    }
+
+    #[test]
+    fn closed_drawing_never_becomes_text_or_a_dot() {
+        for held in [false,true] {
+            let (mut c,mut tools) = writing_canvas();
+            for (x,y) in [(50.,50.),(160.,52.),(158.,152.),(51.,149.),(50.,50.)] {
+                let phase=if c.gesture.is_none(){Phase::Down}else{Phase::Move};
+                c.handle(Input{pos:pos2(x,y),phase,erase:false,pressure:0.5,mouse:false,time_ms:0.},&mut tools);
+            }
+            if let Some(Gesture::Draw{held:h,..})=&mut c.gesture {*h=held;}
+            c.finish(&mut tools);
+            let s=&c.book.pages[0].strokes[0];
+            assert!(s.bounds.x1-s.bounds.x0>95. && s.bounds.y1-s.bounds.y0>95.);
+            assert!(c.objects.word.is_none());
+            assert!(s.pts.len()>50);
+        }
+    }
+
+    #[test]
+    fn punctuation_and_stale_recognition_keep_ink() {
+        let (mut c, _) = writing_canvas();
+        write(&mut c, ".", 60., 70.);
+        let page = c.book.pages[0].id.clone();
+        assert!(c.book.pages[0].objects.is_empty());
+        let ink = std::mem::take(&mut c.book.pages[0].strokes);
+        assert_eq!(ink.len(),1);
+        c.apply_words(page, vec![("ghost".into(), ink)], &Default::default());
+        assert!(c.book.pages[0].objects.is_empty());
+    }
+
     #[test]
     fn word_is_reversible() {
         let mut c = Canvas::new(Notebook {
@@ -636,6 +928,9 @@ fn make_assist_demo() {
     obj.original = crate::model::encode(&[]);
     obj.text = text.into();
     c.book.pages[0].objects.push(obj);
+    for (x,y,text) in [(50.,370.,"ahmet"),(120.,378.,"bize"),(190.,365.,"geldi.")] {
+        tests::write(&mut c, text, x, y);
+    }
     t.tool = Tool::Highlighter;
     let (marker, color, _) = t.brush(true);
     c.book.pages[0].strokes.push(Arc::new(Stroke::new(

@@ -35,6 +35,13 @@ impl EditorUi {
             if frame == 1 {
                 match word {
                     "dark" => cx.settings.theme = ThemeMode::Dark,
+                    "black" => {cx.settings.theme=ThemeMode::Dark; cx.settings.pure_black=true;},
+                    "tablet" | "calibrate" | "profile" => {
+                        canvas.tablet.settings = true;
+                        self.tablet_tab=match word { "calibrate"=>1, "profile"=>2,_=>0 };
+                    },
+                    "radial" => canvas.tablet.wheel=Some(ui.ctx().content_rect().center()),
+                    "meter" => canvas.tablet.meter=true,
                     "light" => cx.settings.theme = ThemeMode::Light,
                     "highlighter" | "highlighter-card" => tools.tool = Tool::Highlighter,
                     "eraser" | "eraser-card" => tools.tool = Tool::Eraser,

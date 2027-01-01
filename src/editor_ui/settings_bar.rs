@@ -147,6 +147,11 @@ impl EditorUi {
             }
         }
         widgets::divider(ui, &c, 18.0);
+        let keep = !t.back_to_pen_after_erasing;
+        let label = if t.turkish { "Silgi seçili kalsın" } else { "Keep eraser selected" };
+        if widgets::circle_button(ui,&c,32.,sym::Repeat,18.,keep,c.card,label).clicked() {
+            t.back_to_pen_after_erasing = keep;
+        }
         for (filter, symbol, tip) in [
             (EraserFilter::InkOnly, sym::InkPen, crate::lang::t("Ink only")),
             (EraserFilter::HighlighterOnly, sym::InkHighlighter, crate::lang::t("Highlighter only")),
