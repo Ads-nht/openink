@@ -453,7 +453,7 @@ impl TasksPage {
         open_page
     }
 
-    /// The crate::lang::t("Add a task…") card: field, Add button, due chips and the list it goes into.
+    /// The "Add a task…" card: field, Add button, due chips and the list it goes into.
     fn add_card(&mut self, ui: &mut Ui, tasks: &mut Tasks, c: &Colors, now: Now) {
         if self.add.preset.as_ref() != Some(&self.view) {
             self.add.preset = Some(self.view.clone());
@@ -484,7 +484,7 @@ impl TasksPage {
             let whole = ui.interact(line, egui::Id::unique("add-task-area"), Sense::click());
             hover_veil(ui.painter(), line.expand2(vec2(6.0, -4.0)), 10.0, c, &whole);
             let key = egui::Id::unique("add-task");
-            let hint = "Add a task… (type or write with stylus)";
+            let hint = if crate::lang::TR.get(){"Görev ekle… (klavye veya kalem)"}else{"Add a task… (type or write with stylus)"};
             let field = tasks_ui::plain_field(ui, line, key, c, &mut self.add.text, hint, theme::label(), false);
             if whole.clicked() {
                 field.request_focus();

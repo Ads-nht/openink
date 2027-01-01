@@ -6,6 +6,8 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 
 İşaretler: `[x]` denendi, çalışıyor · `[~]` yazıldı ama eksik ya da denenmedi · `[ ]` yapılmadı
 
+Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](ortak/isler/2026-12-31-011-uyum.md) birlikte okunmalı.
+
 ## 1. Yazma
 
 - [~] Basınca duyarlı kalem, ara noktaları kaçırmadan (yapay kalemle denendi, gerçek tabletle değil)
@@ -17,17 +19,17 @@ başlamadan önce ilgili Kotlin dosyasını oku, tahmin etme. Bir satır ancak u
 - [~] Kalemin yan tuşuyla silme
 - [~] Geri al / yinele
 - [ ] Hızlı silerken büyüyen silgi, karalayarak silme
-- [ ] Düz fosforlu, kalemi bekletince düz çizgi (45° kilidi), titreme düzeltme kaydırıcısı
-- [ ] Bekletince şekle dönüşen çizim
-- [ ] Kement: [~] seç, taşı, sil, çoğalt, renk · [ ] boyut, döndür, çevir, yalnız belli türler, ekran görüntüsü
-- [ ] El yazısını düzeltme (Tidy up)
+- [~] Düz fosforlu, kalemi bekletince düz çizgi (45° kilidi), titreme düzeltme kaydırıcısı
+- [~] Bekletince şekle dönüşen çizim (temel şekiller)
+- [ ] Kement: [~] seç, taşı, sil, çoğalt, renk, boyut · [ ] döndür, çevir, yalnız belli türler, ekran görüntüsü
+- [~] İsteğe bağlı Windows el yazısı tanıma ve özgün yazıyı geri yükleme. Tidy up ayrı iş.
 - [ ] Boşluk ekleme
 
 ## 2. Sayfa ve defter
 
 - [~] Sayfalı defter ve sonsuz tuval, otomatik kayıt
-- [~] Çizgisiz, çizgili, kareli, noktalı kâğıt · [ ] kalan 14 şablon, kendi şablonların
-- [ ] Sayfa düzenleyici: sırala, çoğalt, çoklu seçim · [~] ekle, sil, yer imi
+- [~] Çizgisiz, çizgili, kareli, noktalı kâğıt · [~] kalan 14 şablon, kendi şablonların
+- [~] Sayfa düzenleyici: sırala, çoğalt, çoklu seçim · [~] ekle, sil, yer imi
 - [ ] Sonsuz tuvalde küçük harita, hızlı kaydırma tutamağı
 - [ ] Sekmeler, iki defter yan yana
 - [ ] Gece modu, defter kilidi, yalnız görüntüleme

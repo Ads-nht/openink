@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ink::{HIGHLIGHTER_ALPHA, LineStyle, PenType, Pt, Tip};
-use crate::model::{Page, new_id};
+use crate::model::{Page, Template, new_id};
 use lopdf::{Document, Object, Stream, dictionary};
 
 const BLACK: [u8; 3] = [0, 0, 0];
@@ -98,12 +98,12 @@ fn titles_become_file_names() {
 fn paper_patterns_keep_their_margins() {
     let a4 = Bounds { x0: 0.0, y0: 0.0, x1: 595.0, y1: 842.0 };
     let ruled = paper_marks(&PageStyle { template: Template::Ruled, ..Default::default() }, a4, false);
-    assert!(matches!(ruled.marks[0], Mark::Line { from: [0.0, 72.0], to: [595.0, 72.0], .. }));
-    assert!(ruled.marks.iter().all(|m| matches!(m, Mark::Line { from, .. } if from[1] < 818.0)));
+    assert!(matches!(ruled[0].shape, crate::templates::Shape::Line([0.0, 72.0], [595.0, 72.0])));
+    assert!(ruled.iter().all(|m| matches!(m.shape, crate::templates::Shape::Line(from, _) if from[1] < 818.0)));
     let around = Bounds { x0: -40.0, y0: -40.0, x1: 40.0, y1: 40.0 };
     let dots = paper_marks(&PageStyle { template: Template::Dotted, ..Default::default() }, around, true);
-    assert_eq!(dots.marks.len(), 25);
-    assert!(paper_marks(&PageStyle::default(), a4, false).marks.is_empty());
+    assert_eq!(dots.len(), 25);
+    assert!(paper_marks(&PageStyle::default(), a4, false).is_empty());
 }
 
 /// Page 0: ruled, a black line with the highlighter across it and over itself. Page 1: dark paper.
@@ -352,6 +352,24 @@ fn imported_and_edited_regions_survive_both_exporters() {
         img.is(60.,15.,[230,210,180]);
         img.is(120.,30.,[20,140,80]);
         assert!((70..115).any(|y|(10..185).any(|x|img.rgba(x as f32,y as f32)[0]<100)));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn each_template_exports_to_both_formats() {
+    let root=dir();
+    let pages=Template::ALL.into_iter().map(|template|Page::new(PageStyle{template,..Default::default()})).collect();
+    let book=Notebook{pages,..Default::default()};
+    let file=exported(&book,&all(&book),true,&root);
+    assert_eq!(crate::pdf::page_sizes(&file).unwrap().len(),18);
+    for (i,p) in book.pages.iter().enumerate(){
+        let png=Shown::png(&png(&book,i,true).unwrap());
+        let pdf=Shown::pdf(&file,i as u32,p.style.width);
+        for img in [png,pdf]{
+            let has_marks=img.pixels.iter().any(|pixel|pixel[0]<248);
+            assert_eq!(has_marks,p.style.template!=Template::Blank,"{:?}",p.style.template);
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }

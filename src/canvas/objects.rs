@@ -148,7 +148,7 @@ impl Canvas {
         let (index, item) = if let Some((i, o)) = existing {
             (Some(i), o.clone())
         } else {
-            if p.pdf.is_none() {
+            if p.imported_pdf().is_none() {
                 return;
             }
             rect = rect.intersect(Rect::from_min_size(Pos2::ZERO, vec2(p.style.width, p.style.height)));
@@ -536,6 +536,23 @@ mod tests {
             assert_eq!(obj.fill, Color32::RED.to_array());
         }
     }
+    #[test]
+    fn duplicated_pages_keep_independent_regions(){
+        let mut p=Page::new(PageStyle::default());
+        let mut o=object([10.,20.,180.,44.],false);
+        o.text="Özgün".into();
+        p.objects.push(o);
+        let mut canvas=Canvas::new(Notebook{pages:vec![p],..Default::default()});
+        canvas.duplicate_page(0);
+        assert_eq!(canvas.book.pages[0].objects,canvas.book.pages[1].objects);
+        canvas.book.pages[1].objects[0].text="Kopya".into();
+        assert_eq!(canvas.book.pages[0].objects[0].text,"Özgün");
+        canvas.clear_page(1);
+        assert!(canvas.book.pages[1].objects.is_empty());
+        canvas.undo();
+        assert_eq!(canvas.book.pages[1].objects[0].text,"Kopya");
+    }
+
     #[test]
     fn word_is_reversible() {
         let mut c = Canvas::new(Notebook {

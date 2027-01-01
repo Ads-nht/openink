@@ -15,6 +15,7 @@ mod graph;
 mod ink;
 mod library_ui;
 mod model;
+mod own_templates;
 mod pdf;
 mod pen;
 #[cfg(test)]
@@ -22,6 +23,8 @@ mod quick_exit;
 mod sym;
 mod tasks;
 mod tasks_ui;
+mod template_ui;
+mod templates;
 mod theme;
 
 use canvas::{Canvas, Tools};
@@ -51,6 +54,10 @@ pub struct Settings {
     pub recent: Vec<Id>,
     /// The look chosen for the last new notebook.
     pub new_style: Option<model::PageStyle>,
+    /// Starred templates, in the order they were starred.
+    pub favourite_templates: Vec<model::Template>,
+    /// The looks applied last, newest first.
+    pub recent_looks: Vec<model::PageStyle>,
 }
 
 /// What the screens may use and change. Set `library_changed` after changing `library`.
@@ -185,7 +192,7 @@ impl App {
             error: None,
             shot: std::env::var_os("OPENINK_SHOT").map(Into::into),
         };
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature="screenshots"))]
         if std::env::var("OPENINK_VIEW").is_ok_and(|v| v.split(',').any(|w| w == "banner"))
             && let Some(t) = app.tasks.tasks.iter().find(|t| !t.done && t.due_minute.is_some())
         {
@@ -202,7 +209,7 @@ impl App {
             }
         }
         // OPENINK_VIEW=export: its dialog right away (for checking).
-        #[cfg(debug_assertions)]
+        #[cfg(any(debug_assertions, feature="screenshots"))]
         if let Ok(views) = std::env::var("OPENINK_VIEW")
             && views.split(',').any(|v| v.starts_with("export"))
             && app.canvas.is_some()

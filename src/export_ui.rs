@@ -68,7 +68,7 @@ impl Dialog {
         self.book.kind == Kind::Pages && self.book.pages.len() > 1
     }
 
-    /// The pages to export, as indices. Empty while crate::lang::t("Choose pages") has no valid choice.
+    /// The pages to export, as indices. Empty while "Choose pages" has no valid choice.
     fn pages(&self) -> Vec<usize> {
         let count = self.book.pages.len();
         match self.scope() {
@@ -168,7 +168,7 @@ fn write(
 #[derive(Default)]
 pub struct ExportUi {
     dialog: Option<Dialog>,
-    /// crate::lang::t("PDF saved"), for a moment after the dialog has closed.
+    /// "PDF saved", for a moment after the dialog has closed.
     notice: Option<(String, Instant)>,
 }
 
@@ -189,7 +189,7 @@ impl ExportUi {
     }
 
     /// OPENINK_VIEW=export[-png|-choose]: the dialog at once, to take pictures of it.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn debug_view(&mut self, views: &str) {
         let Some(d) = &mut self.dialog else { return };
         for view in views.split(',') {
@@ -314,7 +314,7 @@ fn choices(d: &mut Dialog, ui: &mut Ui, c: &Colors) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             caps(ui, c, crate::lang::t("PAGES"));
-            let all = format!("All {count} pages");
+            let all = if crate::lang::TR.get(){format!("Tümü ({count})")}else{format!("All {count} pages")};
             let mut scopes = vec![(Scope::Choose, crate::lang::t("Choose pages")), (Scope::All, all.as_str())];
             if d.current.is_some() {
                 scopes.insert(0, (Scope::This, crate::lang::t("This page")));
@@ -349,8 +349,8 @@ fn choices(d: &mut Dialog, ui: &mut Ui, c: &Colors) {
         hint(ui, c, &line);
     }
     let sub = match (d.background, d.format) {
-        (true, _) => "Paper colour and its lines, grid or dots are included.",
-        (false, Format::Png) => "Only ink and objects, on a transparent (see-through) background.",
+        (true, _) => if crate::lang::TR.get(){"Kâğıt rengi ve şablon deseni de eklenir."}else{"Paper colour and its lines, grid or dots are included."},
+        (false, Format::Png) => if crate::lang::TR.get(){"Saydam arka planda yalnızca yazı ve nesneler."}else{"Only ink and objects, on a transparent (see-through) background."},
         (false, Format::Pdf) => crate::lang::t("Ink and objects on plain white."),
     };
     switch_row(ui, c, crate::lang::t("Include paper background"), sub, &mut d.background);

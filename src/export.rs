@@ -9,7 +9,7 @@ mod regions;
 mod tests;
 
 use crate::ink::{Bounds, Rgba, Stroke};
-use crate::model::{Kind, Notebook, PageStyle, PdfPage, Template};
+use crate::model::{Kind, Notebook, PageStyle, PdfPage};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,55 +51,14 @@ pub fn file_stem(title: &str) -> String {
     if device { format!("{clean}_") } else { clean.into() }
 }
 
-/// One line or dot of a paper's pattern, in page points.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Mark {
-    Line { from: [f32; 2], to: [f32; 2], width: f32 },
-    Dot { at: [f32; 2], radius: f32 },
-}
-
-pub struct PaperMarks {
-    pub color: Rgba,
-    pub marks: Vec<Mark>,
-}
-
-/// The paper's pattern inside `area`, as `canvas::draw_paper` shows it. `endless`: the pattern
-/// covers the whole canvas and has no page margins.
-pub fn paper_marks(style: &PageStyle, area: Bounds, endless: bool) -> PaperMarks {
-    let dark = style.is_dark();
-    let (base, on_light, on_dark): (f32, Rgba, Rgba) = match style.template {
-        Template::Blank => return PaperMarks { color: [0; 4], marks: vec![] },
-        Template::Ruled => (24.0, [0xC9, 0xD6, 0xEA, 255], [0xB9, 0xC7, 0xE6, 0x66]),
-        Template::Grid => (18.0, [0xDD, 0xE3, 0xEA, 255], [255, 255, 255, 0x40]),
-        Template::Dotted => (18.0, [0xAE, 0xB8, 0xC6, 255], [255, 255, 255, 0x80]),
-    };
-    let step = style.spacing(base).max(3.0);
-    let ruled = style.template == Template::Ruled;
-    // Places of the pattern between `from` and `to`, counted from `first` and before `end`.
-    let places = |from: f32, to: f32, first: f32, end: f32| {
-        let k0 = ((from - first) / step).ceil();
-        let k0 = if endless { k0 } else { k0.max(0.0) };
-        (0..).map(move |k| first + (k0 + k as f32) * step).take_while(move |v| *v <= to && (endless || *v < end))
-    };
-    let top = if endless { 0.0 } else if ruled { 72.0 } else { step };
-    let bottom = style.height - if ruled { 24.0 } else { 0.0 };
-    let left = if endless { 0.0 } else { step };
-    let mut marks = vec![];
-    if style.template == Template::Dotted {
-        let radius = style.stroke(0.9);
-        for y in places(area.y0, area.y1, top, bottom) {
-            marks.extend(places(area.x0, area.x1, left, style.width).map(|x| Mark::Dot { at: [x, y], radius }));
-        }
+fn paper_marks(style: &PageStyle, area: Bounds, endless: bool) -> Vec<crate::templates::Mark> {
+    if endless {
+        let min_step = ((area.x1-area.x0).max(area.y1-area.y0)/1024.).max(3.);
+        crate::templates::endless(style,[area.x0,area.y0,area.x1,area.y1],min_step)
     } else {
-        let width = style.stroke(if ruled { 0.6 } else { 0.5 });
-        marks.extend(places(area.y0, area.y1, top, bottom).map(|y| Mark::Line { from: [area.x0, y], to: [area.x1, y], width }));
-        if style.template == Template::Grid {
-            marks.extend(places(area.x0, area.x1, left, style.width).map(|x| Mark::Line { from: [x, area.y0], to: [x, area.y1], width }));
-        }
+        crate::templates::page(style,3.)
     }
-    PaperMarks { color: if dark { on_dark } else { on_light }, marks }
 }
-
 /// One page of the result: a notebook page, or everything on an endless canvas.
 struct Sheet<'a> {
     size: [f32; 2],

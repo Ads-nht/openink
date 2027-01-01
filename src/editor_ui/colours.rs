@@ -185,7 +185,7 @@ impl EditorUi {
         self.picker = Some(Picker::new(Target::Selection, dark, old));
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub(super) fn open_wheel(&mut self, cx: &Cx, dark: bool) {
         self.picker = Some(Picker::new(Target::Use, dark, tool_colour(&cx.settings.tools)));
     }

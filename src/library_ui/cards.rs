@@ -228,7 +228,7 @@ pub fn notebook_card(view: &mut View, ui: &Ui, rect: Rect, n: &NotebookMeta) {
     }
 }
 
-/// The dashed crate::lang::t("New …") card.
+/// The dashed "New …" card.
 pub fn new_card(view: &mut View, ui: &Ui, rect: Rect, symbol: &str, label: &str, dialog: Dialog) {
     let c = view.c;
     let response = hit(ui, rect, ("new-card", label));

@@ -1,13 +1,15 @@
-//! The More panel, the page template dialog, confirmations, the Pages bar and the selection bar.
+//! The More panel, the template editor's doorway, confirmations, the Pages bar and the selection bar.
 
 use super::colours::dialog_button;
-use super::widgets::{self, ButtonKind, Place};
+use super::organizer::{PageChoice, page_actions};
+use super::widgets::{self, Place};
 use super::{BAR_SPAN, Confirm, EditorUi, Popup};
-use crate::canvas::{Canvas, draw_paper, paint_page};
+use crate::canvas::{Canvas, paint_page};
 use crate::ink::HIGHLIGHTER_WIDTHS;
-use crate::model::{Kind, PageStyle, Template};
+use crate::model::Kind;
+use crate::template_ui::{self, Outcome, TemplateEditor, name_dialog};
 use crate::theme::{self, Colors, Weight};
-use crate::{Action, Cx, sym};
+use crate::{Action, Cx, own_templates, sym};
 use eframe::egui::{self, Align2, Area, Color32, Margin, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 /// The wide Pages bar of Openink.
@@ -35,8 +37,7 @@ impl EditorUi {
                     let sub = if paged { crate::lang::t("Paper colour, lines") } else { crate::lang::t("Canvas paper and lines") };
                     let title = if paged { crate::lang::t("Page template") } else { crate::lang::t("Canvas template") };
                     if panel_row(ui, &c, sym::Palette, title, sub, true).clicked() {
-                        this.template = Some(canvas.book.pages[page].style);
-                        this.popup = Popup::None;
+                        this.open_template(canvas, cx, page);
                     }
                 }
                 if paged {
@@ -52,7 +53,13 @@ impl EditorUi {
                 if canvas.view_only {
                     return;
                 }
-                if paged && panel_row(ui, &c, sym::NoteAdd, crate::lang::t("Add page"), crate::lang::t("After this one"), false).clicked() {
+                if paged
+                    && canvas.book.pages[page].pdf.is_none()
+                    && panel_row(ui, &c, sym::NoteAdd, crate::lang::t("Save page as template"), crate::lang::t("Reuse it for other pages"), false).clicked()
+                {
+                    this.page_choice(PageChoice::Save, page, canvas, cx);
+                }
+                if paged && panel_row(ui, &c, sym::Add, crate::lang::t("Add page"), crate::lang::t("After this one"), false).clicked() {
                     canvas.add_page(page);
                     this.popup = Popup::None;
                 }
@@ -77,75 +84,67 @@ impl EditorUi {
         });
     }
 
+    /// The template editor for page `i` (the canvas has one page).
+    pub(super) fn open_template(&mut self, canvas: &Canvas, cx: &Cx, i: usize) {
+        let Some(page) = canvas.book.pages.get(i) else { return };
+        let endless = canvas.book.kind == Kind::Canvas;
+        let assets = Some(canvas.book.assets.clone());
+        let editor = TemplateEditor::new(page.style, endless, page.imported_pdf().is_some(), cx.settings, cx.store.root(), assets);
+        self.template = Some((page.id.clone(), editor));
+        self.popup = Popup::None;
+    }
+
     pub(super) fn template_dialog(&mut self, ctx: &egui::Context, canvas: &mut Canvas, cx: &mut Cx) {
+        let Some((id, mut editor)) = self.template.take() else { return };
+        match editor.show(ctx, cx) {
+            Outcome::Stay => self.template = Some((id, editor)),
+            Outcome::Close => {}
+            Outcome::Apply { style, all, keep_sizes } => {
+                let page = canvas.book.pages.iter().position(|p| p.id == id).unwrap_or_else(|| canvas.current_page());
+                // The background goes into this notebook first.
+                if style.own != 0
+                    && let Err(e) = own_templates::place(cx.store.root(), style.own, &canvas.book.assets)
+                {
+                    self.notice = Some((format!("The template couldn't be used: {e}"), ctx.input(|i| i.time)));
+                } else if all && canvas.book.kind == Kind::Pages {
+                    canvas.set_all_page_styles(style, keep_sizes);
+                } else {
+                    canvas.set_page_style(page, style);
+                }
+            }
+        }
+    }
+
+    /// "Save page as template" and the line that says how it went.
+    pub(super) fn save_page_dialog(&mut self, ctx: &egui::Context, canvas: &Canvas, cx: &mut Cx) {
         let c = cx.colors;
-        let Some(mut style) = self.template else { return };
-        let paged = canvas.book.kind == Kind::Pages;
-        let mut close = false;
-        let outside = widgets::popup(ctx, "template", Place::Centre, Some(c.scrim), |ui| {
-            let title = if paged { crate::lang::t("Page template") } else { crate::lang::t("Canvas template") };
-            close = widgets::card(ui, &c, sym::Palette, title, |ui| {
-                preview(ui, &c, &style, !paged);
-                ui.horizontal(|ui| {
-                    let each = (ui.available_width() - 24.0) / 4.0;
-                    for template in Template::ALL {
-                        let on = style.template == template;
-                        let tile = widgets::tile(ui, &c, vec2(each, 54.0), 12.0, on, |p, r, color| {
-                            template_glyph(p, r.center() - vec2(0.0, 8.0), template, color);
-                            p.text(r.center() + vec2(0.0, 15.0), Align2::CENTER_CENTER, template.label(), Weight::Medium.at(12.0), color);
-                        });
-                        if tile.clicked() {
-                            style.template = template;
-                        }
+        if let Some((id, mut name, mut first)) = self.save_page.take() {
+            match name_dialog(ctx, &c, crate::lang::t("Save page as template"), crate::lang::t("Save"), &mut name, &mut first) {
+                None => self.save_page = Some((id, name, first)),
+                Some(None) => {}
+                Some(Some(name)) => {
+                    if let Some(page) = canvas.book.pages.iter().find(|p| p.id == id) {
+                        let text = match template_ui::save_page(cx.store.root(), &name, page) {
+                            Ok(()) => crate::lang::t("Saved in My templates").into(),
+                            Err(e) => format!("The template can't be made: {e}"),
+                        };
+                        self.notice = Some((text, ctx.input(|i| i.time)));
                     }
-                });
-                if style.template != Template::Blank {
-                    let mut density = style.density as i32;
-                    widgets::label_row(ui, &c, crate::lang::t("Density"), Some(&density.to_string()));
-                    widgets::step_slider(ui, &c, &mut density, 1, 10, 1, crate::lang::t("Further apart"), crate::lang::t("Closer together"));
-                    style.density = density as u8;
-                    let mut width = style.line_width as i32;
-                    widgets::label_row(ui, &c, crate::lang::t("Line width"), Some(&width.to_string()));
-                    widgets::step_slider(ui, &c, &mut width, 1, 10, 1, crate::lang::t("Thinner"), crate::lang::t("Thicker"));
-                    style.line_width = width as u8;
                 }
-                widgets::label_row(ui, &c, crate::lang::t("Paper colour"), None);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 5.0;
-                    for (paper, name) in theme::PAPERS {
-                        let on = style.paper == paper.to_array();
-                        let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                        if on {
-                            ui.painter().circle(rect.center(), 14.5, c.primary_soft, Stroke::new(1.5, c.primary));
-                        }
-                        let radius = if response.hovered() && !on { 13.0 } else { 11.0 };
-                        ui.painter().circle(rect.center(), radius, paper, Stroke::new(1.0, c.text_faint));
-                        if response.on_hover_text(name).clicked() {
-                            style.paper = paper.to_array();
-                        }
-                    }
-                });
-                let width = ui.available_width();
-                if paged {
-                    if widgets::button(ui, &c, width, ButtonKind::Primary, None, crate::lang::t("Apply to page"), true).clicked() {
-                        canvas.set_page_style(canvas.current_page(), style);
-                        self.template = None;
-                    }
-                    if widgets::button(ui, &c, width, ButtonKind::Secondary, None, crate::lang::t("Apply to all"), true).clicked() {
-                        canvas.set_all_page_styles(style);
-                        self.template = None;
-                    }
-                } else if widgets::button(ui, &c, width, ButtonKind::Primary, None, crate::lang::t("Apply"), true).clicked() {
-                    canvas.set_page_style(0, style);
-                    self.template = None;
-                }
+            }
+        }
+        let Some((text, since)) = &self.notice else { return };
+        if ctx.input(|i| i.time) - since > 2.5 {
+            self.notice = None;
+            return;
+        }
+        let at = pos2(ctx.content_rect().center().x, ctx.content_rect().bottom() - 72.0);
+        Area::new(egui::Id::unique("notice")).order(egui::Order::Foreground).movable(false).pivot(Align2::CENTER_CENTER).fixed_pos(at).show(ctx, |ui| {
+            widgets::surface(&c, 22.0, 10.0, Margin::symmetric(18, 11)).show(ui, |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).font(theme::label()).color(c.text)).extend());
             });
         });
-        if close || outside {
-            self.template = None;
-        } else if self.template.is_some() {
-            self.template = Some(style);
-        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(300));
     }
 
     pub(super) fn confirm_dialog(&mut self, ctx: &egui::Context, canvas: &mut Canvas, c: &Colors) {
@@ -200,6 +199,16 @@ impl EditorUi {
             let head = Rect::from_min_size(panel.min, vec2(PAGES_WIDTH, 40.0));
             let count = format!("{} / {}", current + 1, canvas.book.pages.len());
             ui.painter().text(head.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, count, Weight::SemiBold.at(14.0), c.primary);
+            let all = Rect::from_center_size(pos2(head.right() - 24.0, head.center().y), Vec2::splat(32.0));
+            let response = ui.interact(all, ui.scope_id().with("all pages"), Sense::click());
+            if response.hovered() {
+                ui.painter().circle_filled(all.center(), 16.0, c.field);
+            }
+            theme::icon(ui.painter(), all.center(), sym::GridView, 19.0, c.text_muted, false);
+            if response.on_hover_text(crate::lang::t("All pages")).clicked() {
+                self.organizer = Some(Default::default());
+                self.popup = Popup::None;
+            }
             ui.painter().hline(panel.x_range(), head.bottom(), Stroke::new(1.0, c.outline));
             let body = Rect::from_min_max(head.left_bottom() + vec2(8.0, 1.0), panel.max - vec2(8.0, 0.0));
             ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
@@ -280,34 +289,16 @@ impl EditorUi {
         }
     }
 
-    pub(super) fn page_menu(&mut self, ctx: &egui::Context, anchor: Rect, page: usize, canvas: &mut Canvas, c: &Colors) {
+    pub(super) fn page_menu(&mut self, ctx: &egui::Context, anchor: Rect, page: usize, canvas: &mut Canvas, cx: &mut Cx) {
         if page >= canvas.book.pages.len() {
             self.popup = Popup::None;
             return;
         }
+        let c = cx.colors;
         self.show_popup(ctx, Place::Below(anchor), |this, ui| {
-            widgets::menu(ui, c, 220.0, |ui| {
-                let row = |ui: &mut egui::Ui, symbol: &str, label: &str| {
-                    widgets::menu_row(ui, c, 38.0, false, label, "", 20.0, |p, r, color| theme::icon(p, r.center(), symbol, 20.0, color, false))
-                        .clicked()
-                };
-                let mark = if canvas.book.pages[page].bookmarked { crate::lang::t("Remove bookmark") } else { crate::lang::t("Bookmark this page") };
-                if row(ui, sym::Bookmark, mark) {
-                    canvas.toggle_bookmark(page);
-                    this.popup = Popup::None;
-                }
-                if canvas.view_only {
-                    return;
-                }
-                if row(ui, sym::Add, crate::lang::t("Add page after")) {
-                    canvas.add_page(page);
-                    this.popup = Popup::None;
-                }
-                if canvas.book.pages.len() > 1 && row(ui, sym::Delete, crate::lang::t("Delete page")) {
-                    this.confirm = Some(Confirm::Delete(page));
-                    this.popup = Popup::None;
-                }
-            });
+            if let Some(choice) = page_actions(ui, &c, page + 1, canvas, true) {
+                this.page_choice(choice, page, canvas, cx);
+            }
         });
     }
 
@@ -417,37 +408,4 @@ fn small_action(ui: &mut egui::Ui, c: &Colors, width: f32, symbol: &str, label: 
     theme::icon(ui.painter(), pos2(left + 9.0, rect.center().y), symbol, 18.0, color, false);
     ui.painter().galley(pos2(left + 24.0, rect.center().y - galley.size().y / 2.0), galley, color);
     response
-}
-
-/// A piece of the chosen paper.
-fn preview(ui: &mut egui::Ui, c: &Colors, style: &PageStyle, endless: bool) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 108.0), Sense::hover());
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    // As if looking at the top left part of a page.
-    let origin = rect.min - if endless { Vec2::ZERO } else { vec2(0.0, 40.0) };
-    draw_paper(&painter, rect, origin, 0.9, style, endless);
-    ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, c.outline), StrokeKind::Outside);
-}
-
-fn template_glyph(p: &egui::Painter, at: egui::Pos2, template: Template, color: Color32) {
-    let area = Rect::from_center_size(at, vec2(20.0, 20.0));
-    let line = Stroke::new(1.2, color);
-    p.rect_stroke(area, 3.0, line, StrokeKind::Inside);
-    for k in [-4.0, 1.0, 6.0] {
-        match template {
-            Template::Blank => {}
-            Template::Ruled => {
-                p.hline(area.x_range().shrink(3.0), at.y + k - 1.0, line);
-            }
-            Template::Grid => {
-                p.hline(area.x_range(), at.y + k - 1.0, line);
-                p.vline(at.x + k - 1.0, area.y_range(), line);
-            }
-            Template::Dotted => {
-                for j in [-4.0, 1.0, 6.0] {
-                    p.circle_filled(at + vec2(k - 1.0, j - 1.0), 1.1, color);
-                }
-            }
-        }
-    }
 }

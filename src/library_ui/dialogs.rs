@@ -1,17 +1,35 @@
 //! Openink's dialog cards (ui/LibraryDialogs.kt).
 
-use super::widgets::{self, FieldLook, Item, Kind as ButtonKind, button, hit, hover_veil, menu, menu_divider, menu_item};
+use super::widgets::{self, FieldLook, Item, Kind as ButtonKind, button, hover_veil, menu, menu_divider, menu_item};
 use super::{FOLDER_BLUE, FOLDER_COLORS, Target, color, folder_icon_color, natural, plural};
-use crate::canvas::draw_paper;
 use crate::ink::Rgba;
-use crate::model::{Id, Kind, Library, PAPER_SIZES, PageStyle, Template};
+use crate::model::{Id, Kind, Library, PageStyle, Template};
+use crate::own_templates::OwnTemplates;
+use crate::template_ui::{Outcome, TemplateEditor, note_look_used, paper_name, quick_templates, size_name};
 use crate::theme::{self, Colors, ThemeMode, Weight, icon, text};
 use crate::{Cx, Settings, sym};
 use eframe::egui::{self, Align, Align2, Color32, Frame, Layout, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
+/// How a new notebook will look: one choice for pages, one for the canvas.
+#[derive(Clone)]
+pub struct Look {
+    page: PageStyle,
+    canvas: PageStyle,
+    /// The template editor over the dialog.
+    editor: Option<Box<TemplateEditor>>,
+}
+
+impl Look {
+    fn new(style: PageStyle) -> Look {
+        // The canvas only takes patterns that repeat.
+        let template = if style.template.endless() { style.template } else { Template::Ruled };
+        Look { page: style, canvas: PageStyle { template, own: 0, ..style }, editor: None }
+    }
+}
+
 #[derive(Clone)]
 pub enum Dialog {
-    NewNotebook { name: String, kind: Kind, style: PageStyle, folder: Option<Id>, first: bool },
+    NewNotebook { name: String, kind: Kind, look: Look, folder: Option<Id>, first: bool },
     NewFolder { name: String, color: Rgba, parent: Option<Id>, then_move: Option<Target>, first: bool },
     Rename { target: Target, name: String, first: bool },
     Delete(Target),
@@ -27,7 +45,7 @@ pub enum Dialog {
 impl Dialog {
     pub fn new_notebook(kind: Kind) -> Dialog {
         let style = PageStyle { template: Template::Ruled, ..Default::default() };
-        Dialog::NewNotebook { name: crate::lang::t("Untitled notebook").into(), kind, style, folder: None, first: true }
+        Dialog::NewNotebook { name: crate::lang::t("Untitled notebook").into(), kind, look: Look::new(style), folder: None, first: true }
     }
 
     pub fn new_folder() -> Dialog {
@@ -45,9 +63,11 @@ impl Dialog {
     /// Fills in what a new item takes from where the user is.
     pub fn place_in(&mut self, open: Option<Id>, settings: &Settings) {
         match self {
-            Dialog::NewNotebook { folder, style, .. } => {
+            Dialog::NewNotebook { folder, look, .. } => {
                 *folder = open;
-                *style = settings.new_style.unwrap_or(*style);
+                if let Some(last) = settings.new_style {
+                    *look = Look::new(last);
+                }
             }
             Dialog::NewFolder { parent, then_move: None, .. } => *parent = open,
             _ => {}
@@ -90,6 +110,16 @@ pub fn show(mut dialog: Dialog, ctx: &egui::Context, cx: &mut Cx) -> (Option<Dia
         egui::ScrollArea::vertical().max_height(limit).show(ui, |ui| body(&mut dialog, ui, cx)).inner
     });
     let outside = modal.should_close();
+    if let Dialog::NewNotebook { kind, look, .. } = &mut dialog
+        && let Some(mut editor) = look.editor.take()
+    {
+        match editor.show(ctx, cx) {
+            Outcome::Stay => look.editor = Some(editor),
+            Outcome::Close => {}
+            Outcome::Apply { style, .. } => *(if *kind == Kind::Canvas { &mut look.canvas } else { &mut look.page }) = style,
+        }
+        return (Some(dialog), None);
+    }
     match modal.inner {
         Next::Stay if outside => (None, None),
         Next::Stay => (Some(dialog), None),
@@ -213,54 +243,7 @@ fn folder_picker(ui: &mut Ui, c: &Colors, lib: &Library, menu_title: &str, folde
     });
 }
 
-const PAPERS: [(Rgba, &str); 9] = [
-    ([0xFF, 0xFF, 0xFF, 255], "White"),
-    ([0xFF, 0xFB, 0xF0, 255], "Ivory"),
-    ([0xFF, 0xF9, 0xDB, 255], "Yellow"),
-    ([0xEB, 0xFB, 0xEE, 255], "Green"),
-    ([0xE7, 0xF5, 0xFF, 255], "Blue"),
-    ([0xFF, 0xF0, 0xF6, 255], "Pink"),
-    ([0xF1, 0xF3, 0xF5, 255], "Grey"),
-    ([0x2B, 0x2D, 0x31, 255], "Charcoal"),
-    ([0x00, 0x00, 0x00, 255], "Black"),
-];
-
-fn paper_name(paper: Rgba) -> &'static str {
-    PAPERS.iter().find(|p| p.0 == paper).map_or(crate::lang::t("Custom colour"), |p| crate::lang::t(p.1))
-}
-
-fn size_name(style: &PageStyle) -> &'static str {
-    let (short, long) = (style.width.min(style.height), style.width.max(style.height));
-    PAPER_SIZES.iter().find(|s| s.1 == short && s.2 == long).map_or(crate::lang::t("Custom"), |s| s.0)
-}
-
-/// The four templates as little sheets of paper.
-fn template_tiles(ui: &mut Ui, c: &Colors, style: &mut PageStyle) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 88.0), Sense::hover());
-    let width = (rect.width() - 30.0) / 4.0;
-    let order = [Template::Ruled, Template::Grid, Template::Blank, Template::Dotted];
-    for (i, template) in order.into_iter().enumerate() {
-        let tile = Rect::from_min_size(rect.min + vec2(i as f32 * (width + 10.0), 0.0), vec2(width, 66.0));
-        let all = Rect::from_min_size(tile.min, vec2(width, 88.0));
-        let response = hit(ui, all, ("template", template.label()));
-        let on = style.template == template;
-        let p = ui.painter();
-        p.rect_filled(tile, 12.0, if on { c.primary_soft } else { c.desk });
-        let edge = if on { Stroke::new(2.0, c.primary) } else { Stroke::new(1.0, c.outline) };
-        p.rect_stroke(tile, 12.0, edge, StrokeKind::Inside);
-        hover_veil(p, tile, 12.0, c, &response);
-        let sheet = Rect::from_center_size(tile.center(), vec2(48.0, 54.0));
-        let look = PageStyle { template, density: 1, ..*style };
-        draw_paper(&p.with_clip_rect(sheet), sheet, sheet.min, 0.3, &look, true);
-        let (font, fg) = if on { (Weight::SemiBold.at(11.5), c.primary) } else { (Weight::Medium.at(11.5), c.text) };
-        text(p, pos2(tile.center().x, rect.bottom() - 9.0), Align2::CENTER_CENTER, template.label(), font, fg, width);
-        if response.clicked() {
-            style.template = template;
-        }
-    }
-}
-
-fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, style: &mut PageStyle, folder: &mut Option<Id>, first: &mut bool) -> Next {
+fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, look: &mut Look, folder: &mut Option<Id>, first: &mut bool) -> Next {
     let c = cx.colors;
     title(ui, &c, crate::lang::t("New notebook"), None);
     let entered = name_field(ui, &c, name, first, crate::lang::t("Name"), None);
@@ -268,53 +251,35 @@ fn new_notebook(ui: &mut Ui, cx: &mut Cx, name: &mut String, kind: &mut Kind, st
     if let Some(i) = widgets::segmented(ui, &c, 48.0, &kinds, usize::from(*kind == Kind::Canvas)) {
         *kind = if i == 0 { Kind::Pages } else { Kind::Canvas };
     }
-    let pages = *kind == Kind::Pages;
-    let landscape = style.width > style.height;
-    let turn = if landscape { "landscape" } else { "portrait" };
-    let paper = paper_name(style.paper);
-    let template = style.template.label();
-    let summary = if pages { format!("{} {turn} · {paper} · {template}", size_name(style)) } else { format!("{paper} · {template}") };
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-    let heading = if pages { crate::lang::t("Page layout") } else { crate::lang::t("Background") };
+    let canvas = *kind == Kind::Canvas;
+    let style = if canvas { &mut look.canvas } else { &mut look.page };
+    let own = OwnTemplates::load(cx.store.root()).list.into_iter().find(|t| t.id == style.own);
+    let turn = if style.width > style.height { if crate::lang::TR.get(){"yatay"}else{"landscape"} } else { if crate::lang::TR.get(){"dikey"}else{"portrait"} };
+    let (paper, template) = (paper_name(style.paper), style.template.label());
+    let summary = match own {
+        Some(t) => t.name,
+        None if canvas => format!("{paper} · {template}"),
+        None => format!("{} {turn} · {paper} · {template}", size_name(style)),
+    };
+    // The layout in words leads to the template editor.
+    let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    hover_veil(ui.painter(), rect, 12.0, &c, &row);
+    let heading = if canvas { crate::lang::t("Background") } else { crate::lang::t("Page layout") };
     let drawn = text(ui.painter(), rect.left_center(), Align2::LEFT_CENTER, heading, theme::body(), c.text_muted, 120.0);
     let at = pos2(drawn.right() + 10.0, rect.center().y);
-    text(ui.painter(), at, Align2::LEFT_CENTER, &summary, theme::label_strong(), c.text, rect.right() - at.x);
-    template_tiles(ui, &c, style);
-    if pages {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for (label, w, h) in PAPER_SIZES {
-                if widgets::chip(ui, &c, label, None, size_name(style) == label, false).clicked() {
-                    (style.width, style.height) = if landscape { (h, w) } else { (w, h) };
-                }
-            }
-        });
-        let turns = [(Some(sym::CropPortrait), crate::lang::t("Portrait")), (Some(sym::CropLandscape), crate::lang::t("Landscape"))];
-        if widgets::segmented(ui, &c, 40.0, &turns, usize::from(landscape)).is_some_and(|i| (i == 1) != landscape) {
-            std::mem::swap(&mut style.width, &mut style.height);
-        }
+    text(ui.painter(), at, Align2::LEFT_CENTER, &summary, theme::label_strong(), c.text, rect.right() - at.x - 26.0);
+    icon(ui.painter(), pos2(rect.right() - 11.0, rect.center().y), sym::ChevronRight, 18.0, c.text_muted, false);
+    if quick_templates(ui, cx, style, canvas) || row.clicked() {
+        let editor = TemplateEditor::new(*style, canvas, false, cx.settings, cx.store.root(), None);
+        look.editor = Some(Box::new(editor.for_new()));
     }
-    line(ui, &c, crate::lang::t("Paper colour"), 30.0, |ui| {
-        let colors = PAPERS.map(|p| p.0);
-        ui.spacing_mut().item_spacing.x = 8.0;
-        for rgba in colors {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-            let on = style.paper == rgba;
-            let ring = if on { Stroke::new(2.5, c.primary) } else { Stroke::new(1.0, c.text_faint) };
-            ui.painter().circle(rect.center(), 13.0, color(rgba), ring);
-            if response.hovered() {
-                ui.painter().circle_stroke(rect.center(), 15.5, Stroke::new(1.5, c.text_muted));
-            }
-            if response.on_hover_text(paper_name(rgba)).clicked() {
-                style.paper = rgba;
-            }
-        }
-    });
     line(ui, &c, crate::lang::t("Save in"), 36.0, |ui| folder_picker(ui, &c, cx.library, crate::lang::t("SAVE IN"), folder));
-    let ok = !name.trim().is_empty();
-    confirm(ui, &c, crate::lang::t("Create"), ButtonKind::Primary, ok, entered, || {
-        cx.settings.new_style = Some(*style);
-        match cx.store.create(cx.library, name.trim(), folder.clone(), *kind, *style) {
+    let ok = !name.trim().is_empty() && look.editor.is_none();
+    let style = *style;
+    confirm(ui, &c, crate::lang::t("Create"), ButtonKind::Primary, ok, entered && ok, || {
+        cx.settings.new_style = Some(style);
+        note_look_used(cx.settings, style);
+        match cx.store.create(cx.library, name.trim(), folder.clone(), *kind, style) {
             Ok(id) => Next::Open(id),
             Err(e) => Next::Go(Dialog::Message(format!("The notebook couldn't be created: {e}"))),
         }
@@ -681,7 +646,7 @@ fn settings(ui: &mut Ui, cx: &mut Cx) -> Next {
 fn body(dialog: &mut Dialog, ui: &mut Ui, cx: &mut Cx) -> Next {
     let c = cx.colors;
     match dialog {
-        Dialog::NewNotebook { name, kind, style, folder, first } => new_notebook(ui, cx, name, kind, style, folder, first),
+        Dialog::NewNotebook { name, kind, look, folder, first } => new_notebook(ui, cx, name, kind, look, folder, first),
         Dialog::NewFolder { name, color: picked, parent, then_move, first } => {
             title(ui, &c, crate::lang::t("New folder"), None);
             let entered = name_field(ui, &c, name, first, crate::lang::t("Name"), Some((sym::Folder, color(*picked).lerp_to_gamma(Color32::WHITE, 0.22), true)));

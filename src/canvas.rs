@@ -12,7 +12,8 @@ use crate::ink::{self, Bounds, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle,
 use crate::model::{Kind, Notebook, Page, PageStyle, Template};
 use crate::pdf::Pdfs;
 use crate::pen::{Phase, Sample};
-use crate::theme::Colors;
+use crate::templates::{self, Mark, Shape};
+use crate::theme::{Colors, Weight};
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -344,10 +345,83 @@ impl Canvas {
     /// Adds a page like page `after` right behind it.
     pub fn add_page(&mut self, after: usize) {
         self.remember_pages();
-        let style = self.book.pages[after].style;
-        self.book.pages.insert(after + 1, Page::new(style));
+        let page = self.book.pages[after].like();
+        self.book.pages.insert(after + 1, page);
         self.touch();
         self.go_to_page(after + 1);
+    }
+
+    /// A new empty page at position `at`, looking like the one before it. The view stays put.
+    pub fn insert_page(&mut self, at: usize) {
+        if self.endless() {
+            return;
+        }
+        let at = at.min(self.book.pages.len());
+        let page = self.book.pages[at.saturating_sub(1)].like();
+        self.restructure(|pages| pages.insert(at, page));
+    }
+
+    /// A copy of page `i`, ink and all, right behind it.
+    pub fn duplicate_page(&mut self, i: usize) {
+        let Some(source) = self.book.pages.get(i) else { return };
+        // Strokes of its own: they are told apart by their address.
+        let strokes = source.strokes.iter().map(|s| Arc::new((**s).clone())).collect();
+        let copy = Page { objects: source.objects.clone(), strokes, pdf: source.pdf.clone(), ..Page::new(source.style) };
+        self.restructure(|pages| pages.insert(i + 1, copy));
+    }
+
+    /// Moves page `from` so that it ends up at position `to`.
+    pub fn move_page(&mut self, from: usize, to: usize) {
+        let n = self.book.pages.len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        self.restructure(|pages| {
+            let page = pages.remove(from);
+            pages.insert(to, page);
+        });
+    }
+
+    /// Moves the pages at `picked` together, to `at` among the pages that stay.
+    pub fn move_pages(&mut self, picked: &[usize], at: usize) {
+        let (mut moving, mut rest) = (vec![], vec![]);
+        for (i, page) in self.book.pages.iter().enumerate() {
+            if picked.contains(&i) { &mut moving } else { &mut rest }.push(page.clone());
+        }
+        let at = at.min(rest.len());
+        rest.splice(at..at, moving);
+        if rest.iter().zip(&self.book.pages).any(|(a, b)| a.id != b.id) {
+            self.restructure(|pages| *pages = rest);
+        }
+    }
+
+    /// Deletes several pages at once; one page always stays.
+    pub fn delete_pages(&mut self, picked: &[usize]) {
+        let doomed = (0..self.book.pages.len()).filter(|i| picked.contains(i)).count();
+        if doomed == 0 || doomed == self.book.pages.len() {
+            return;
+        }
+        self.restructure(|pages| {
+            let mut i = 0;
+            pages.retain(|_| {
+                i += 1;
+                !picked.contains(&(i - 1))
+            });
+        });
+    }
+
+    /// One undoable change to the page list; the page in view stays in view.
+    fn restructure(&mut self, change: impl FnOnce(&mut Vec<Page>)) {
+        let current = self.current_page();
+        let id = self.book.pages[current].id.clone();
+        self.remember_pages();
+        self.selection = None;
+        change(&mut self.book.pages);
+        self.touch();
+        match self.book.pages.iter().position(|p| p.id == id) {
+            Some(now) if now != current => self.go_to_page(now),
+            _ => self.keep_in_view(),
+        }
     }
 
     /// Puts pages (of a PDF, say) behind page `after` and goes to the first of them.
@@ -383,23 +457,28 @@ impl Canvas {
         self.touch();
     }
 
+    /// Gives page `i` another look and size. An own template's background must be in the assets.
     pub fn set_page_style(&mut self, i: usize, style: PageStyle) {
         self.remember_pages();
-        self.book.pages[i].style = style;
+        let assets = &self.book.assets;
+        self.book.pages[i].restyle(style, false, assets);
         self.touch();
+        self.keep_in_view();
     }
 
-    /// Gives every page this template and paper; their sizes stay.
-    pub fn set_all_page_styles(&mut self, style: PageStyle) {
+    /// Gives every page this look; imported PDF pages keep their size. `keep_sizes`: all do,
+    /// because the look was made on a PDF page.
+    pub fn set_all_page_styles(&mut self, style: PageStyle, keep_sizes: bool) {
         self.remember_pages();
         for p in &mut self.book.pages {
-            p.style = PageStyle { width: p.style.width, height: p.style.height, ..style };
+            p.restyle(style, keep_sizes, &self.book.assets);
         }
         self.touch();
+        self.keep_in_view();
     }
 
     /// Selects everything on a page, so that a picture of the selection bar can be taken.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn select_all(&mut self, page: usize) {
         let strokes = self.book.pages[page].strokes.clone();
         self.select(page, strokes);
@@ -1078,6 +1157,9 @@ impl Canvas {
             if let Some(pdf) = &page.pdf {
                 pdfs.paint(&painter, paper, [page.style.width, page.style.height], &self.book.assets.join(&pdf.asset), pdf.index, resting);
             }
+            if page.imported_pdf().is_some() {
+                draw_lines(&painter, paper, to_screen(origin), v.scale, &page.style, false);
+            }
             objects::paint(&painter.with_clip_rect(rect.intersect(paper)),page,&self.book.assets,to_screen(origin),v.scale,pdfs,self.objects.draft.as_ref());
             if page.bookmarked {
                 ribbon(&painter, paper);
@@ -1207,6 +1289,9 @@ pub fn paint_page(p: &egui::Painter, paper: Rect, page: &Page, assets: &std::pat
     if let Some(pdf) = &page.pdf {
         pdfs.paint(&p, paper, [style.width, style.height], &assets.join(&pdf.asset), pdf.index, false);
     }
+    if page.imported_pdf().is_some() {
+        draw_lines(&p, paper, paper.min, scale, style, false);
+    }
     objects::paint(&p,page,assets,paper.min,scale,pdfs,None);
     let batch = Batch {
         key,
@@ -1223,48 +1308,90 @@ pub fn paint_page(p: &egui::Painter, paper: Rect, page: &Page, assets: &std::pat
 pub fn draw_paper(p: &egui::Painter, paper: Rect, origin: Pos2, scale: f32, style: &PageStyle, endless: bool) {
     let [r, g, b, _] = style.paper;
     p.rect_filled(paper, 0.0, Color32::from_rgb(r, g, b));
-    let dark = style.is_dark();
-    let (base, on_light, on_dark) = match style.template {
-        Template::Blank => return,
-        Template::Ruled => (24.0, Color32::from_rgb(0xC9, 0xD6, 0xEA), Color32::from_rgba_unmultiplied(0xB9, 0xC7, 0xE6, 0x66)),
-        Template::Grid => (18.0, Color32::from_rgb(0xDD, 0xE3, 0xEA), Color32::from_white_alpha(0x40)),
-        Template::Dotted => (18.0, Color32::from_rgb(0xAE, 0xB8, 0xC6), Color32::from_white_alpha(0x80)),
-    };
-    let color = if dark { on_dark } else { on_light };
-    let mut step = style.spacing(base);
-    // Thin the pattern out when it gets too dense to see.
-    let least = if endless { 12.0 } else { 3.0 };
-    while step * scale < least {
-        step *= 2.0;
-    }
-    let shown = paper.intersect(p.clip_rect());
-    let (x0, x1) = ((shown.left() - origin.x) / scale, (shown.right() - origin.x) / scale);
-    let (y0, y1) = ((shown.top() - origin.y) / scale, (shown.bottom() - origin.y) / scale);
-    let lines = |from: f32, to: f32, first: f32, end: f32| {
-        let k0 = ((from - first) / step).ceil();
-        let k0 = if endless { k0 } else { k0.max(0.0) };
-        (0..).map(move |k| first + (k0 + k as f32) * step).take_while(move |v| *v <= to && (endless || *v < end))
-    };
-    let ruled = style.template == Template::Ruled;
-    let top = if endless { 0.0 } else if ruled { 72.0 } else { step };
-    let bottom = style.height - if ruled { 24.0 } else { 0.0 };
-    let width = (style.stroke(if ruled { 0.6 } else { 0.5 }) * scale).max(1.0);
-    let line = egui::Stroke::new(width, color);
-    if style.template == Template::Dotted {
-        let radius = (style.stroke(0.9) * scale).max(0.6);
-        for y in lines(y0, y1, top, bottom) {
-            for x in lines(x0, x1, if endless { 0.0 } else { step }, style.width) {
-                p.circle_filled(origin + vec2(x, y) * scale, radius, color);
-            }
-        }
+    draw_lines(p, paper, origin, scale, style, endless);
+}
+
+/// The lines alone: over an imported PDF page, which hides those drawn with the paper.
+pub(crate) fn draw_lines(p: &egui::Painter, paper: Rect, origin: Pos2, scale: f32, style: &PageStyle, endless: bool) {
+    if style.template == Template::Blank {
         return;
     }
-    for y in lines(y0, y1, top, bottom) {
-        p.hline(shown.x_range(), origin.y + y * scale, line);
+    let shown = paper.intersect(p.clip_rect());
+    if !shown.is_positive() {
+        return;
     }
-    if style.template == Template::Grid {
-        for x in lines(x0, x1, if endless { 0.0 } else { step }, style.width) {
-            p.vline(origin.x + x * scale, shown.y_range(), line);
+    let p = p.with_clip_rect(shown);
+    if endless {
+        let area = [shown.left() - origin.x, shown.top() - origin.y, shown.right() - origin.x, shown.bottom() - origin.y];
+        for m in templates::endless(style, area.map(|v| v / scale), 12.0 / scale) {
+            draw_mark(&p, shown, origin, scale, &m);
+        }
+    } else {
+        for m in templates::cached(style, 3.0 / scale).iter() {
+            draw_mark(&p, shown, origin, scale, m);
+        }
+    }
+}
+
+/// One mark of a template, if any of it can be seen.
+fn draw_mark(p: &egui::Painter, shown: Rect, origin: Pos2, scale: f32, m: &Mark) {
+    let [r, g, b, a] = m.color;
+    let color = Color32::from_rgba_unmultiplied(r, g, b, a);
+    let at = |[x, y]: [f32; 2]| origin + vec2(x, y) * scale;
+    // Lines stay at least a pixel wide however far out we zoom.
+    let width = (m.width * scale).max(1.0);
+    let line = egui::Stroke::new(width, color);
+    let seen = |r: Rect| r.expand(width).intersects(shown);
+    match &m.shape {
+        Shape::Line(a, b) => {
+            let (a, b) = (at(*a), at(*b));
+            if !seen(Rect::from_two_pos(a, b)) {
+            } else if a.y == b.y {
+                p.hline(a.x..=b.x, a.y, line);
+            } else if a.x == b.x {
+                p.vline(a.x, a.y..=b.y, line);
+            } else {
+                p.line_segment([a, b], line);
+            }
+        }
+        Shape::Arc { centre, radius, start, sweep } => {
+            let (centre, radius) = (at(*centre), radius * scale);
+            if !seen(Rect::from_center_size(centre, Vec2::splat(2.0 * radius))) {
+            } else if *sweep == std::f32::consts::TAU {
+                p.circle_stroke(centre, radius, line);
+            } else {
+                let n = ((sweep * radius / 5.0).ceil() as usize).clamp(6, 128);
+                let points = (0..=n).map(|i| centre + Vec2::angled(start + sweep * i as f32 / n as f32) * radius).collect();
+                p.add(egui::Shape::line(points, line));
+            }
+        }
+        Shape::Box { min, max, radius } => {
+            let r = Rect::from_min_max(at(*min), at(*max));
+            if seen(r) {
+                p.rect_stroke(r, radius * scale, line, egui::StrokeKind::Middle);
+            }
+        }
+        Shape::Dot(centre) => {
+            let (centre, radius) = (at(*centre), (m.width * scale / 2.0).max(0.6));
+            if seen(Rect::from_center_size(centre, Vec2::splat(2.0 * radius))) {
+                p.circle_filled(centre, radius, color);
+            }
+        }
+        Shape::Text { at: base, text, size, align, bold } => {
+            let size = size * scale;
+            let base = at(*base);
+            // Too small to read, or far off screen.
+            if size < 2.0 || base.y < shown.top() - size || base.y > shown.bottom() + 2.0 * size {
+                return;
+            }
+            let anchor = match align {
+                -1 => egui::Align2::LEFT_BOTTOM,
+                1 => egui::Align2::RIGHT_BOTTOM,
+                _ => egui::Align2::CENTER_BOTTOM,
+            };
+            let weight = if *bold { Weight::SemiBold } else { Weight::Normal };
+            // Anchored a descender below the baseline.
+            p.text(base + vec2(0.0, 0.24 * size), anchor, text, weight.at(size), color);
         }
     }
 }
@@ -1321,6 +1448,48 @@ mod tests {
         assert_eq!((first.x, first.y), (50.0 + 297.5, 130.0));
         c.delete_selection();
         assert_eq!(c.book.pages[0].strokes.len(), 1);
+    }
+
+    fn ids(c: &Canvas) -> Vec<String> {
+        c.book.pages.iter().map(|p| p.id.clone()).collect()
+    }
+
+    #[test]
+    fn pages_are_reordered_copied_and_deleted_with_undo() {
+        let mut c = canvas();
+        let mut t = Tools::default();
+        drag(&mut c, &mut t, &[(10.0, 100.0), (100.0, 100.0), (200.0, 100.0)], false);
+        for at in 1..5 {
+            c.insert_page(at);
+        }
+        let start = ids(&c);
+        assert_eq!(start.len(), 5);
+        c.move_page(0, 3);
+        assert_eq!(ids(&c), [1, 2, 3, 0, 4].map(|i| start[i].clone()));
+        c.undo();
+        assert_eq!(ids(&c), start);
+        // Pages 1 and 3 together, after the last of the others.
+        c.move_pages(&[0, 2], 3);
+        assert_eq!(ids(&c), [1, 3, 4, 0, 2].map(|i| start[i].clone()));
+        c.undo();
+        c.move_pages(&[3, 4], 0);
+        assert_eq!(ids(&c), [3, 4, 0, 1, 2].map(|i| start[i].clone()));
+        c.undo();
+        c.duplicate_page(0);
+        assert_eq!(c.book.pages.len(), 6);
+        assert_eq!(c.book.pages[1].strokes.len(), 1);
+        assert!(c.book.pages[1].id != start[0] && !Arc::ptr_eq(&c.book.pages[0].strokes[0], &c.book.pages[1].strokes[0]));
+        c.undo();
+        assert_eq!(ids(&c), start);
+        c.redo();
+        assert_eq!(c.book.pages.len(), 6);
+        c.undo();
+        c.delete_pages(&[0, 1, 2, 3, 4]); // one page must stay
+        assert_eq!(c.book.pages.len(), 5);
+        c.delete_pages(&[1, 3]);
+        assert_eq!(ids(&c), [0, 2, 4].map(|i| start[i].clone()));
+        c.undo();
+        assert_eq!(ids(&c), start);
     }
 
     #[test]

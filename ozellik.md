@@ -1,4 +1,13 @@
-# Openink Windows 0.1.1
+# Openink Windows 0.2.0 yerel deneme
+
+- [x] 0.1.1 özellikleriyle birlikte görevler ve not grafiği.
+- [x] 18 şablonun PDF ve PNG çıktıları.
+- [x] Kendi şablonların ve sayfa düzenleyici.
+- [x] Sayfa çoğaltıldığında dönüştürülmüş metni ve düzenlenen bölgeleri bağımsız kopyalama.
+- [x] Düzenlenmiş alanları PDF ve PNG olarak dışa aktarma.
+- [ ] Gerçek VEIKK S640 denemesi.
+
+## 0.1.1 özellikleri
 
 İşaretli satırlar bu sürümde eklenen ve otomatik sınama veya uygulama ekranı ile kontrol edilen özelliklerdir. Gerçek VEIKK S640 ile kullanıcı testi yapılmadı.
 

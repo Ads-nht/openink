@@ -59,10 +59,10 @@ impl Repeat {
     pub fn label(self) -> &'static str {
         match self {
             Repeat::None => "None",
-            Repeat::Daily => "Daily",
+            Repeat::Daily => crate::lang::t("Daily"),
             Repeat::Weekdays => "Weekdays",
-            Repeat::Weekly => "Weekly",
-            Repeat::Monthly => "Monthly",
+            Repeat::Weekly => crate::lang::t("Weekly"),
+            Repeat::Monthly => crate::lang::t("Monthly"),
             Repeat::Yearly => "Yearly",
         }
     }
@@ -404,13 +404,13 @@ fn clock_as(minute: u32, h24: bool) -> String {
     }
 }
 
-/// crate::lang::t("Today"), crate::lang::t("Tomorrow"), crate::lang::t("Yesterday"), "Friday" (within a week), "12 Dec" or "12 Dec 2027".
+/// "Today", "Tomorrow", "Yesterday", "Friday" (within a week), "12 Dec" or "12 Dec 2027".
 pub fn day_name(day: i64, today: i64) -> String {
     match day - today {
         0 => crate::lang::t("Today").into(),
         1 => crate::lang::t("Tomorrow").into(),
         -1 => crate::lang::t("Yesterday").into(),
-        2..=6 => WEEKDAYS[weekday(day)].into(),
+        2..=6 => crate::lang::t(WEEKDAYS[weekday(day)]).into(),
         _ => {
             let (year, month, d) = date(day);
             let month = &MONTHS[month as usize - 1][..3];
@@ -443,7 +443,7 @@ pub fn link_label(title: &str, link: &Link) -> String {
     }
 }
 
-/// Inside its notebook: "p. 12" or crate::lang::t("Canvas").
+/// Inside its notebook: "p. 12" or "Canvas".
 pub fn page_label(link: &Link) -> Option<String> {
     link.page_id.as_ref()?;
     Some(if link.page_number > 0 { format!("p. {}", link.page_number) } else { crate::lang::t("Canvas").into() })

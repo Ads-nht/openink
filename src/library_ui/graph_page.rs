@@ -488,7 +488,7 @@ impl GraphPage {
             let hint = "Turn on Tags or Folders in Filters to show connections.";
             (sym::Tune, c.field, c.text_muted, crate::lang::t("All filters are off"), hint)
         } else {
-            let hint = "Add tags to notebooks, or turn on Folders in Filters, to see how they connect.";
+            let hint = if crate::lang::TR.get(){"Bağlantıları görmek için defterlere etiket ekle veya filtrelerden Klasörler’i aç."}else{"Add tags to notebooks, or turn on Folders in Filters, to see how they connect."};
             (sym::Link, c.field, c.primary, crate::lang::t("No connections yet"), hint)
         };
         let mid = area.center();
@@ -524,10 +524,10 @@ impl GraphPage {
         at.x = field.right() + 8.0;
 
         let on = usize::from(self.filters.tags) + usize::from(self.filters.folders);
-        let filters = pill(ui, &c, &mut at, sym::Tune, &format!("Filters · {on} on"), true, "filters");
+        let filters = pill(ui, &c, &mut at, sym::Tune, &if crate::lang::TR.get(){format!("Filtreler · {on} açık")}else{format!("Filters · {on} on")}, true, "filters");
         self.filter_card(&filters, &c, cx.library);
         let n = self.drawn.content.unconnected.len();
-        if pill(ui, &c, &mut at, sym::LinkOff, &format!("Unconnected ({n})"), false, "unconnected").clicked() {
+        if pill(ui, &c, &mut at, sym::LinkOff, &if crate::lang::TR.get(){format!("Bağlantısız ({n})")}else{format!("Unconnected ({n})")}, false, "unconnected").clicked() {
             self.unconnected_open = true;
         }
 

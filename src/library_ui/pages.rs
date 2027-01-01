@@ -307,7 +307,7 @@ fn strip(ui: &mut Ui, height: f32) -> Rect {
     rect.shrink2(vec2(MARGIN, 0.0))
 }
 
-/// Cards in rows. `extra` is one more cell at the end (a crate::lang::t("New …") card).
+/// Cards in rows. `extra` is one more cell at the end (a "New …" card).
 fn cells<T>(
     view: &mut View,
     ui: &mut Ui,

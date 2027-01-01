@@ -107,6 +107,7 @@ pub fn paint(
     if let Some(pdf) = &page.pdf {
         pdfs.paint(&inside, paper, [style.width, style.height], &store.assets(&meta.id).join(&pdf.asset), pdf.index, false);
     }
+    if page.imported_pdf().is_some(){crate::canvas::draw_lines(&inside,paper,origin,scale,&style,false);}
     crate::canvas::paint_objects(&inside,page,&store.assets(&meta.id),origin,scale,pdfs);
     if !page.strokes.is_empty() {
         let shown = inside.clip_rect();

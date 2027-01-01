@@ -1,7 +1,7 @@
 //! Pages as pictures, drawn off screen: an anti-aliased nonzero fill of the outlines.
 
 use super::outline::{self, Sub};
-use super::{Mark, Sheet, paper_marks};
+use super::Sheet;
 use crate::ink::{HIGHLIGHTER_ALPHA, Rgba};
 use std::path::Path;
 
@@ -169,11 +169,6 @@ fn edge(change: &mut [f32], w: usize, h: usize, a: [f32; 2], b: [f32; 2]) {
     }
 }
 
-fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> Sub {
-    use outline::Seg::Line;
-    Sub { start: [x0, y0], segs: vec![Line([x1, y0]), Line([x1, y1]), Line([x0, y1])] }
-}
-
 fn draw(sheet: &Sheet, assets: &Path, background: bool) -> Result<Picture, String> {
     let [width, height] = sheet.size;
     let scale = SCALE.min(MAX_SIDE / width.max(height)).min((MAX_PIXELS / (width * height)).sqrt());
@@ -194,26 +189,9 @@ fn draw(sheet: &Sheet, assets: &Path, background: bool) -> Result<Picture, Strin
         }
     } else if background {
         picture.pixels.fill([r, g, b, 255]);
-        let paper = paper_marks(&sheet.style, sheet.area, sheet.endless);
-        let mut shapes = vec![];
-        for mark in paper.marks {
-            shapes.push(match mark {
-                // Lines are at least a pixel wide, as on screen.
-                Mark::Line { from, to, width } => {
-                    let half = width.max(1.0 / scale) / 2.0;
-                    if from[1] == to[1] {
-                        rectangle(from[0], from[1] - half, to[0], from[1] + half)
-                    } else {
-                        rectangle(from[0] - half, from[1], from[0] + half, to[1])
-                    }
-                }
-                Mark::Dot { at, radius } => outline::circle(at, radius),
-            });
-        }
-        picture.fill_paths(view, &shapes, paper.color, Blend::Normal);
     }
     use super::regions::{layers,Layer};
-    for layer in layers(sheet,assets)?{
+    for layer in layers(sheet,assets,background)?{
         match layer{
             Layer::Fill(c,paths)=>picture.fill_paths(view,&paths,c,Blend::Normal),
             Layer::Region([x,y,rw,rh],img)=>{

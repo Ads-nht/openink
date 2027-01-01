@@ -8,14 +8,26 @@ use windows::Win32::UI::Shell::{
     FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog,
     IShellItem, SIGDN_FILESYSPATH,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PCWSTR, w};
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 /// Lets the user pick PDFs. Empty when they cancel.
 pub fn pick_pdfs(window: isize) -> Vec<PathBuf> {
+    pick(window, w!("PDF, JPG, PNG"), w!("*.pdf;*.jpg;*.jpeg;*.png"), true)
+}
+
+/// Lets the user pick one PNG or JPG; the window in front owns the dialog. None when they cancel.
+pub fn pick_picture() -> Option<PathBuf> {
+    let window = unsafe { GetForegroundWindow() }.0 as isize;
+    pick(window, w!("Pictures"), w!("*.png;*.jpg;*.jpeg"), false).pop()
+}
+
+fn pick(window: isize, name: PCWSTR, spec: PCWSTR, several: bool) -> Vec<PathBuf> {
     let pick = || unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("PDF, JPG, PNG"), pszSpec: w!("*.pdf;*.jpg;*.jpeg;*.png") }])?;
-        dialog.SetOptions(dialog.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM)?;
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: name, pszSpec: spec }])?;
+        let many = if several { FOS_ALLOWMULTISELECT } else { Default::default() };
+        dialog.SetOptions(dialog.GetOptions()? | many | FOS_FORCEFILESYSTEM)?;
         dialog.Show(Some(HWND(window as *mut _)))?;
         let items = dialog.GetResults()?;
         let mut paths = vec![];

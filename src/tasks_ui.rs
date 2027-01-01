@@ -359,7 +359,7 @@ pub fn quick_days(today: i64) -> [(&'static str, i64); 3] {
     [(crate::lang::t("Today"), today), (crate::lang::t("Tomorrow"), today + 1), (crate::lang::t("Next week"), today + 7 - tasks::weekday(today) as i64)]
 }
 
-/// The time being typed in the crate::lang::t("Due time") dialog.
+/// The time being typed in the "Due time" dialog.
 struct Clock {
     hour: String,
     minute: String,
@@ -385,7 +385,7 @@ impl Clock {
     }
 }
 
-/// crate::lang::t("Pick due date"): quick chips, a month, an optional time.
+/// "Pick due date": quick chips, a month, an optional time.
 pub struct DuePicker {
     day: i64,
     month: (i64, i64),
@@ -395,7 +395,7 @@ pub struct DuePicker {
 
 pub enum Picked {
     Cancel,
-    /// Day None: crate::lang::t("Clear").
+    /// Day None: "Clear".
     Due(Option<i64>, Option<u32>),
 }
 
@@ -406,7 +406,7 @@ impl DuePicker {
         DuePicker { day, month: (y, m), minute, clock: None }
     }
 
-    /// For pictures: the crate::lang::t("Due time") dialog over the picker.
+    /// For pictures: the "Due time" dialog over the picker.
     #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn with_time_open(minute: u32) -> DuePicker {
         DuePicker { clock: Some(Clock::new(minute)), ..DuePicker::new(None, Some(minute)) }
@@ -533,7 +533,7 @@ impl DuePicker {
     }
 }
 
-/// crate::lang::t("Due time"). Returns the minute when Set was clicked, and whether to close.
+/// "Due time". Returns the minute when Set was clicked, and whether to close.
 fn time_dialog(ctx: &egui::Context, c: &Colors, clock: &mut Clock) -> (Option<Option<u32>>, bool) {
     let h24 = crate::library_ui::time::uses_24_hours();
     let ((set, cancel), outside) = dialog(ctx, "due-time", c, 360.0, 16.0, |ui| {
@@ -671,7 +671,7 @@ impl ListDialog {
     }
 }
 
-/// crate::lang::t("Move to list"). Some(None): close; Some(Some(list)): move there.
+/// "Move to list". Some(None): close; Some(Some(list)): move there.
 pub fn move_dialog(ctx: &egui::Context, c: &Colors, tasks: &Tasks, picked: Option<&str>) -> Option<Option<Option<Id>>> {
     let (moved, outside) = dialog(ctx, "task-move", c, 360.0, 2.0, |ui| {
         heading(ui, c, crate::lang::t("Move to list"), theme::dialog_title());
@@ -1010,7 +1010,7 @@ impl Reminders {
     }
 
     /// For pictures: show the banner of a task right away.
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature="screenshots"))]
     pub fn preview(&mut self, task: Id) {
         self.showing.push(task);
     }

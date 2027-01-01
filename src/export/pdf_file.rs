@@ -1,8 +1,8 @@
 //! The PDF writer. Ink and paper are vector paths; a page of an imported PDF is taken over as it
 //! is (a form drawn under the ink), so its text stays text.
 
-use super::outline::{self, Seg, Sub};
-use super::{MAX_PAGE_SIDE, Mark, Sheet, paper_marks};
+use super::outline::{Seg, Sub};
+use super::{MAX_PAGE_SIDE, Sheet};
 use crate::ink::{HIGHLIGHTER_ALPHA, Rgba};
 use crate::model::{Notebook, PdfPage};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
@@ -203,32 +203,10 @@ impl States {
     }
 }
 
-fn paper(out: &mut String, states: &mut States, sheet: &Sheet) {
+fn paper(out: &mut String, _states: &mut States, sheet: &Sheet) {
     let a = sheet.area;
     *out += &color(sheet.style.paper, "rg");
     let _ = writeln!(out, "{} {} {} {} re f", n(a.x0), n(a.y0), n(a.x1 - a.x0), n(a.y1 - a.y0));
-    let paper = paper_marks(&sheet.style, a, sheet.endless);
-    if paper.marks.is_empty() {
-        return;
-    }
-    out.push_str("q\n");
-    states.set(out, paper.color[3], "Normal");
-    *out += &color(paper.color, "RG");
-    *out += &color(paper.color, "rg");
-    let mut dots = vec![];
-    for mark in paper.marks {
-        match mark {
-            Mark::Line { from, to, width } => {
-                let _ = writeln!(out, "{} w {} {} m {} {} l S", n(width), n(from[0]), n(from[1]), n(to[0]), n(to[1]));
-            }
-            Mark::Dot { at, radius } => dots.push(outline::circle(at, radius)),
-        }
-    }
-    if !dots.is_empty() {
-        path(out, &dots);
-        out.push_str("f\n");
-    }
-    out.push_str("Q\n");
 }
 
 fn ink(out: &mut String, states: &mut States, sheet: &Sheet, blend: &str) {
@@ -355,7 +333,7 @@ pub(super) fn write(book: &Notebook, pages: &[usize], background: bool, progress
             _ => {}
         }
         use super::regions::Layer;
-        for (j,layer) in super::regions::layers(&sheet,&book.assets)?.into_iter().enumerate(){
+        for (j,layer) in super::regions::layers(&sheet,&book.assets,background)?.into_iter().enumerate(){
             match layer{
                 Layer::Fill(c,paths) if c[3]!=0=>{
                     content.push_str("q\n");
