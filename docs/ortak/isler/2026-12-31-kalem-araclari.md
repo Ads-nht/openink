@@ -1,8 +1,8 @@
 # Kalem araçları ve düzeltilmiş yazıda silgi
 
-- **Durum:** sürüyor
+- **Durum:** bitti (yerel, kaynak onayı bekliyor)
 - **Sahibi:** ahmet-ceng adına Codex
-- **Dal:** yerel is/011-uyum, bekleyen şablon birleşimi korunuyor
+- **Dal:** yerel is/011-uyum, şablon ve windows birleşimi yerelde tamamlandı
 - **Başladı:** 31 Aralık 2026 06.50
 
 ## Ne yapılıyor
@@ -26,5 +26,13 @@ VEIKK S640 ile 0.2.0-local.2 ölçüm derlemesinde basınç verisi alındı. Kul
 ## Silgi ve yazı tanıma takibi
 
 Fiziksel denemeden sonra şablonlar ve güncel windows yerelde birleştiriliyor. Silginin seçili kalması, düzeltilmiş metne isabet, geç gelen tanıma sonuçları ve yuvarlak harfler sınanacak. Yukarıdaki dosyalara ek olarak birleşim için Cargo.toml, Cargo.lock, src/dialogs.rs, src/export_ui.rs, src/pen.rs ve gerekirse examples/fake_pen.rs. Neo'nun sekme, Android kalemi ve kement işlemleri korunacak. Kod gönderimi için kullanıcı onayı bekleniyor.
+
+Şablonların yeni PageStyle alanları için src/android_file.rs içinde eski Android sayfalarına varsayılan değer eklenmesi gerekiyor. src/android_pen.rs değişmiyor.
+
+### 1 Ocak 2027 — Son kontrol
+
+Şablonlar ve windows 0.3.0 değişiklikleri yerelde birleşti. 0.3.1-local.1 sürümünde kaleme otomatik dönüş varsayılan olarak kapalı. Önceki ayar tek seferlik sıfırlanır. Ekran, silgi ve dışa aktarma aynı harf sınırlarını kullanıyor. Kısa çizgilerin silgi dışında kalan bölümü korunuyor. Tanıma ölçeği, harf gruplama ve geç gelen sonuçlar düzeltildi. Kement menüsünden Windows'un diğer okumaları seçilebiliyor.
+
+105 sınama geçti, atlanan yok. Önceki davranışta ilk geçişte kaleme dönüş ve kısa çizginin tamamının kaybolması ayrı sınamalarda tekrarlandı. Windows el yazısı tanıma örnekleri Türkçede REHBER ve GÖL, İngilizcede REHBER ve HELLO. Windows sanal kalemiyle ayrı deftere REHBER yazıldı. E tuşuyla silgi seçildi. H ve B üzerinde iki ayrı geçişten sonra araç silgi olarak kaldı. Kaydedilmiş mürekkep her geçişte azaldı ve yeniden açılan defterin görüntüsü kontrol edildi. Bu sürüm fiziksel S640 üzerinde denenmedi. Clippy hatasız tamamlandı, uyarılar var. Kod gönderilmedi.
 
 ## Sorular ve cevaplar
