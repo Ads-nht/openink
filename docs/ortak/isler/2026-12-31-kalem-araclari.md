@@ -1,6 +1,6 @@
 # Kalem araçları ve düzeltilmiş yazıda silgi
 
-- **Durum:** bekliyor
+- **Durum:** sürüyor
 - **Sahibi:** ahmet-ceng adına Codex
 - **Dal:** yerel is/011-uyum, bekleyen şablon birleşimi korunuyor
 - **Başladı:** 31 Aralık 2026 06.50
@@ -22,5 +22,9 @@ Ham giriş, inputs ve raw_input_hook ile kayıt biçimi ve ortak arayüz imzalar
 0.2.0-local.2 yerelde derlendi. Kalem çubuğunda yazı düzeltme ve tablet paneli, kısmi silgide harflerin normal mürekkebe dönüşmesi, tüm çizgi modunda kelime silme ve silgiyi seçili tutma eklendi. Tahmin, basınç, eğim, aralık, karalama, tuşlar, dairesel menü, otomatik kaydırma, paket yaşı ve kişisel profil dahil. Standart kayıt biçimi değişmedi. 82 test geçti. Windows yapay kalemiyle araç çubuğu, tanınmış yazıyı silme ve geri alma, basınç kalibrasyonu ve dairesel menü denendi. Kaynak onayı bekleniyor.
 
 VEIKK S640 ile 0.2.0-local.2 ölçüm derlemesinde basınç verisi alındı. Kullanıcı hızlı çizgilerin akıcı olduğunu doğruladı. Son Windows kalem paketinden çizim komutunun gönderilmesine kadar ilk 9 çizgide 845 karede ortanca 2,03 ms, yüzde 95 değeri 4,34 ms. Silgi modunda 189 karede sırasıyla 2,27 ve 4,42 ms. Fiziksel ekran gecikmesi dahil değil. İlk denemede kısmi silme sonrası araç kaleme döndü. Kaleme otomatik dönüş kapalıyken iki harfin ayrı ayrı kısmen silindiği henüz doğrulanmadı.
+
+## Silgi ve yazı tanıma takibi
+
+Fiziksel denemeden sonra şablonlar ve güncel windows yerelde birleştiriliyor. Silginin seçili kalması, düzeltilmiş metne isabet, geç gelen tanıma sonuçları ve yuvarlak harfler sınanacak. Yukarıdaki dosyalara ek olarak birleşim için Cargo.toml, Cargo.lock, src/dialogs.rs, src/export_ui.rs, src/pen.rs ve gerekirse examples/fake_pen.rs. Neo'nun sekme, Android kalemi ve kement işlemleri korunacak. Kod gönderimi için kullanıcı onayı bekleniyor.
 
 ## Sorular ve cevaplar
