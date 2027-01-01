@@ -27,4 +27,6 @@ VEIKK S640 ile 0.2.0-local.2 ölçüm derlemesinde basınç verisi alındı. Kul
 
 Fiziksel denemeden sonra şablonlar ve güncel windows yerelde birleştiriliyor. Silginin seçili kalması, düzeltilmiş metne isabet, geç gelen tanıma sonuçları ve yuvarlak harfler sınanacak. Yukarıdaki dosyalara ek olarak birleşim için Cargo.toml, Cargo.lock, src/dialogs.rs, src/export_ui.rs, src/pen.rs ve gerekirse examples/fake_pen.rs. Neo'nun sekme, Android kalemi ve kement işlemleri korunacak. Kod gönderimi için kullanıcı onayı bekleniyor.
 
+Şablonların yeni PageStyle alanları için src/android_file.rs içinde eski Android sayfalarına varsayılan değer eklenmesi gerekiyor. src/android_pen.rs değişmiyor.
+
 ## Sorular ve cevaplar
