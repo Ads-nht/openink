@@ -1,4 +1,17 @@
-# Openink Windows 0.2.0 yerel deneme
+# Openink Windows 0.3.1-local.1
+
+## 0.3.1-local.1 — Silgi ve yazı tanıma
+
+- [x] Silgi ilk geçişten sonra seçili kalır. Eski sürümlerin otomatik dönüş ayarı sıfırlanır. Tek seferlik silme tekrar açılabilir.
+- [x] Kısmi silmede ekrandaki harflerle silinecek mürekkep aynı yazı tipi sınırlarından hesaplanır. Kısa çizginin dokunulmayan ucu korunur.
+- [x] Kalem veya fareyle aynı kelimeyi art arda silme, geri alma, yineleme ve yeniden açma.
+- [x] Silinen çizgiler geç gelen tanıma sonucuyla geri gelmez.
+- [x] Yazı büyüklüğüne göre tanıma ölçeği, yuvarlak harfler ve sonradan eklenen noktalar için komşu çizgileri gruplama. Yazı tanıma son çizgiden 900 ms sonra başlar.
+- [x] Kementle seçilen düzeltilmiş kelimede **Diğer okumalar** ile Windows önerilerine erişim. Öneri yoksa elle düzenleme veya özgün çizgileri yükleme.
+- [x] Türkçe ve İngilizce tanıma sınamaları ile Windows sanal kaleminde iki ayrı silme geçişi.
+- [ ] Bu sürümle fiziksel S640 kontrolü.
+
+## 0.2.0 yerel deneme
 
 - [x] 0.1.1 özellikleriyle birlikte görevler ve not grafiği.
 - [x] 18 şablonun PDF ve PNG çıktıları.

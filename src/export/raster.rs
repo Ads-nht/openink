@@ -31,6 +31,22 @@ struct View {
     scale: f32,
 }
 
+/// The editor and partial eraser use the same outlines and baseline at every zoom.
+pub(crate) fn word_image(o: &crate::model::Object, density: f32) -> Option<Picture> {
+    let paths = super::regions::letters(o, super::regions::hand_font()).ok()?;
+    let [x, y, w, h] = o.rect;
+    if paths.is_empty() || !(w > 0. && h > 0.) { return None; }
+    let pad = h * 0.15;
+    let w = w + 2. * pad;
+    let h = h + 2. * pad;
+    let scale = density.min(2048. / w).min(512. / h);
+    let width = (w * scale).ceil().clamp(1., 2048.) as usize;
+    let height = (h * scale).ceil().clamp(1., 512.) as usize;
+    let mut pic = Picture { width, height, pixels: vec![[0; 4]; width * height] };
+    pic.fill_paths(View { origin: [x - pad, y - pad], scale }, &paths, o.color, Blend::Normal);
+    Some(pic)
+}
+
 impl Picture {
     fn over(&mut self, i: usize, color: Rgba, cover: f32, blend: Blend) {
         let alpha = color[3] as f32 / 255.0 * cover;

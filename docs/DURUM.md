@@ -1,6 +1,12 @@
 # Durum
 
-Son güncelleme: 31 Aralık 2026. Her adımda güncellenir. Özellik özellik durum: `OZELLIKLER.md`.
+Son güncelleme 1 Ocak 2027. Özelliklerin listesi `OZELLIKLER.md` dosyasında.
+
+## Yerel 0.3.1-local.1
+
+Şablonlar ve windows 0.3.0 değişiklikleri yerelde birleşti. 0.3.1-local.1 sürümünde kaleme otomatik dönüş varsayılan olarak kapalı. Önceki ayar tek seferlik sıfırlanır. Ekran, silgi ve dışa aktarma aynı harf sınırlarını kullanıyor. Kısa çizgilerin silgi dışında kalan bölümü korunuyor. Tanıma ölçeği, harf gruplama ve geç gelen sonuçlar düzeltildi. Kement menüsünden Windows'un diğer okumaları seçilebiliyor.
+
+105 sınama geçti, atlanan yok. Önceki davranışta ilk geçişte kaleme dönüş ve kısa çizginin tamamının kaybolması ayrı sınamalarda tekrarlandı. Windows el yazısı tanıma örnekleri Türkçede REHBER ve GÖL, İngilizcede REHBER ve HELLO. Windows sanal kalemiyle ayrı deftere REHBER yazıldı. E tuşuyla silgi seçildi. H ve B üzerinde iki ayrı geçişten sonra araç silgi olarak kaldı. Kaydedilmiş mürekkep her geçişte azaldı ve yeniden açılan defterin görüntüsü kontrol edildi. Bu sürüm fiziksel S640 üzerinde denenmedi. Clippy hatasız tamamlandı, uyarılar var. Kod gönderilmedi.
 
 ## Şu an ne var
 
@@ -8,7 +14,7 @@ Uygulama açılıyor; kütüphane, defter ekranı, kalemler, silgi, kement, PDF 
 
 | Kısım | Dosyalar | Nasıl denendi |
 |---|---|---|
-| Kalem verisi | `pen.rs` | Windows'un ürettiği yapay kalemle: basınç ve yan tuşla silme doğru. **Gerçek VEIKK tabletle denenmedi** |
+| Kalem verisi | `pen.rs` | Windows'un ürettiği yapay kalemle: basınç ve yan tuşla silme doğru. Fiziksel basınç ve akıcılık denemesi önceki sürümde yapıldı. |
 | Çizgi şekli, silgi | `ink.rs`, `gpu.rs` | Sınamalar ve ekran görüntüsü |
 | Tuval | `canvas.rs` | Sınamalar ve yapay kalem |
 | Kayıt | `model.rs` | Sınamalar: geri okuma, bozuk dosya, kopyalama |
@@ -47,7 +53,7 @@ VEIKK S640, USB kimliği `2FEB:0001`, Windows 11, VEIKK sürücüsü kurulu değ
 - Sayfadaki mevcut 0.1.1 düzenlemeleri notebook.json içindeki objects alanından okunur. Bu alanı silme. Gelecekte ortak nesne modeline geçerken eski kayıtlarla dönüşüm sınaması gerekli.
 - Şablonlar, düzenlenmiş resim alanları ve yazıların PDF ve PNG çizim yolu export/regions.rs içinde. Kaynak PDF korunur. Bir metnin üstünü kapatmak PDF içinden kalıcı olarak silmez. Yazı biçimleri ve boyutları ekrandan biraz farklı olabilir.
 - PageStyle alanları, görev bağlantıları, grafik, kütüphane ve sayfa düzenleyicisi korundu. Önceki sürümlerde yeni kayıtları düzenleme. Veriler için ayrı OPENINK_DATA kullan.
-- Şablon değişiklikleri deneme kopyasında. Kullanıcı gerçek tablet sınamasını istedi. Son birleştirme kaydı ve ortak dala kod yayını ayrı adımlardır. Aşağıdaki devir notu geçmiş durumu anlatır.
+- Şablonlar fiziksel deneme sonrasında yerel dala alındı. Kaynak yayını kullanıcı onayı bekliyor. Aşağıdaki devir notu geçmiş durumu anlatır.
 - cargo test --release --locked ile 66 sınama geçti, üç elle başlatılan yardımcı sınama atlandı. 18 şablon PDF ve PNG olarak yeniden okundu. Görsel alan, şekil ve yazı çıktıları, sayfa çoğaltma ve geri alma sınandı. Geçici defterlerle görevler, grafik, yeni defter, şablon, sayfa düzenleyici, dışa aktarma ve seçim ekranları incelendi.
 - Türkçe arayüzde bazı ikincil iletiler İngilizce kalabilir. VEIKK S640 ile bazı kontroller ve tıklama akışları henüz doğrulanmadı. Ekran görüntüleri için araçlar sadece --features screenshots veya debug derlemesinde etkinleşir.
 

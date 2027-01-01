@@ -76,7 +76,18 @@ impl ttf_parser::OutlineBuilder for Letters {
     fn close(&mut self) {}
 }
 
-fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
+// Font line spacing includes empty leading. Fit the visible ink instead,
+// reserving the same baseline for ascenders, accents and descenders.
+fn handwriting_scale(font: &ttf_parser::Face<'_>, text: &str, height: f32) -> f32 {
+    let mut scale = height / f32::from(font.units_per_em());
+    for bounds in text.chars().filter_map(|c| font.glyph_bounding_box(font.glyph_index(c)?)) {
+        scale = scale.min(0.75 * height / f32::from(bounds.y_max).max(1.))
+            .min(0.25 * height / (-f32::from(bounds.y_min)).max(1.));
+    }
+    scale
+}
+
+pub(super) fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
     let font = if o.original.is_empty() { None } else { hand }
         .and_then(|bytes| ttf_parser::Face::parse(bytes, 0).ok())
         .or_else(|| ttf_parser::Face::parse(include_bytes!("../../assets/inter_variable.ttf"), 0).ok())
@@ -91,10 +102,11 @@ fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
         .collect();
     let [x, y, w, h] = o.rect;
     let height = font.height() as f32;
-    let scale = (w / glyphs.iter().map(|g| g.1).sum::<f32>().max(1.)).min(h / height.max(1.));
+    let fit = if o.source.is_none() { handwriting_scale(&font, &o.text, h) } else { h / height.max(1.) };
+    let scale = (w / glyphs.iter().map(|g| g.1).sum::<f32>().max(1.)).min(fit);
     let mut out = Letters {
         paths: vec![],
-        origin: [x, if !o.original.is_empty() && o.source.is_none() {
+        origin: [x, if o.source.is_none() {
             y + 0.75*h
         } else {
             y + (h - scale * height) / 2. + scale * font.ascender() as f32
@@ -109,7 +121,7 @@ fn letters(o: &Object, hand: Option<&[u8]>) -> Result<Vec<Sub>, String> {
     Ok(out.paths)
 }
 
-fn hand_font() -> Option<&'static [u8]> {
+pub(super) fn hand_font() -> Option<&'static [u8]> {
     static FONT: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
     FONT.get_or_init(|| std::env::var_os("WINDIR")
         .and_then(|dir| std::fs::read(Path::new(&dir).join("Fonts/segoepr.ttf")).ok())).as_deref()
@@ -122,7 +134,7 @@ pub(crate) fn text_width(text: &str, height: f32) -> f32 {
     };
     let advance = text.chars().filter_map(|c| font.glyph_hor_advance(font.glyph_index(c)?))
         .map(f32::from).sum::<f32>();
-    height * advance / (font.height() as f32).max(1.)
+    handwriting_scale(&font, text, height) * advance
 }
 
 // Cut the same outlines used for export into ordinary, serializable pen strokes.

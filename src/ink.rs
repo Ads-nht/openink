@@ -504,33 +504,48 @@ pub fn cut(s: &Stroke, from: [f32; 2], to: [f32; 2], r: f32) -> Option<Vec<Strok
         return None;
     }
     let reach = r + s.width / 2.0;
-    let mut pieces: Vec<Vec<Pt>> = vec![];
-    let mut current: Vec<Pt> = vec![];
-    let mut push = |p: Pt| {
-        if point_to_segment([p.x, p.y], from, to) <= reach {
-            if !current.is_empty() {
-                pieces.push(std::mem::take(&mut current));
+    // A swept eraser is convex. A segment can therefore cross its boundary
+    // at most twice. Find both cuts from the outside, even for a grazing
+    // pass with both endpoints outside or a glyph shorter than the radius.
+    let outside = |p: Pt| point_to_segment([p.x, p.y], from, to) > reach;
+    let crossing = |a: Pt, b: Pt| {
+        let mut lo = 0.;
+        let mut hi = 1.;
+        let at = |t: f32| Pt {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+            pressure: a.pressure + (b.pressure - a.pressure) * t,
+            t: a.t + (b.t - a.t) * t,
+        };
+        for _ in 0..24 {
+            let mid = (lo + hi) * 0.5;
+            let p = at(mid);
+            if segment_to_segment([a.x,a.y], [p.x,p.y], from, to) > reach {
+                lo = mid;
+            } else {
+                hi = mid;
             }
-        } else {
-            current.push(p);
         }
+        at(lo)
     };
-    // Long gaps between samples (straight lines) are walked in small steps, for a clean cut.
-    let step = (r / 3.0).max(0.2);
-    push(s.pts[0]);
-    for w in s.pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let near = segment_to_segment([a.x, a.y], [b.x, b.y], from, to) <= reach;
-        let n = if near { ((b.x - a.x).hypot(b.y - a.y) / step).ceil().clamp(1.0, 4000.0) as usize } else { 1 };
-        for k in 1..=n {
-            let t = k as f32 / n as f32;
-            let mix = |p: f32, q: f32| p + (q - p) * t;
-            push(Pt { x: mix(a.x, b.x), y: mix(a.y, b.y), pressure: mix(a.pressure, b.pressure), t: mix(a.t, b.t) });
+    let mut pieces = Vec::new();
+    let mut current = Vec::new();
+    if outside(s.pts[0]) { current.push(s.pts[0]); }
+    for pair in s.pts.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if segment_to_segment([a.x,a.y], [b.x,b.y], from, to) > reach {
+            current.push(b);
+            continue;
+        }
+        if outside(a) {
+            current.push(crossing(a, b));
+            pieces.push(std::mem::take(&mut current));
+        }
+        if outside(b) {
+            current.extend([crossing(b, a), b]);
         }
     }
-    if !current.is_empty() {
-        pieces.push(current);
-    }
+    if !current.is_empty() { pieces.push(current); }
     Some(pieces.into_iter().filter(|p| p.len() >= 2).map(|p| Stroke::new(s.tip, s.color, s.width, p)).collect())
 }
 
@@ -581,6 +596,15 @@ mod tests {
         assert_eq!(left.len(), 2);
         assert!(left[0].pts.last().unwrap().x < 44.5 && left[1].pts[0].x > 55.5);
         assert!(cut(&line(PEN), [50.0, 30.0], [60.0, 30.0], 5.0).is_none());
+    }
+
+    #[test]
+    fn short_glyph_run_keeps_the_untouched_end() {
+        let pts = [0., 2.].map(|x| Pt { x, y: 0., pressure: 0.5, t: x });
+        let s = Stroke::new(PEN, [0; 4], 0.3, pts.to_vec());
+        let left = cut(&s, [11., 0.], [11., 0.], 10.).unwrap();
+        assert_eq!(left.len(), 1);
+        assert!((left[0].pts.last().unwrap().x - 0.85).abs() < 0.01);
     }
 
     #[test]

@@ -126,6 +126,9 @@ pub struct Tools {
     pub eraser_whole: bool,
     pub eraser_size: usize,
     pub eraser_filter: EraserFilter,
+    // Old releases persisted true even when the user never opted in.
+    // Keep automatic return available as an explicit, persistent preference.
+    #[serde(rename = "return_after_one_erase")]
     pub back_to_pen_after_erasing: bool,
     pub lasso_rectangle: bool,
     pub lasso_touch: bool,
@@ -150,7 +153,7 @@ impl Default for Tools {
             eraser_whole: false,
             eraser_size: 1,
             eraser_filter: EraserFilter::All,
-            back_to_pen_after_erasing: true,
+            back_to_pen_after_erasing: false,
             lasso_rectangle: false,
             lasso_touch: false,
             palette_light: INK_LIGHT.to_vec(),
@@ -950,7 +953,7 @@ impl Canvas {
         }
         self.wheel(ui, rect, over);
         self.tablet.observe(pen,ui.ctx().pixels_per_point());
-        if !self.view_only && self.objects.draft.is_none() && !self.is_busy() &&
+        if self.active && !self.view_only && self.objects.draft.is_none() && !self.is_busy() &&
             (response.secondary_clicked() || (!ui.ctx().egui_wants_keyboard_input() && ui.input(|i|i.key_pressed(Key::R)))) {
             self.tablet.wheel=Some(ui.input(|i|i.pointer.hover_pos()).unwrap_or(rect.center()));
         }
@@ -1267,11 +1270,15 @@ impl Canvas {
                 let auto_scale = if tools.handwriting { scale.min(1.5) } else { scale };
                 let closed = (tools.shapes || tools.handwriting || held || tools.straight_marker)
                     && crate::assist::drawing_loop(&stroke.pts, auto_scale);
+                // A closed letter inside a word is not a shape. Preserve its
+                // samples for the recognizer; explicit hold still wins.
+                let letter = closed && tools.handwriting && pen && shape.is_none()
+                    && self.near_writing(page, &stroke.pts);
                 let shape = shape.or_else(|| {
-                    if pen && closed && tools.shapes { crate::assist::guess(&stroke.pts, scale) } else { None }
+                    if pen && closed && !letter && tools.shapes { crate::assist::guess(&stroke.pts, scale) } else { None }
                 });
                 let held = held && !closed && crate::assist::line_like(&stroke.pts);
-                let recognize = tools.handwriting && pen && !closed && !held && shape.is_none();
+                let recognize = tools.handwriting && pen && (!closed || letter) && !held && shape.is_none();
                 if let Some(points)=shape {stroke.pts=points;}
                 else if held || (stroke.tip==Tip::Highlighter && tools.straight_marker && !closed) {
                     stroke.pts=crate::assist::line(&stroke.pts,tools.snap,!held);
@@ -1279,7 +1286,11 @@ impl Canvas {
                 stroke.reshape();
                 let mut list = self.book.pages[page].strokes.clone();
                 let stroke=Arc::new(stroke);
-                if recognize {self.queue_word(page,stroke.clone());}
+                if recognize {
+                    self.queue_word(page, stroke.clone());
+                } else if pen && closed && !held && tools.handwriting {
+                    self.remember_loop(page, &stroke);
+                }
                 list.push(stroke);
                 self.replace_strokes(page, list);
             }

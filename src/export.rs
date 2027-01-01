@@ -6,6 +6,7 @@ mod pdf_file;
 mod raster;
 mod regions;
 pub(crate) use regions::{word_ink, text_width};
+pub(crate) use raster::word_image;
 #[cfg(test)]
 mod tests;
 

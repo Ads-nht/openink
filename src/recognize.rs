@@ -24,19 +24,49 @@ fn engine(tr: bool) -> Result<InkRecognizerContainer> {
 pub type Words = Vec<(String, Vec<Arc<Stroke>>)>;
 
 pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<Words> {
+    read(strokes, tr, None)
+}
+
+/// Re-run on the original ink only when the user asks to correct a word.
+/// Never substitute a dictionary guess for the engine's first choice.
+pub fn alternatives(strokes: &[Arc<Stroke>], tr: bool) -> Result<Vec<String>> {
+    let mut choices = Vec::new();
+    let words = read(strokes, tr, Some(&mut choices))?;
+    // A candidate for just one fragment would discard the other fragments.
+    if words.len() != 1 { choices.clear(); }
+    Ok(choices)
+}
+
+fn read(strokes: &[Arc<Stroke>], tr: bool, mut choices: Option<&mut Vec<String>>) -> Result<Words> {
+    // Use page-independent coordinates. Dot strokes must not set the scale
+    // for the letters, and crossing back to dot an i must not yield negatives.
+    let mut heights = Vec::new();
+    let (mut x, mut y) = (f32::INFINITY, f32::INFINITY);
+    for stroke in strokes {
+        let mut top = f32::INFINITY;
+        let mut bottom = f32::NEG_INFINITY;
+        for p in &stroke.pts {
+            x = x.min(p.x);
+            y = y.min(p.y);
+            top = top.min(p.y);
+            bottom = bottom.max(p.y);
+        }
+        if bottom > top + 0.1 { heights.push(bottom - top); }
+    }
+    if heights.is_empty() { return Ok(Vec::new()); }
+    heights.sort_unstable_by(f32::total_cmp);
+    let scale = (100. / heights[heights.len() * 3 / 4]).clamp(0.25, 16.);
     let engine = engine(tr)?;
     let container = InkStrokeContainer::new()?;
     let builder = InkStrokeBuilder::new()?;
-    let x = strokes[0].pts[0].x;
-    let y = strokes[0].pts[0].y;
     let mut by_id = std::collections::HashMap::new();
-    for stroke in strokes {
+    for stroke in strokes.iter().filter(|s| !s.pts.is_empty()) {
         let mut v: Vec<_> = stroke
             .pts
             .iter()
             .map(|p| Point {
-                X: 200. + (p.x - x) * 2.,
-                Y: 200. + (p.y - y) * 2.,
+                X: 200. + (p.x - x) * scale,
+                Y: 200. + (p.y - y) * scale,
             })
             .collect();
         if v.len() == 1 {
@@ -52,7 +82,7 @@ pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<Words> {
     for item in engine.RecognizeAsync(&container, InkRecognitionTarget::All)?.join()? {
         let candidates = item.GetTextCandidates()?;
         if candidates.Size()? > 0 {
-            let text = candidates.GetAt(0)?.to_string_lossy();
+            let text = candidates.GetAt(0)?.to_string_lossy().trim().to_owned();
             let mut ink = vec![];
             for part in item.GetStrokes()? {
                 if let Some(stroke) = by_id.remove(&part.Id()?) {
@@ -60,6 +90,14 @@ pub fn handwriting(strokes: &[Arc<Stroke>], tr: bool) -> Result<Words> {
                 }
             }
             if !ink.is_empty() && !text.trim().is_empty() {
+                if let Some(list) = choices.as_deref_mut() {
+                    for i in 0..candidates.Size()?.min(6) {
+                        let value = candidates.GetAt(i)?.to_string_lossy().trim().to_owned();
+                        if value.chars().any(char::is_alphanumeric) && !list.contains(&value) {
+                            list.push(value);
+                        }
+                    }
+                }
                 words.push((text,ink));
             }
         }
@@ -99,6 +137,53 @@ fn screenshot_ocr() {
         let img = crate::pdf::region(&path, 0, [1600., 1000.], [541., 110., 220., 63.]).unwrap();
         let value = ocr(img, tr);
         println!("OCR {tr}: {value:?}");
+    }
+}
+
+#[test]
+fn rounded_and_dotted_words() {
+    use crate::ink::{Pt, Tip, PenType, LineStyle};
+    let tip = Tip::Pen {kind:PenType::Ballpoint, line:LineStyle::Solid, pressure:0, nib:45};
+    for (tr, expected) in [(true,"GÖL"),(false,"HELLO")] {
+        if engine(tr).is_err() { continue; }
+        let mut ink = Vec::new();
+        let mut add = |x: f32, pts: &[(f32,f32)]| {
+            let mut samples = vec![];
+            for p in pts.windows(2) {
+                for i in 0..=8 {
+                    let t = i as f32 / 8.;
+                    samples.push(Pt { x: x+p[0].0+(p[1].0-p[0].0)*t, y: p[0].1+(p[1].1-p[0].1)*t,
+                        pressure:0.5, t:samples.len() as f32*4. });
+                }
+            }
+            ink.push(Arc::new(Stroke::new(tip,[0,0,0,255],2.,samples)));
+        };
+        let oval: Vec<_> = (0..=32).map(|i| {
+            let a = i as f32*std::f32::consts::TAU/32.;
+            (17.-17.*a.sin(),25.-25.*a.cos())
+        }).collect();
+        let l = [(0.,0.),(0.,50.),(29.,50.)];
+        if tr {
+            add(0., &[(33.,6.),(24.,0.),(12.,1.),(3.,10.),(0.,25.),(3.,41.),(12.,49.),(26.,50.),(34.,44.),(34.,26.),(19.,26.)]);
+            add(46., &oval);
+            add(54., &[(0.,-11.),(0.,-8.)]);
+            add(71., &[(0.,-11.),(0.,-8.)]);
+            add(92., &l);
+        } else {
+            add(0., &[(0.,0.),(0.,50.)]);
+            add(0., &[(0.,24.),(30.,24.)]);
+            add(30., &[(0.,0.),(0.,50.)]);
+            add(42., &l);
+            add(42., &[(0.,0.),(30.,0.)]);
+            add(42., &[(0.,24.),(26.,24.)]);
+            add(84., &l);
+            add(124., &l);
+            add(164., &oval);
+        }
+        let result = std::thread::spawn(move || handwriting(&ink,tr)).join().unwrap().unwrap();
+        let text = result.iter().map(|w|w.0.as_str()).collect::<String>();
+        println!("TR={tr} {expected} => {text}");
+        assert_eq!(text.to_uppercase(), expected);
     }
 }
 
@@ -164,7 +249,11 @@ fn installed_languages() {
             let samples=strokes.clone();
             let value = std::thread::spawn(move || handwriting(&samples, tr)).join().unwrap().unwrap();
             println!("TR={tr} test REHBER: {:?}", value.iter().map(|w| &w.0).collect::<Vec<_>>());
-            assert!(!value.is_empty());
+            assert_eq!(value.iter().map(|w| w.0.as_str()).collect::<String>().to_uppercase(), "REHBER");
+            let tiny: Vec<_> = strokes.iter().map(|s| Arc::new(Stroke::new(s.tip, s.color, s.width,
+                s.pts.iter().map(|p| Pt { x: p.x*0.2-900., y: p.y*0.2+300., ..*p }).collect()))).collect();
+            let choices = std::thread::spawn(move || alternatives(&tiny, tr)).join().unwrap().unwrap();
+            assert_eq!(choices.first().map(String::as_str), Some("REHBER"));
             crate::canvas::Canvas::check_recognized_eraser(strokes,value);
         }
     }

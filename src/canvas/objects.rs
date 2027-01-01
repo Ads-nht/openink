@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 enum Detected {
     Text(String),
     Shape(Object),
+    Alternatives(Vec<String>),
 }
 
 pub(super) struct Draft {
@@ -15,6 +16,7 @@ pub(super) struct Draft {
     pub(super) item: Object,
     reading: Option<Receiver<Option<Detected>>>,
     failed: bool,
+    alternatives: Option<Vec<String>>,
 }
 struct Word {
     page: String,
@@ -25,6 +27,9 @@ struct Word {
 pub(super) struct State {
     pub(super) draft: Option<Draft>,
     word: Option<Word>,
+    waiting: std::collections::VecDeque<Word>,
+    // A standalone loop stays a drawing unless another letter follows it.
+    first_loop: Option<(String, std::sync::Weak<Stroke>, Instant)>,
     // Geometry of the last aligned ink word, valid only while its stroke is still on this page.
     line_anchor: Option<(std::sync::Weak<Stroke>, Object)>,
     busy: Option<(Word, Receiver<Option<crate::recognize::Words>>)>,
@@ -58,7 +63,7 @@ pub(super) fn erased(o: &Object, from: [f32;2], to: [f32;2], radius: f32) -> boo
     if !rect.expand(radius).intersects(Rect::from_two_pos(from.into(), to.into())) {
         return false;
     }
-    let [x,y,w,h] = o.rect;
+    let [x,y,w,h] = [rect.left(), rect.top(), rect.width(), rect.height()];
     rect.contains(from.into()) || [[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]].windows(2)
         .any(|edge| ink::segment_to_segment(from,to,edge[0],edge[1]) <= radius)
 }
@@ -90,6 +95,35 @@ fn align_word(obj: &mut Object, previous: &[Object], profile:&tablet::Profile) {
 
 fn color([r, g, b, a]: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
+// Keep only textures visible in the current or preceding frame. Upload outside
+// the memory lock, and reuse the texture when a word is moved without resizing.
+#[derive(Default)]
+struct WordTexture;
+type TextureSlot = Arc<std::sync::OnceLock<Option<egui::TextureHandle>>>;
+impl egui::cache::ComputerMut<egui::Id, TextureSlot> for WordTexture {
+    fn compute(&mut self, _: egui::Id) -> TextureSlot { TextureSlot::default() }
+}
+
+fn paint_word(p: &egui::Painter, item: &Object, r: Rect, k: f32) -> bool {
+    let [_, _, w, h] = item.rect;
+    let density = (k * p.ctx().pixels_per_point() * 1.5).ceil().clamp(1., 32.);
+    let id = egui::Id::unique((&item.text, item.original.is_empty(), item.color,
+        w.to_bits(), h.to_bits(), density.to_bits()));
+    type Cache = egui::cache::FrameCache<TextureSlot, WordTexture>;
+    let slot = p.ctx().memory_mut(|m| m.caches.cache::<Cache>().get(id).clone());
+    let Some(texture) = slot.get_or_init(|| {
+        let pic = crate::export::word_image(item, density)?;
+        let image = egui::ColorImage::from_rgba_premultiplied(
+            [pic.width, pic.height], pic.pixels.as_flattened());
+        Some(p.ctx().load_texture("handwriting", image, egui::TextureOptions::LINEAR))
+    }) else { return false };
+    let target = r.expand(0.15 * r.height());
+    let scale = density.min(2048. / (w + 0.3*h)).min(512. / (1.3*h));
+    let uv = Rect::from_min_size(Pos2::ZERO, target.size() * (scale / k) / texture.resolution_vec2());
+    p.image(texture.id(), target, uv, Color32::WHITE);
+    true
 }
 
 pub(super) fn paint(
@@ -139,6 +173,7 @@ pub(super) fn paint(
                 }
             }
             Content::Text => {
+                if handwriting(item) && paint_word(p, item, r, k) { continue; }
                 let family = if item.original.is_empty() {
                     egui::FontFamily::Proportional
                 } else {
@@ -210,6 +245,7 @@ impl Canvas {
             item,
             reading: None,
             failed: false,
+            alternatives: None,
         });
     }
 
@@ -221,9 +257,33 @@ impl Canvas {
         screen(d.item.rect, self.page_origin(i).to_pos2(), 1.).contains(world.to_pos2())
     }
 
+    fn neighbours(a: Bounds, b: Bounds) -> bool {
+        let h = (a.y1 - a.y0).max(b.y1 - b.y0);
+        let gap = (a.x0 - b.x1).max(b.x0 - a.x1);
+        let overlap = a.y1.min(b.y1) - a.y0.max(b.y0);
+        let small = (a.y1 - a.y0).min(b.y1 - b.y0);
+        gap < h * 0.95 && gap > -h * 0.6 && small >= h * 0.32 && overlap > small * 0.45
+    }
+
+    pub(super) fn near_writing(&self, page: usize, points: &[Pt]) -> bool {
+        let mut b = Bounds::EMPTY;
+        for p in points { b.add(p.x, p.y, 0.); }
+        let id = &self.book.pages[page].id;
+        self.objects.word.as_ref().filter(|w| &w.page == id).is_some_and(|w| {
+            w.ink.iter().rev().take(12).any(|s| Self::neighbours(s.bounds, b))
+        })
+    }
+
+    pub(super) fn remember_loop(&mut self, page: usize, s: &Arc<Stroke>) {
+        self.objects.first_loop = Some((self.book.pages[page].id.clone(), Arc::downgrade(s), Instant::now()));
+    }
+
     pub(super) fn queue_word(&mut self, page: usize, stroke: Arc<Stroke>) {
         let id = &self.book.pages[page].id;
         if self.objects.word.as_ref().is_none_or(|w| w.page != *id) {
+            if let Some(previous) = self.objects.word.take() {
+                self.objects.waiting.push_back(previous);
+            }
             self.objects.word = Some(Word {
                 page: id.clone(),
                 ink: vec![],
@@ -231,6 +291,14 @@ impl Canvas {
             });
         }
         let w = self.objects.word.as_mut().unwrap();
+        if let Some((p, weak, at)) = self.objects.first_loop.take()
+            && p == *id && at.elapsed() < Duration::from_millis(900)
+            && let Some(first) = weak.upgrade()
+            && Self::neighbours(first.bounds, stroke.bounds)
+            && self.book.pages[page].strokes.iter().any(|s| Arc::ptr_eq(s, &first))
+        {
+            w.ink.push(first);
+        }
         w.ink.push(stroke);
         w.last = Instant::now();
     }
@@ -277,6 +345,8 @@ impl Canvas {
 
     pub fn reset_recognition(&mut self) {
         self.objects.word = None;
+        self.objects.first_loop = None;
+        self.objects.waiting.clear();
         self.objects.busy = None;
         self.objects.error = false;
     }
@@ -287,8 +357,7 @@ impl Canvas {
             return;
         }
         if !tools.handwriting {
-            self.objects.word = None;
-            self.objects.busy = None;
+            self.reset_recognition();
             return;
         }
         if self.gesture.is_some() || self.objects.draft.is_some() {
@@ -300,18 +369,42 @@ impl Canvas {
                     self.objects.busy = Some((word, rx));
                     return;
                 }
-                Ok(Some(words)) if !words.is_empty() => self.apply_words(word.page, words, &tools.tablet),
+                Ok(Some(words)) => {
+                    // The user may have added the dot or crossbar after the
+                    // request started. Recognize the complete group together.
+                    if let Some(next) = self.objects.word.as_mut()
+                        && next.page == word.page && self.objects.waiting.is_empty()
+                        && word.ink.last().zip(next.ink.first()).is_some_and(|(a,b)| {
+                            let h = (a.bounds.y1-a.bounds.y0).max(b.bounds.y1-b.bounds.y0);
+                            a.bounds.x1 + h >= b.bounds.x0 && b.bounds.x1 + h >= a.bounds.x0
+                                && a.bounds.y1 + h >= b.bounds.y0 && b.bounds.y1 + h >= a.bounds.y0
+                        })
+                    {
+                        next.ink.splice(..0, word.ink);
+                    } else {
+                        self.apply_words(word.page, words, &tools.tablet);
+                    }
+                }
                 _ => self.objects.error = true,
             }
         }
-        let Some(word) = &self.objects.word else { return };
-        let delay = Duration::from_millis(750);
+        let Some(word) = self.objects.waiting.front().or(self.objects.word.as_ref()) else { return };
+        let delay = Duration::from_millis(900);
         if word.last.elapsed() < delay {
             ctx.request_repaint_after(delay.saturating_sub(word.last.elapsed()));
             return;
         }
-        let word = self.objects.word.take().unwrap();
-        let strokes = word.ink.clone();
+        let word = self.objects.waiting.pop_front().or_else(|| self.objects.word.take()).unwrap();
+        let Some(p) = self.book.pages.iter().find(|p| p.id == word.page) else {
+            ctx.request_repaint();
+            return;
+        };
+        // Never feed erased samples back into Windows, even as context.
+        let strokes: Vec<_> = word.ink.iter().filter(|s| p.strokes.iter().any(|k| Arc::ptr_eq(s,k))).cloned().collect();
+        if strokes.is_empty() {
+            ctx.request_repaint();
+            return;
+        }
         let tr = tools.turkish;
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
@@ -336,6 +429,12 @@ impl Canvas {
                 && ink.iter().all(|stroke| p.strokes.iter().any(|s| Arc::ptr_eq(s, stroke)))
         });
         if words.is_empty() { return; }
+        // Windows may return the dotted or crossed word last. Align in
+        // reading order independently of the order of the final strokes.
+        words.sort_by(|a,b| {
+            let left = |ink: &[Arc<Stroke>]| ink.iter().map(|s| s.bounds.x0).fold(f32::INFINITY, f32::min);
+            left(&a.1).total_cmp(&left(&b.1))
+        });
         self.remember_pages();
         self.selection = None;
         let p = &mut self.book.pages[i];
@@ -423,6 +522,7 @@ impl Canvas {
                     d.item.text = text;
                     d.item.kind = Content::Text;
                 }
+                Ok(Some(Detected::Alternatives(choices))) => d.alternatives = Some(choices),
                 Ok(Some(Detected::Shape(shape))) => {
                     d.item = shape;
                 }
@@ -498,6 +598,34 @@ impl Canvas {
                 }
                 if o.kind == Content::Text {
                     ui.text_edit_singleline(&mut o.text);
+                    if handwriting(o) && !o.original.is_empty() {
+                        if let Some(choices) = &d.alternatives {
+                            ui.horizontal_wrapped(|ui| {
+                                if choices.iter().all(|alt| alt == &o.text) {
+                                    ui.label(l("Başka öneri yok.", "No other suggestions."));
+                                }
+                                for alt in choices {
+                                    if alt != &o.text && ui.button(alt).clicked() {
+                                        o.text.clone_from(alt);
+                                    }
+                                }
+                            });
+                        } else if d.reading.is_some() {
+                            ui.spinner();
+                        } else if ui.button(l("Diğer okumalar", "Other readings")).clicked() {
+                            let original = o.original.clone();
+                            let (tx,rx) = mpsc::channel();
+                            let repaint = ctx.clone();
+                            std::thread::spawn(move || {
+                                let choices = crate::model::decode(&original).ok()
+                                    .and_then(|ink| crate::recognize::alternatives(&ink,tr).ok())
+                                    .unwrap_or_default();
+                                let _ = tx.send(Some(Detected::Alternatives(choices)));
+                                repaint.request_repaint();
+                            });
+                            d.reading = Some(rx);
+                        }
+                    }
                 }
                 if !o.original.is_empty() {
                     restore = ui.button(l("Özgün el yazısını geri getir", "Restore original ink")).clicked();
@@ -733,6 +861,119 @@ mod tests {
         assert_eq!(p.strokes[1].pts[1].t,45.);
         c.undo();
         assert_eq!(c.book.pages[0].strokes[1].pts[0].y,59.);
+    }
+
+    #[test]
+    fn round_letters_join_the_adjacent_strokes_in_both_orders() {
+        for first in [true, false] {
+            let (mut c,mut t) = writing_canvas();
+            c.view = Some(View { scale: 1., origin: c.page_origin(0) });
+            for oval in [first, !first] {
+                let x = if oval == first { 50. } else { 95. };
+                let path = if oval {
+                    (0..=40).map(|i| pos2(x+16., 90.) + Vec2::angled(i as f32*std::f32::consts::TAU/40.)*vec2(16.,22.)).collect()
+                } else {vec![pos2(x,65.),pos2(x,112.)]};
+                for (i,pos) in path.iter().enumerate() {
+                    let phase = if i == 0 {Phase::Down} else if i+1==path.len() {Phase::Up} else {Phase::Move};
+                    c.handle(Input{phase, pos:*pos, pressure:0.5, mouse:false, erase:false, time_ms:0.}, &mut t);
+                }
+            }
+            assert_eq!(c.objects.word.unwrap().ink.len(),2);
+        }
+    }
+
+    #[test]
+    fn late_result_after_erase_cannot_restore_a_word() {
+        let (mut c, mut t) = writing_canvas();
+        write(&mut c, "deneme", 50., 50.);
+        c.undo();
+        let page = &c.book.pages[0];
+        let word = Word { page: page.id.clone(), ink: page.strokes.clone(), last: Instant::now() };
+        let (tx,rx) = mpsc::channel();
+        let result = vec![("deneme".into(),word.ink.clone())];
+        c.objects.busy = Some((word, rx));
+        t.tool = Tool::Eraser;
+        c.view = Some(View { scale: 1., origin: c.page_origin(0) });
+        for (phase,y) in [(Phase::Down,40.),(Phase::Up,95.)] {
+            c.handle(Input{phase, pos:pos2(74.,y), pressure:0.5, mouse:false, erase:false, time_ms:0.}, &mut t);
+        }
+        tx.send(Some(result)).unwrap();
+        c.update_objects(&egui::Context::default(), &t);
+        assert!(c.book.pages[0].objects.is_empty());
+        assert!(!c.book.pages[0].strokes.is_empty());
+        assert!(c.objects.busy.is_none());
+    }
+
+    #[test]
+    fn explicit_one_use_eraser_survives_restart() {
+        let (mut c, mut t) = writing_canvas();
+        t.tool = Tool::Eraser;
+        t.back_to_pen_after_erasing = true;
+        let mut t: Tools = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        write(&mut c, "ışık", 60., 60.);
+        c.view = Some(View { scale: 1., origin: c.page_origin(0) });
+        for (phase,x) in [(Phase::Down,25.),(Phase::Up,150.)] {
+            c.handle(Input{phase, pos:pos2(x,70.), pressure:0.5, mouse:false, erase:false, time_ms:0.}, &mut t);
+        }
+        assert!(c.book.pages[0].objects.is_empty());
+        assert_eq!(t.tool, Tool::Pen);
+    }
+
+    #[test]
+    fn visible_turkish_glyphs_match_erasable_ink() {
+        for text in ["Çığ, göl, üzüm, ışık", "İĞÜŞÖÇ ığüşöç", "REHBER", "English"] {
+            let mut o = object([32., 56., 350., 64.],false);
+            o.original = crate::model::encode(&[]);
+            o.text = text.into();
+            let ink = crate::export::word_ink(&o);
+            let mut checked = 0;
+            for density in [1., 3., 5.] {
+                let image = crate::export::word_image(&o,density).unwrap();
+                for (i,px) in image.pixels.iter().enumerate().step_by(13) {
+                    if px[3] < 180 { continue; }
+                    let at = [32. - 9.6 + ((i%image.width) as f32 + 0.5)/density,
+                              56. - 9.6 + ((i/image.width) as f32 + 0.5)/density];
+                    assert!(erased(&o,at,at,1.) && ink.iter().any(|s| ink::touches(s,at,at,1.)), "{text} {at:?}");
+                    checked += 1;
+                }
+            }
+            assert!(checked>50);
+        }
+    }
+
+    #[test]
+    fn consecutive_eraser_passes_never_write_or_requeue_text() {
+        for mouse in [false, true] {
+            let (mut c, _) = writing_canvas();
+            let mut t: Tools = serde_json::from_str(r#"{"back_to_pen_after_erasing":true}"#).unwrap();
+            t.handwriting = true;
+            t.tool = Tool::Eraser;
+            t.eraser_size = 0;
+            write(&mut c, "REHBER", 40., 50.);
+            c.book.pages[0].objects[0].rect = [40., 50., 360., 90.];
+            let old = c.book.pages[0].objects.clone();
+            let glyphs = crate::export::word_ink(&old[0]);
+            c.view = Some(View { scale: 2., origin: c.page_origin(0) });
+            for target in [130., 185.] {
+                let x = glyphs.iter().map(|s|s.pts[0].x)
+                    .min_by(|a,b|(a-target).abs().total_cmp(&(b-target).abs())).unwrap();
+                for (phase,y) in [(Phase::Down,35.),(Phase::Move,89.),(Phase::Up,150.)] {
+                    c.handle(Input{phase, pos:pos2(x*2.,y*2.),pressure:0.5,erase:false,mouse,time_ms:0.},&mut t);
+                }
+                assert_eq!(t.tool, Tool::Eraser);
+                assert!(c.objects.word.is_none());
+                let p = &c.book.pages[0];
+                assert!(p.objects.is_empty() && !p.strokes.is_empty());
+                assert!(p.strokes.iter().all(|s| !ink::touches(s,[x,35.],[x,150.],1.)));
+            }
+            c.undo();
+            assert!(c.book.pages[0].objects.is_empty());
+            c.undo();
+            assert_eq!(c.book.pages[0].objects, old);
+            c.redo();
+            c.redo();
+            assert!(c.book.pages[0].objects.is_empty());
+        }
     }
 
     #[test]
