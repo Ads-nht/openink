@@ -87,7 +87,8 @@ pub fn card(ui: &mut Ui, c: &Colors, symbol: &str, title: &str, add: impl FnOnce
         ui.spacing_mut().item_spacing = vec2(8.0, 14.0);
         close = card_header(ui, c, symbol, title);
         let height = ui.ctx().content_rect().height() - 24.0 - 96.0;
-        egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+        // Without the minimum it keeps its old height when there is more to show.
+        egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, |ui| {
             ui.set_width(318.0);
             add(ui);
         });

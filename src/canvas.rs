@@ -17,7 +17,7 @@ use crate::templates::{self, Mark, Shape};
 use crate::theme::{Colors, Weight};
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Tool {
@@ -201,6 +201,8 @@ enum Gesture {
     Lasso { page: usize, points: Vec<[f32; 2]> },
     MoveSelection { last: Pos2 },
     MoveObject { last: Pos2 },
+    /// Pulling a corner: `anchor` is the opposite corner, `grip` where the corner was. Both on screen.
+    ScaleSelection { anchor: Pos2, grip: Pos2 },
     Pan { last: Pos2 },
 }
 
@@ -210,6 +212,47 @@ pub struct Selection {
     bounds: Bounds,
     /// How far it has been dragged but not yet put down, in points.
     offset: Vec2,
+    /// How much it is being enlarged, around this point of the page.
+    scale: f32,
+    anchor: Vec2,
+}
+
+impl Selection {
+    fn is_moving(&self) -> bool {
+        self.offset != Vec2::ZERO || self.scale != 1.0
+    }
+
+    /// Where a point of it is now, on its page.
+    fn place(&self, x: f32, y: f32) -> Vec2 {
+        self.anchor + (vec2(x, y) - self.anchor) * self.scale + self.offset
+    }
+
+    /// The stroke as it is now; `shift` takes it to another page.
+    fn placed(&self, s: &Stroke, shift: Vec2) -> Stroke {
+        let mut s = s.clone();
+        for p in &mut s.pts {
+            let to = self.place(p.x, p.y) + shift;
+            (p.x, p.y) = (to.x, to.y);
+        }
+        s.width = (s.width * self.scale).clamp(0.05, 400.0);
+        s.reshape();
+        s
+    }
+}
+
+/// Copied ink, for every open notebook.
+static CLIPBOARD: Mutex<Vec<Arc<Stroke>>> = Mutex::new(Vec::new());
+
+/// Where a notebook was left. `x`, `y`: the point at the top left of the free area, from the corner of
+/// `page` (None on the endless canvas). `zoom`: 1 = the page fits the width.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewState {
+    pub page: Option<crate::model::Id>,
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+    pub zoom_locked: bool,
 }
 
 /// What the pointer did, from the pen or the mouse alike. Screen coordinates.
@@ -251,7 +294,12 @@ pub struct Canvas {
     /// The pen is touching. egui then reports a held mouse button too, which is not a mouse.
     pen_down: bool,
     tool_before_erasing: Option<Tool>,
-    clipboard: Vec<Arc<Stroke>>,
+    /// Takes the keys. With two notebooks side by side only one does.
+    pub active: bool,
+    /// Something went down on this paper since the last look.
+    touched: bool,
+    /// Where to start when it is first shown.
+    restore: Option<ViewState>,
 }
 
 impl Canvas {
@@ -277,7 +325,9 @@ impl Canvas {
             pen_elsewhere: false,
             pen_down: false,
             tool_before_erasing: None,
-            clipboard: vec![],
+            active: true,
+            touched: false,
+            restore: None,
         }
     }
 
@@ -286,6 +336,39 @@ impl Canvas {
     /// True once after something changed that needs saving.
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
+    }
+
+    pub fn take_touched(&mut self) -> bool {
+        std::mem::take(&mut self.touched)
+    }
+
+    /// Opens where it was left.
+    pub fn start_at(&mut self, state: ViewState) {
+        self.restore = Some(state);
+    }
+
+    pub fn view_state(&self) -> Option<ViewState> {
+        // Never shown: then it is still where it was.
+        let Some(v) = self.view else { return self.restore.clone() };
+        let at = v.origin + vec2(0.0, self.top / v.scale);
+        let i = if self.endless() { 0 } else { self.tops().iter().rposition(|t| *t <= at.y).unwrap_or(0) };
+        let from = at - self.page_origin(i);
+        let page = (!self.endless()).then(|| self.book.pages[i].id.clone());
+        Some(ViewState { page, x: from.x, y: from.y, zoom: self.zoom(), zoom_locked: self.zoom_locked })
+    }
+
+    fn restored(&mut self, s: ViewState) -> Option<View> {
+        let i = match &s.page {
+            Some(id) => self.book.pages.iter().position(|p| p.id == *id)?,
+            None if self.endless() => 0,
+            None => return None,
+        };
+        if !(s.x.is_finite() && s.y.is_finite() && s.zoom.is_finite()) {
+            return None;
+        }
+        self.zoom_locked = s.zoom_locked;
+        let scale = s.zoom.clamp(MIN_ZOOM, MAX_ZOOM) * self.fit_scale();
+        Some(View { scale, origin: self.page_origin(i) + vec2(s.x, s.y - self.top / scale) })
     }
 
     pub fn is_busy(&self) -> bool {
@@ -501,9 +584,9 @@ impl Canvas {
     /// Where the selection is on screen, for the bar beside it.
     pub fn selection_rect(&self, canvas: Rect) -> Option<Rect> {
         let (s, v) = (self.selection.as_ref()?, self.view?);
-        let at = self.page_origin(s.page) + s.offset;
+        let page = self.page_origin(s.page);
         let b = s.bounds;
-        let to = |x: f32, y: f32| canvas.min + (at + vec2(x, y) - v.origin) * v.scale;
+        let to = |x: f32, y: f32| canvas.min + (page + s.place(x, y) - v.origin) * v.scale;
         Some(Rect::from_min_max(to(b.x0, b.y0), to(b.x1, b.y1)))
     }
 
@@ -516,23 +599,44 @@ impl Canvas {
 
     pub fn copy_selection(&mut self) {
         if let Some(s) = &self.selection {
-            self.clipboard = s.strokes.clone();
+            *CLIPBOARD.lock().unwrap() = s.strokes.clone();
         }
     }
 
     pub fn can_paste(&self) -> bool {
-        !self.clipboard.is_empty()
+        !CLIPBOARD.lock().unwrap().is_empty()
     }
 
+    /// Pastes in the middle of what is on screen.
     pub fn paste(&mut self) {
-        let copies = self.clipboard.clone();
-        self.insert_selected(self.current_page(), copies, 12.0);
+        self.paste_at(None);
+    }
+
+    /// Pastes with its middle under `pointer` (from the canvas's corner), on the page that is there.
+    fn paste_at(&mut self, pointer: Option<Pos2>) {
+        let copies = CLIPBOARD.lock().unwrap().clone();
+        let Some(v) = self.view.filter(|_| !copies.is_empty()) else { return };
+        let mut b = Bounds::EMPTY;
+        copies.iter().for_each(|s| b.union(&s.bounds));
+        let world = |p: Pos2| v.origin + p.to_vec2() / v.scale;
+        let middle = world(pos2(self.size.x / 2.0, (self.top + self.size.y) / 2.0));
+        let to = pointer.map(world).filter(|w| self.page_at(*w).is_some()).unwrap_or(middle);
+        let page = self.nearest_page(to);
+        let mut at = to - self.page_origin(page);
+        if !self.endless() {
+            // On the page as far as it fits.
+            let style = &self.book.pages[page].style;
+            let half = vec2(b.x1 - b.x0, b.y1 - b.y0) / 2.0;
+            let inside = |v: f32, half: f32, size: f32| if 2.0 * half < size { v.clamp(half, size - half) } else { size / 2.0 };
+            at = vec2(inside(at.x, half.x, style.width), inside(at.y, half.y, style.height));
+        }
+        self.insert_selected(page, copies, at - vec2((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0));
     }
 
     pub fn duplicate_selection(&mut self) {
         if let Some(s) = &self.selection {
             let (page, copies) = (s.page, s.strokes.clone());
-            self.insert_selected(page, copies, 12.0);
+            self.insert_selected(page, copies, vec2(12.0, 12.0));
         }
     }
 
@@ -636,10 +740,10 @@ impl Canvas {
     fn select(&mut self, page: usize, strokes: Vec<Arc<Stroke>>) {
         let mut bounds = Bounds::EMPTY;
         strokes.iter().for_each(|s| bounds.union(&s.bounds));
-        self.selection = (!strokes.is_empty()).then_some(Selection { page, strokes, bounds, offset: Vec2::ZERO });
+        self.selection = (!strokes.is_empty()).then_some(Selection { page, strokes, bounds, offset: Vec2::ZERO, scale: 1.0, anchor: Vec2::ZERO });
     }
 
-    fn insert_selected(&mut self, page: usize, strokes: Vec<Arc<Stroke>>, shift: f32) {
+    fn insert_selected(&mut self, page: usize, strokes: Vec<Arc<Stroke>>, shift: Vec2) {
         if strokes.is_empty() {
             return;
         }
@@ -647,7 +751,7 @@ impl Canvas {
             .iter()
             .map(|s| {
                 let mut s = (**s).clone();
-                s.translate(shift, shift);
+                s.translate(shift.x, shift.y);
                 Arc::new(s)
             })
             .collect();
@@ -659,15 +763,56 @@ impl Canvas {
 
     /// Puts a dragged selection down where it is now.
     fn drop_selection(&mut self) {
-        let Some(s) = &self.selection else { return };
-        let by = s.offset;
-        if by != Vec2::ZERO {
-            self.edit_selection(|s| {
-                for p in &mut s.pts {
-                    p.x += by.x;
-                    p.y += by.y;
-                }
-            });
+        let Some(s) = self.selection.take_if(|s| s.is_moving()) else { return };
+        let (a, b) = (s.place(s.bounds.x0, s.bounds.y0), s.place(s.bounds.x1, s.bounds.y1));
+        let from = self.page_origin(s.page);
+        // It belongs to the page its middle is on.
+        let page = self.nearest_page(from + (a + b) / 2.0);
+        let shift = from - self.page_origin(page);
+        let mut placed = vec![];
+        let mut place = |old: &Arc<Stroke>| {
+            let new = Arc::new(s.placed(old, shift));
+            placed.push(new.clone());
+            new
+        };
+        if page == s.page {
+            // In place, so that what was under other ink stays under it.
+            let chosen = |k: &Arc<Stroke>| s.strokes.iter().any(|c| Arc::ptr_eq(c, k));
+            let list = self.book.pages[page].strokes.iter().map(|k| if chosen(k) { place(k) } else { k.clone() }).collect();
+            self.replace_strokes(page, list);
+        } else {
+            let left = self.without(&s);
+            let new: Vec<_> = s.strokes.iter().map(place).collect();
+            self.remember_pages();
+            self.book.pages[s.page].strokes = left;
+            self.book.pages[s.page].dirty = true;
+            self.book.pages[page].strokes.extend(new);
+            self.book.pages[page].dirty = true;
+            self.touch();
+        }
+        self.select(page, placed);
+    }
+
+    /// The selection's frame with its corners, from the canvas's corner. Never too small to grab.
+    fn frame(&self, canvas: Rect) -> Option<Rect> {
+        let r = self.selection_rect(canvas)?.expand(6.0);
+        Some(r.expand2((Vec2::splat(44.0) - r.size()).max(Vec2::ZERO) / 2.0))
+    }
+
+    /// While something is dragged to the top or bottom edge, the pages scroll under it.
+    fn scroll_at_edge(&mut self, ui: &egui::Ui) {
+        const ROOM: f32 = 48.0;
+        let Some(Gesture::MoveSelection { last }) = &self.gesture else { return };
+        let past = (last.y - (self.size.y - ROOM)).clamp(0.0, ROOM) - (self.top + ROOM - last.y).clamp(0.0, ROOM);
+        if past == 0.0 {
+            return;
+        }
+        let before = self.view.map(|v| v.origin).unwrap_or_default();
+        self.pan(vec2(0.0, -past / ROOM * 900.0 * ui.input(|i| i.stable_dt).min(0.05)));
+        let moved = self.view.map(|v| v.origin).unwrap_or_default() - before;
+        if let Some(s) = self.selection.as_mut().filter(|_| moved != Vec2::ZERO) {
+            s.offset += moved;
+            ui.ctx().request_repaint();
         }
     }
 
@@ -715,6 +860,16 @@ impl Canvas {
         self.book.pages.iter().enumerate().position(|(i, p)| {
             world.x.abs() <= p.style.width / 2.0 && world.y >= tops[i] && world.y <= tops[i] + p.style.height
         })
+    }
+
+    /// The page at a point, or the closest one.
+    fn nearest_page(&self, world: Vec2) -> usize {
+        if self.endless() {
+            return 0;
+        }
+        let tops = self.tops();
+        let away = |i: usize| (tops[i] - world.y).max(world.y - tops[i] - self.book.pages[i].style.height).max(0.0);
+        (0..tops.len()).min_by(|a, b| away(*a).total_cmp(&away(*b))).unwrap_or(0)
     }
 
     /// Stops the pages from being scrolled off the screen.
@@ -770,7 +925,8 @@ impl Canvas {
             None => {
                 let scale = self.fit_scale();
                 let origin = if self.endless() { Vec2::ZERO } else { vec2(0.0, -(top + 12.0) / scale) };
-                self.view = Some(View { scale, origin });
+                let left_at = self.restore.take().and_then(|s| self.restored(s));
+                self.view = Some(left_at.unwrap_or(View { scale, origin }));
                 self.keep_in_view();
             }
             // Keep the zoom relative to the window when that is resized.
@@ -785,11 +941,13 @@ impl Canvas {
             _ => {}
         }
 
-        let response = ui.interact(rect, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
+        let response = ui.interact(rect, ui.scope_id().with(("canvas", &self.book.id)), egui::Sense::click_and_drag());
         let over = response.contains_pointer();
         let before = self.view.map(|v| (v.scale, v.origin));
 
-        if self.objects.draft.is_none(){self.keys(ui, tools);}
+        if self.active && self.objects.draft.is_none() {
+            self.keys(ui, rect, tools);
+        }
         self.wheel(ui, rect, over);
         self.tablet.observe(pen,ui.ctx().pixels_per_point());
         if !self.view_only && self.objects.draft.is_none() && !self.is_busy() &&
@@ -803,6 +961,7 @@ impl Canvas {
         }
         self.tablet_frame(ui.ctx(),tools);
         self.update_objects(ui.ctx(),tools);
+        self.scroll_at_edge(ui);
         if self.view.map(|v| (v.scale, v.origin)) != before {
             self.moved_at = ui.input(|i| i.time);
         }
@@ -826,7 +985,8 @@ impl Canvas {
         over
     }
 
-    fn keys(&mut self, ui: &egui::Ui, tools: &mut Tools) {
+    fn keys(&mut self, ui: &egui::Ui, rect: Rect, tools: &mut Tools) {
+        let paste = crate::pen::take_paste();
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
@@ -843,14 +1003,13 @@ impl Canvas {
         if pressed(Modifiers::CTRL, Key::D) {
             self.duplicate_selection();
         }
-        // Windows sends Ctrl+C/X/V as these events, not as keys.
-        let (mut copy, mut cut, mut paste) = (false, false, false);
+        // egui sends Ctrl+C and Ctrl+X as these events, not as keys.
+        let (mut copy, mut cut) = (false, false);
         ui.input(|i| {
             for e in &i.events {
                 match e {
                     egui::Event::Copy => copy = true,
                     egui::Event::Cut => cut = true,
-                    egui::Event::Paste(_) => paste = true,
                     _ => {}
                 }
             }
@@ -861,8 +1020,10 @@ impl Canvas {
         if (cut || pressed(Modifiers::NONE, Key::Delete)) && !self.view_only {
             self.delete_selection();
         }
-        if paste && !self.view_only {
-            self.paste();
+        if paste && self.can_paste() && !self.view_only {
+            self.paste_at(ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p)).map(|p| p - rect.min.to_vec2()));
+            // So that it can be moved right away.
+            tools.tool = Tool::Lasso;
         }
         if pressed(Modifiers::NONE, Key::Escape) {
             self.selection = None;
@@ -959,6 +1120,7 @@ impl Canvas {
         let world = v.origin + i.pos.to_vec2() / v.scale;
         match i.phase {
             Phase::Down => {
+                self.touched = true;
                 self.finish(tools);
                 self.start(&i, world, tools);
             }
@@ -979,7 +1141,26 @@ impl Canvas {
         }
         if self.objects.draft.is_some() {
             if !self.view_only && self.draft_contains(world){self.gesture=Some(Gesture::MoveObject{last:i.pos});}
-            return
+            return;
+        }
+        // The selection comes first: its frame can reach over the edge of the page.
+        if tools.tool == Tool::Lasso
+            && !i.erase
+            && !self.view_only
+            && let Some(frame) = self.frame(Rect::from_min_size(Pos2::ZERO, self.size))
+        {
+            let corners = [frame.left_top(), frame.right_top(), frame.right_bottom(), frame.left_bottom()];
+            let corner = (0..4).find(|k| corners[*k].distance(i.pos) <= 16.0).filter(|_| !frame.shrink(10.0).contains(i.pos));
+            if let (Some(k), Some(s)) = (corner, &mut self.selection) {
+                let b = s.bounds;
+                s.anchor = [vec2(b.x1, b.y1), vec2(b.x0, b.y1), vec2(b.x0, b.y0), vec2(b.x1, b.y0)][k];
+                self.gesture = Some(Gesture::ScaleSelection { anchor: corners[(k + 2) % 4], grip: i.pos });
+                return;
+            }
+            if frame.contains(i.pos) {
+                self.gesture = Some(Gesture::MoveSelection { last: i.pos });
+                return;
+            }
         }
         // Dragging beside the page scrolls.
         let Some(page) = self.page_at(world).filter(|_| !self.view_only) else {
@@ -999,13 +1180,6 @@ impl Canvas {
             return;
         }
         if tools.tool == Tool::Lasso {
-            if let Some(s) = &self.selection {
-                let (b, room) = (s.bounds, 6.0 / self.view.unwrap().scale);
-                if s.page == page && at.x >= b.x0 - room && at.x <= b.x1 + room && at.y >= b.y0 - room && at.y <= b.y1 + room {
-                    self.gesture = Some(Gesture::MoveSelection { last: i.pos });
-                    return;
-                }
-            }
             self.selection = None;
             self.gesture = Some(Gesture::Lasso { page, points: vec![[at.x, at.y]] });
             return;
@@ -1067,6 +1241,13 @@ impl Canvas {
                     s.offset += by;
                 }
             }
+            Some(Gesture::ScaleSelection { anchor, grip }) => {
+                let whole = *grip - *anchor;
+                let factor = (i.pos - *anchor).dot(whole) / whole.length_sq().max(1.0);
+                if let Some(s) = &mut self.selection {
+                    s.scale = factor.clamp(0.1, 12.0);
+                }
+            }
             Some(Gesture::Pan { last }) => {
                 let by = i.pos - *last;
                 *last = i.pos;
@@ -1125,8 +1306,8 @@ impl Canvas {
                 self.select(page, chosen);
                 if self.selection.is_none(){self.select_object(page,&points);}
             }
-            Some(Gesture::MoveSelection { .. }) => self.drop_selection(),
-            Some(Gesture::MoveObject{..}) | Some(Gesture::Pan { .. }) | None => {}
+            Some(Gesture::MoveSelection { .. } | Gesture::ScaleSelection { .. }) => self.drop_selection(),
+            Some(Gesture::MoveObject { .. }) | Some(Gesture::Pan { .. }) | None => {}
         }
     }
 
@@ -1224,10 +1405,7 @@ impl Canvas {
                 }
             };
             match &self.selection {
-                Some(s) if s.page == i && s.offset != Vec2::ZERO => {
-                    batches.push(batch(page.id.clone(), self.without(s), Vec2::ZERO));
-                    batches.push(batch("selection".into(), s.strokes.clone(), s.offset));
-                }
+                Some(s) if s.page == i && s.is_moving() => batches.push(batch(page.id.clone(), self.without(s), Vec2::ZERO)),
                 _ => batches.push(batch(page.id.clone(), page.strokes.clone(), Vec2::ZERO)),
             }
             if let Some(Gesture::Draw { page: p, stroke, held, shape, preview, .. }) = &mut self.gesture
@@ -1249,8 +1427,22 @@ impl Canvas {
                     };
                     Arc::new(Stroke::new(stroke.tip, stroke.color, stroke.width, pts))
                 });
-                batches.push(batch("live".into(), vec![live.clone()], Vec2::ZERO));
+                batches.push(batch(format!("live {}", self.book.id), vec![live.clone()], Vec2::ZERO));
             }
+        }
+        // What is being moved lies over every page, so it stays in sight on its way to another one.
+        if let Some(s) = self.selection.as_ref().filter(|s| s.is_moving()) {
+            let at = to_screen(self.page_origin(s.page) + s.place(0.0, 0.0));
+            let middle = (s.place(s.bounds.x0, s.bounds.y0) + s.place(s.bounds.x1, s.bounds.y1)) / 2.0;
+            let over = self.nearest_page(self.page_origin(s.page) + middle);
+            batches.push(Batch {
+                key: format!("selection {}", self.book.id),
+                strokes: s.strokes.clone(),
+                offset: [at.x * ppp, at.y * ppp],
+                scale: v.scale * s.scale * ppp,
+                clip: [rect.min.x * ppp, rect.min.y * ppp, rect.max.x * ppp, rect.max.y * ppp],
+                dark_paper: self.book.pages[over].style.is_dark(),
+            });
         }
         gpu.paint(&painter, rect, batches);
 
@@ -1263,10 +1455,12 @@ impl Canvas {
             }
             painter.extend(egui::Shape::dashed_line(&line, accent, 6.0, 4.0));
         }
-        if let Some(r) = self.selection_rect(rect) {
-            let r = r.expand(6.0);
+        if let Some(r) = self.frame(rect) {
             let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(egui::Shape::dashed_line(&corners, accent, 6.0, 4.0));
+            for at in &corners[..4] {
+                painter.circle(*at, 5.0, Color32::WHITE, accent);
+            }
         }
     }
 
@@ -1282,7 +1476,7 @@ impl Canvas {
         if !rect.contains_rect(button) {
             return;
         }
-        let r = ui.interact(button, ui.scope_id().with("add page"), egui::Sense::click());
+        let r = ui.interact(button, ui.scope_id().with(("add page", &self.book.id)), egui::Sense::click());
         let p = ui.painter();
         p.rect(button, 22.0, if r.hovered() { c.field } else { c.card }, egui::Stroke::new(1.0, c.outline), egui::StrokeKind::Inside);
         crate::theme::icon(p, pos2(button.left() + 28.0, y), crate::sym::Add, 20.0, c.primary, false);
@@ -1629,5 +1823,83 @@ mod tests {
         assert_eq!(strokes.len(), 1);
         assert_eq!(strokes[0].pts.len(), 6);
         assert!(strokes[0].pts.iter().all(|p| p.pressure == 0.9));
+    }
+
+    #[test]
+    fn a_selection_dragged_to_the_next_page_goes_there() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        c.add_page(0);
+        c.view = Some(View { scale: 1.0, origin: vec2(-600.0, 500.0) });
+        drag(&mut c, &mut t, &[(400.0, 200.0), (430.0, 210.0), (460.0, 200.0)], false);
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (1, 0));
+        let from = c.book.pages[0].strokes[0].pts[0];
+        t.tool = Tool::Lasso;
+        t.lasso_rectangle = true;
+        drag(&mut c, &mut t, &[(380.0, 180.0), (400.0, 190.0), (480.0, 230.0)], false);
+        // The gap between the pages is 842..870; 300 down is well inside the second one.
+        drag(&mut c, &mut t, &[(430.0, 205.0), (430.0, 300.0), (430.0, 505.0)], false);
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (0, 1));
+        let to = c.book.pages[1].strokes[0].pts[0];
+        assert!((to.x - from.x).abs() < 0.01 && (to.y - (from.y + 300.0 - 870.0)).abs() < 0.01);
+        assert_eq!(c.selection.as_ref().unwrap().page, 1);
+        assert!(c.book.pages[0].dirty && c.book.pages[1].dirty);
+        // One step back undoes both sides of the move.
+        c.undo();
+        assert_eq!((c.book.pages[0].strokes.len(), c.book.pages[1].strokes.len()), (1, 0));
+    }
+
+    #[test]
+    fn pulling_a_corner_enlarges_the_selection() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(100.0, 100.0), (150.0, 120.0), (200.0, 200.0)], false);
+        let before = c.book.pages[0].strokes[0].clone();
+        t.tool = Tool::Lasso;
+        t.lasso_rectangle = true;
+        drag(&mut c, &mut t, &[(80.0, 80.0), (100.0, 100.0), (220.0, 220.0)], false);
+        let frame = c.frame(Rect::from_min_size(Pos2::ZERO, c.size)).unwrap();
+        let (a, b) = (frame.right_bottom(), frame.right_bottom() + frame.size());
+        drag(&mut c, &mut t, &[(a.x, a.y), (b.x - 10.0, b.y - 10.0), (b.x, b.y)], false);
+        let after = &c.book.pages[0].strokes[0];
+        let span = |s: &Stroke| s.pts.last().unwrap().x - s.pts[0].x;
+        assert!((span(after) / span(&before) - 2.0).abs() < 0.01);
+        assert!((after.width / before.width - 2.0).abs() < 0.01);
+        c.undo();
+        assert_eq!(c.book.pages[0].strokes[0].pts, before.pts);
+    }
+
+    #[test]
+    fn copied_ink_goes_to_another_notebook_under_the_pointer() {
+        let (mut c, mut t) = (canvas(), Tools::default());
+        drag(&mut c, &mut t, &[(100.0, 100.0), (120.0, 110.0), (140.0, 120.0)], false);
+        let all = c.book.pages[0].strokes.clone();
+        c.select(0, all);
+        c.copy_selection();
+        let mut other = canvas();
+        assert!(other.can_paste());
+        other.paste_at(Some(pos2(50.0, 400.0)));
+        let b = other.selection.as_ref().unwrap().bounds;
+        let middle = vec2(b.x0 + b.x1, b.y0 + b.y1) / 2.0;
+        assert!((middle - vec2(50.0 + 297.5, 400.0)).length() < 0.01);
+        assert_eq!(c.book.pages[0].strokes.len(), 1);
+    }
+
+    #[test]
+    fn a_notebook_opens_where_it_was_left() {
+        let mut c = canvas();
+        c.add_page(0);
+        c.set_zoom(2.0);
+        c.pan(vec2(0.0, -700.0));
+        c.zoom_locked = true;
+        let left = c.view_state().unwrap();
+        let mut again = canvas();
+        again.book = c.book.clone();
+        again.view = None;
+        // Never shown: it still knows.
+        again.start_at(left.clone());
+        assert_eq!(again.view_state().as_ref(), Some(&left));
+        let view = again.restored(left.clone()).unwrap();
+        assert!((view.origin - c.view.unwrap().origin).length() < 0.01 && again.zoom_locked);
+        // Its page is gone: start at the top.
+        assert!(again.restored(ViewState { page: Some("gone".into()), ..left }).is_none());
     }
 }

@@ -5,9 +5,11 @@
 //! window ourselves and hand the packets to the canvas once per frame.
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_V};
 use windows::Win32::UI::Input::Pointer::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -42,9 +44,25 @@ pub struct Sample {
 static QUEUE: Mutex<Vec<Sample>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<eframe::egui::Context>> = Mutex::new(None);
 
+static PASTE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Was Ctrl+V pressed just now? egui keeps quiet about it unless the clipboard of Windows holds text,
+/// and copied ink isn't there.
+pub fn take_paste() -> bool {
+    PASTE.lock().unwrap().take().is_some_and(|t| t.elapsed() < Duration::from_millis(500))
+}
+
 /// Everything the pen sent since the last call, oldest first.
 pub fn drain() -> Vec<Sample> {
     std::mem::take(&mut *QUEUE.lock().unwrap())
+}
+
+/// Adds a packet from somewhere else than Windows, in the same terms (see `android_pen.rs`).
+pub fn push(sample: Sample) {
+    QUEUE.lock().unwrap().push(sample);
+    if let Some(ctx) = WAKE.lock().unwrap().as_ref() {
+        ctx.request_repaint();
+    }
 }
 
 /// Starts listening on the app's window. Call once, on the UI thread.
@@ -74,6 +92,12 @@ const NO_GESTURES: isize = 0x0000_0001 | 0x0001_0000;
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == WM_TABLET_QUERYSYSTEMGESTURESTATUS {
         return LRESULT(NO_GESTURES);
+    }
+    if msg == WM_KEYDOWN && w.0 as u16 == VK_V.0 {
+        let held = |key: u16| unsafe { GetKeyState(key as i32) } < 0;
+        if held(VK_CONTROL.0) && !held(VK_MENU.0) {
+            *PASTE.lock().unwrap() = Some(Instant::now());
+        }
     }
     if matches!(msg, WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP | WM_POINTERLEAVE | WM_POINTERCAPTURECHANGED) {
         unsafe { read(hwnd, msg, (w.0 & 0xffff) as u32) };

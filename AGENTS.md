@@ -28,7 +28,8 @@ birebir alıp motoru yeniden yazıyoruz. Baktığımız sürüm: `36e070a` (31 A
 6. **Bütün özellikler isteniyor**; yalnız yapay zekâ özeti, açıklaması ve modelleri istenmiyor. Liste ve durum: `docs/OZELLIKLER.md`. Öncelik PDF
    ekleme. Çalışmayan özelliğin düğmesini koyma; özellik bitince düğmesi Openink'teki yerine gelir.
 
-İstenmeyenler: yapay zekâ özeti ve açıklaması. Android tabletle ortak `.openink` dosyası gerekmiyor.
+İstenmeyenler: yapay zekâ özeti ve açıklaması. (Değişti, 31 Aralık 2026: Android uygulamasıyla Drive üzerinden
+ortak notlar artık isteniyor, kart `docs/ortak/isler/2026-12-31-drive-esitleme.md`.) Eski hali: Android tabletle ortak `.openink` dosyası gerekmiyor.
 
 ## Tasarımı koru
 
@@ -93,6 +94,8 @@ C derleyicisi isteyen kütüphane ekleme: GNU zincirinde ayrı bir C derleyicisi
 | `src/ink.rs` | Kalem uçları, basınç eğrileri, çizgiyi şekle çevirme, silgi hesabı | egui'yi bilmez |
 | `src/gpu.rs` | Çizgileri OpenGL ile çizme | yalnız `ink.rs`'in ürettiği şekli çizer |
 | `src/canvas.rs` | Kâğıt, kaydırma, yakınlaştırma, araçlar, geri al, halka imleç | arayüz düğmesi içermez |
+| `src/tabs.rs` | Sekmeler, yan yana iki defter, defterin bırakıldığı yer | defterleri `main.rs` tutar |
+| `src/android_pen.rs`, `tablet_ui.rs`, `tablet/` | Android tabletinin kalemi | paketleri `pen::push` ile verir |
 | `src/theme.rs` | Openink'in renkleri, yazı stilleri, simgeleri | renkler yalnız burada |
 | `src/pdf.rs` | PDF sayfalarını Windows'un kendi okuyucusuyla resme çevirme | arka planda çalışır |
 | `src/export.rs`, `export/`, `export_ui.rs` | PDF ve PNG dışa aktarma; özgün PDF sayfası `lopdf` ile korunur | ekran kartını kullanmaz |

@@ -640,6 +640,10 @@ fn settings(ui: &mut Ui, cx: &mut Cx) -> Next {
     if widgets::switch(&mut right, &c, cx.settings.pure_black).clicked() {
         cx.settings.pure_black = !cx.settings.pure_black;
     }
+    if button(ui, &c, "Android tablet as pen", Some(sym::Draw), ButtonKind::Text, true).clicked() {
+        *cx.show_tablet = true;
+        return Next::Close;
+    }
     actions(ui, |_| None, |ui| button(ui, &c, crate::lang::t("Done"), None, ButtonKind::Primary, true).clicked().then_some(Next::Close))
 }
 

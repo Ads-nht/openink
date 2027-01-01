@@ -587,6 +587,7 @@ mod tests {
                 gpu: &gpu,
                 pdfs: &mut pdfs,
                 library_changed: &mut changed,
+                show_tablet: &mut false,
             };
             let mut out = ctx.run_ui(input, |ui| editor.organizer(ui.ctx(), canvas, &mut cx));
             out.textures_delta.clear();

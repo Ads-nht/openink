@@ -74,7 +74,7 @@ fn new_menu(view: &mut View, button: &Response) {
         let item = Item {
             label: crate::lang::t("Import PDF"),
             icon: Some(sym::PictureAsPdf),
-            description: Some(crate::lang::t("Open a PDF and write on it")),
+            description: Some(if crate::lang::TR.get() { "PDF, resim veya tablet notları" } else { "PDF, images or tablet notes" }),
             tile: tile((0xE5, 0x48, 0x4D)),
             icon_color: Some(Color32::from_rgb(0xFF, 0x8A, 0x80)),
             ..Default::default()

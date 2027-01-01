@@ -1,0 +1,10 @@
+D:\openink-windows\tablet\target\release\build\version_check/fcff605fc4bd6dfc\out\version_check-fcff605fc4bd6dfc.d: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\version.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\channel.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\date.rs
+
+D:\openink-windows\tablet\target\release\build\version_check/fcff605fc4bd6dfc\out\libversion_check-fcff605fc4bd6dfc.rlib: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\version.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\channel.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\date.rs
+
+D:\openink-windows\tablet\target\release\build\version_check/fcff605fc4bd6dfc\out\libversion_check-fcff605fc4bd6dfc.rmeta: D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\lib.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\version.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\channel.rs D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\date.rs
+
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\lib.rs:
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\version.rs:
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\channel.rs:
+D:\openink-windows\.cargo-home\registry\src\index.crates.io-1949cf8c6b5b557f\version_check-0.9.5\src\date.rs:

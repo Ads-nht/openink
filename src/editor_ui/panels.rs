@@ -28,6 +28,23 @@ impl EditorUi {
                     *action = Some(Action::Export(None));
                     this.popup = Popup::None;
                 }
+                if panel_row(ui, &c, sym::ContentCopy, "Send to tablet", "Ink stays editable; paste in WhatsApp", false).clicked() {
+                    *action = Some(Action::SendToTablet);
+                    this.popup = Popup::None;
+                }
+                if panel_row(ui, &c, sym::PictureAsPdf, "Copy as PDF", "Paste in WhatsApp or a mail", false).clicked() {
+                    *action = Some(Action::QuickExport);
+                    this.popup = Popup::None;
+                }
+                if panel_row(ui, &c, sym::Draw, "Android tablet as pen", "Write with its pen", true).clicked() {
+                    *action = Some(Action::Tablet);
+                    this.popup = Popup::None;
+                }
+                let (symbol, sub) = if this.pane.is_some() { (sym::SplitscreenRight, "On: choose another, or close it") } else { (sym::SplitscreenRight, "Another notebook beside this one") };
+                if panel_row(ui, &c, symbol, "Side by side", sub, true).clicked() {
+                    *action = Some(Action::PickBeside);
+                    this.popup = Popup::None;
+                }
                 if paged {
                     let title = if crate::lang::TR.get(){format!("SAYFA {} / {}",page+1,canvas.book.pages.len())}else{format!("PAGE {} OF {}", page + 1, canvas.book.pages.len())};
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));

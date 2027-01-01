@@ -17,11 +17,12 @@ Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](or
 - [x] Yazının altında kalan fosforlu
 - [~] Silgi: parça ya da bütün çizgi, üç boy, yalnız yazı / yalnız fosforlu
 - [~] Kalemin yan tuşuyla silme
+- [x] Android tabletinin kalemiyle yazma (ADB ile bağlanır; Openink'te yok, kullanıcının isteği)
 - [~] Geri al / yinele
 - [ ] Hızlı silerken büyüyen silgi, karalayarak silme
 - [~] Düz fosforlu, kalemi bekletince düz çizgi (45° kilidi), titreme düzeltme kaydırıcısı
 - [~] Bekletince şekle dönüşen çizim (temel şekiller)
-- [ ] Kement: [~] seç, taşı, sil, çoğalt, renk, boyut · [ ] döndür, çevir, yalnız belli türler, ekran görüntüsü
+- [ ] Kement: [~] seç, sayfalar arası taşı, sil, çoğalt, renk, boyut · [ ] döndür, çevir, yalnız belli türler, ekran görüntüsü
 - [~] İsteğe bağlı Windows el yazısı tanıma ve özgün yazıyı geri yükleme. Tidy up ayrı iş.
 - [ ] Boşluk ekleme
 
@@ -31,7 +32,7 @@ Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](or
 - [~] Çizgisiz, çizgili, kareli, noktalı kâğıt · [~] kalan 14 şablon, kendi şablonların
 - [~] Sayfa düzenleyici: sırala, çoğalt, çoklu seçim · [~] ekle, sil, yer imi
 - [ ] Sonsuz tuvalde küçük harita, hızlı kaydırma tutamağı
-- [ ] Sekmeler, iki defter yan yana
+- [~] Sekmeler, iki defter yan yana · [ ] yan notlar, birlikte kayma
 - [ ] Gece modu, defter kilidi, yalnız görüntüleme
 
 ## 3. PDF
