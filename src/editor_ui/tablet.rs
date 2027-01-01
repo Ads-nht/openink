@@ -292,8 +292,8 @@ impl EditorUi {
                                             c,
                                             tr("Karalayarak sil", "Scribble to erase"),
                                             tr(
-                                                "Yazının üstünü en az beş kez enine geç.",
-                                                "Cross the writing side to side at least five times.",
+                                                "Yazının üzerinde istediğin yönde ileri geri karala.",
+                                                "Scribble back and forth over writing in any direction.",
                                             ),
                                             &mut p.scratch,
                                         );

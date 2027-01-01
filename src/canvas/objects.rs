@@ -1019,12 +1019,40 @@ mod tests {
     }
 
     #[test]
+    fn scratch_jeton_from_every_direction_and_undo() {
+        for degree in (0..360).step_by(5) {
+            for zoom in [0.5, 1., 3.] {
+                let (mut c,mut t)=writing_canvas();
+                t.tablet.scratch=true;
+                write(&mut c,"jeton",60.,60.);
+                write(&mut c,"bize",128.,60.);
+                let before=c.book.pages[0].objects.clone();
+                let dir=Vec2::angled((degree as f32).to_radians());
+                c.view=Some(View{scale:zoom,origin:c.page_origin(0)});
+                for (i,phase) in [Phase::Down,Phase::Move,Phase::Move,Phase::Up].into_iter().enumerate() {
+                    let sign=if i%2==0 {-1.} else {1.};
+                    let v=vec2(87.,69.) + dir*(sign*21.) + dir.rot90()*(i as f32-1.5);
+                    c.handle(Input{phase,pos:(v*zoom).to_pos2(),pressure:0.5,mouse:false,erase:false,time_ms:i as f64*35.},&mut t);
+                }
+                let p=&c.book.pages[0];
+                assert_eq!(p.objects.len(),1,"{degree}° zoom={zoom}");
+                assert_eq!(p.objects[0].text,"bize");
+                assert!(p.strokes.is_empty() && c.objects.word.is_none());
+                c.undo();
+                assert_eq!(c.book.pages[0].objects,before);
+                c.redo();
+                assert_eq!(c.book.pages[0].objects.len(),1);
+            }
+        }
+    }
+
+    #[test]
     fn scratch_removes_only_crossed_words_and_is_reversible() {
         let (mut c,_)=writing_canvas();
         write(&mut c,"ahmet",50.,50.);
         write(&mut c,"bize",120.,51.);
         let stroke:Vec<_>=(0..6).map(|i|Pt{x:if i%2==0 {47.} else {105.},y:54.+i as f32*2.,pressure:0.5,t:i as f32}).collect();
-        assert!(!c.scratch_out(0,&stroke[..4],1.));
+        assert!(!c.scratch_out(0,&stroke[..3],1.));
         assert!(c.scratch_out(0,&stroke,1.));
         assert_eq!(c.book.pages[0].objects.len(),1);
         assert_eq!(c.book.pages[0].objects[0].text,"bize");

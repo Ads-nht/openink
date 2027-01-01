@@ -2,6 +2,12 @@
 
 Son güncelleme 1 Ocak 2027. Özelliklerin listesi `OZELLIKLER.md` dosyasında.
 
+## Yerel 0.3.1-local.2
+
+0.3.1-local.2 sürümünde beş yatay geçiş ve kelime genişliğinin %45’ini kaplama koşulları kaldırıldı. Kalem aracıyla her yönde karalama destekleniyor. Düzeltilmiş kelimenin içine birden çok geçiş yapılırsa kelime, ham mürekkepte kesişen çizgiler siliniyor. Seçenek başlangıçta kapalı. Ctrl+Z geri alıyor.
+
+108 sınama geçti. Jeton sözcüğü 72 yönde üç yakınlaştırmada sınandı. Komşu kelime, fosforlu, tek çizgi, küçük titreme, tek çember ve geri alma kontrol edildi. Windows sanal kalemiyle JETON yazıldı ve yatay, dikey, iki çapraz ve serbest karalama ayrı ayrı denendi. Her denemede kelime ve karalama izi kayıttan kalktı. Fiziksel tablet bu sürümde denenmedi. Kaynak gönderilmedi.
+
 ## Yerel 0.3.1-local.1
 
 Şablonlar ve windows 0.3.0 değişiklikleri yerelde birleşti. 0.3.1-local.1 sürümünde kaleme otomatik dönüş varsayılan olarak kapalı. Önceki ayar tek seferlik sıfırlanır. Ekran, silgi ve dışa aktarma aynı harf sınırlarını kullanıyor. Kısa çizgilerin silgi dışında kalan bölümü korunuyor. Tanıma ölçeği, harf gruplama ve geç gelen sonuçlar düzeltildi. Kement menüsünden Windows'un diğer okumaları seçilebiliyor.

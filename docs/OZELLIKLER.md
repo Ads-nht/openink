@@ -19,7 +19,8 @@ Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](or
 - [~] Kalemin yan tuşuyla silme
 - [x] Android tabletinin kalemiyle yazma (ADB ile bağlanır; Openink'te yok, kullanıcının isteği)
 - [~] Geri al / yinele
-- [ ] Hızlı silerken büyüyen silgi, karalayarak silme
+- [ ] Hızlı silerken büyüyen silgi
+- [x] Her yönde karalayarak silme
 - [~] Düz fosforlu, kalemi bekletince düz çizgi (45° kilidi), titreme düzeltme kaydırıcısı
 - [~] Bekletince şekle dönüşen çizim (temel şekiller)
 - [ ] Kement: [~] seç, sayfalar arası taşı, sil, çoğalt, renk, boyut · [ ] döndür, çevir, yalnız belli türler, ekran görüntüsü
@@ -87,7 +88,7 @@ Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](or
 - [x] Kalem hareketi tahmini. Düz ilerleyen vuruşlarda en fazla 5 ms ileriye, 3,5 ekran birimiyle sınırlı önizleme. Deftere yalnız ölçülen hareket yazılır.
 - [x] Basınç kalibrasyonu. Hafiften serte çizilen en az 24 örneğin yüzde 5–95 aralığı ve basınç eğrisi.
 - [x] Yakın kelimelerin satır çizgisi, boyut ve boşluk hizalaması. Yeni satır ve geniş sütun boşlukları korunur.
-- [x] Karalayarak silme. Açıldığında yazının üzerinde enine en az beş geçiş yap. Ctrl+Z geri alır.
+- [x] Karalayarak silme için kalem çubuğundaki dişliden Araçlar → Karalayarak sil seçeneğini aç. Kalemi kaldırmadan yazının üzerinde herhangi bir yönde ileri, geri, tekrar ileri git. Düzeltilmiş kelimenin bir harfi üzerinde karalamak tüm kelimeyi siler. Normal mürekkepte kesişen çizgiler silinir. Ctrl+Z geri alır.
 - [x] Yan tuş ve silgi sinyaline ayrı görev. Windows'un bildirdiği tuşlar için silgi, geri alma, yineleme, menü, fosforlu veya kalem.
 - [x] Dairesel menü. R, sağ tıklama veya atanmış kalem tuşu. Ortası ve Esc kapatır.
 - [x] Eğim. Destekli cihazda fırça ve dolma kalemin kalınlığı, kaligrafi ucunun başlangıç açısı.

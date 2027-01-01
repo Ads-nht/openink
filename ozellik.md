@@ -1,4 +1,9 @@
-# Openink Windows 0.3.1-local.1
+# Openink Windows 0.3.1-local.2
+
+## 0.3.1-local.2 — Her yönde karalayarak silme
+
+- [x] Karalayarak silme için kalem çubuğundaki dişliden Araçlar → Karalayarak sil seçeneğini aç. Kalemi kaldırmadan yazının üzerinde herhangi bir yönde ileri, geri, tekrar ileri git. Düzeltilmiş kelimenin bir harfi üzerinde karalamak tüm kelimeyi siler. Normal mürekkepte kesişen çizgiler silinir. Ctrl+Z geri alır.
+- [x] Yatay, dikey ve çapraz hareketler, iki yönden başlama, komşu kelimeyi koruma ve geri alma 72 açıda ve üç yakınlaştırma düzeyinde sınandı.
 
 ## 0.3.1-local.1 — Silgi ve yazı tanıma
 
@@ -66,7 +71,7 @@ Kaynak bölge seçilen arka plan rengiyle örtülür. Üzerine yeni öğe çizil
 - [x] Kalem hareketi tahmini. Düz ilerleyen vuruşlarda en fazla 5 ms ileriye, 3,5 ekran birimiyle sınırlı önizleme. Deftere yalnız ölçülen hareket yazılır.
 - [x] Basınç kalibrasyonu. Hafiften serte çizilen en az 24 örneğin yüzde 5–95 aralığı ve basınç eğrisi.
 - [x] Yakın kelimelerin satır çizgisi, boyut ve boşluk hizalaması. Yeni satır ve geniş sütun boşlukları korunur.
-- [x] Karalayarak silme. Açıldığında yazının üzerinde enine en az beş geçiş yap. Ctrl+Z geri alır.
+- [x] Karalayarak silme seçeneği. Yeni hareketler için 0.3.1-local.2 bölümüne bak.
 - [x] Yan tuş ve silgi sinyaline ayrı görev. Windows'un bildirdiği tuşlar için silgi, geri alma, yineleme, menü, fosforlu veya kalem.
 - [x] Dairesel menü. R, sağ tıklama veya atanmış kalem tuşu. Ortası ve Esc kapatır.
 - [x] Eğim. Destekli cihazda fırça ve dolma kalemin kalınlığı, kaligrafi ucunun başlangıç açısı.
