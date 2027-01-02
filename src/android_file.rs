@@ -11,10 +11,10 @@
 //!                                                              pages/<id>.ink or tiles/<x>_<y>.ink
 //! ```
 //!
-//! What this app can't show (text, shapes, pictures) is kept in `<notebook>/android` and goes back out.
+//! Plain pictures go both ways. What this app can't show (text, shapes, framed pictures) is kept in `<notebook>/android` and goes back out.
 
 use crate::ink::{LineStyle, PenType, Pt, Stroke, Tip};
-use crate::model::{Id, Kind, Library, Notebook, NotebookMeta, PAPER_SIZES, Page, PageStyle, PdfPage, Store, Template, new_id, now_ms};
+use crate::model::{Content, Id, Kind, Library, Notebook, NotebookMeta, Object, PAPER_SIZES, Page, PageStyle, PdfPage, Store, Template, new_id, now_ms};
 use flate2::{Compression, Crc, read::DeflateDecoder, read::GzDecoder, write::DeflateEncoder, write::GzEncoder};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -392,6 +392,39 @@ fn style(o: &Value) -> PageStyle {
     PageStyle { template, width, height, paper: [r, g, b, a], density: level("density", 5), line_width: level("lineWidth", 3), ..PageStyle::default() }
 }
 
+// ---- Pictures (ElementCodec) ------------------------------------------------------------------------
+
+/// A picture as Openink writes it: a box around its middle.
+fn picture_json(o: &Object) -> Option<Value> {
+    let [x, y, w, h] = o.rect;
+    let asset = o.asset.as_ref().filter(|_| o.kind == Content::Picture)?;
+    Some(json!({ "id": new_id(), "cx": x + w / 2.0, "cy": y + h / 2.0, "w": w, "h": h, "rot": 0.0, "type": "image", "asset": asset }))
+}
+
+/// None: something else, or a picture with a look this app doesn't know (turned, cut, framed).
+fn picture(e: &Value) -> Option<Object> {
+    let asset = e["asset"].as_str().filter(|a| e["type"] == "image" && safe(a) && crate::pdf::is_picture(Path::new(a)))?;
+    let number = |k: &str, usual: f64| e[k].as_f64().unwrap_or(usual);
+    let crop: Vec<f64> = e["crop"].as_array().map_or(vec![0.0, 0.0, 1.0, 1.0], |c| c.iter().filter_map(Value::as_f64).collect());
+    let plain = [("rot", 0.0), ("borderWidth", 0.0), ("cornerRadius", 0.0), ("opacity", 1.0)].iter().all(|(k, v)| (number(k, *v) - v).abs() < 0.001)
+        && crop == [0.0, 0.0, 1.0, 1.0]
+        && e["mirrored"] != true;
+    let [cx, cy, w, h] = ["cx", "cy", "w", "h"].map(|k| number(k, f64::NAN) as f32);
+    let sound = [cx, cy, w, h].iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0;
+    (plain && sound).then(|| Object {
+        original: vec![],
+        source: None,
+        asset: Some(asset.into()),
+        rect: [cx - w / 2.0, cy - h / 2.0, w, h],
+        kind: Content::Picture,
+        text: String::new(),
+        color: [0, 0, 0, 255],
+        fill: [0; 4],
+        background: [0; 4],
+        width: 0.0,
+    })
+}
+
 // ---- Out --------------------------------------------------------------------------------------------
 
 /// The files under `dir`, as "a/b.c".
@@ -453,8 +486,25 @@ pub fn export(book: &Notebook, meta: &NotebookMeta) -> Result<Vec<u8>, String> {
             inner.add(&format!("pages/{}.ink", p.id), &encode_ink(p.strokes.iter()))?;
         }
     }
+    let mut objects: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for p in &book.pages {
+        for (o, e) in p.objects.iter().filter_map(|o| Some((o, picture_json(o)?))) {
+            let [x, y] = [o.rect[0] + o.rect[2] / 2.0, o.rect[1] + o.rect[3] / 2.0].map(|v| (v / TILE).floor() as i32);
+            let name = if canvas { format!("tiles/{x}_{y}.objects.json") } else { format!("pages/{}.objects.json", p.id) };
+            objects.entry(name).or_default().push(e);
+        }
+    }
     for (name, path) in files_in(&book.assets.with_file_name("android")) {
-        inner.add(&name, &read(&path)?)?;
+        let bytes = read(&path)?;
+        // Kept text and shapes lie over the pictures.
+        let kept = objects.get_mut(&name).zip(serde_json::from_slice::<Value>(&bytes).ok());
+        match kept {
+            Some((list, kept)) => list.extend(kept["elements"].as_array().into_iter().flatten().cloned()),
+            None => inner.add(&name, &bytes)?,
+        }
+    }
+    for (name, elements) in objects {
+        inner.add(&name, &text(&json!({ "version": 1, "elements": elements })))?;
     }
 
     let mut out = ZipWriter::default();
@@ -574,10 +624,22 @@ fn one(store: &Store, library: &mut Library, folder: &Option<Id>, zip: &Zip, ass
         if known || ours || !name.split('/').all(safe) {
             continue;
         }
-        if let Some(bytes) = zip.read(name) {
-            write(dir.join(name), &bytes)?;
-            done.hidden |= name.ends_with(".objects.json");
+        let Some(mut bytes) = zip.read(name) else { continue };
+        if let Some(stem) = name.strip_suffix(".objects.json")
+            && let Ok(mut doc) = serde_json::from_slice::<Value>(&bytes)
+            && let Some(elements) = doc["elements"].as_array_mut()
+        {
+            let page = if kind == Kind::Canvas { pages.first_mut() } else { pages.iter_mut().find(|p| stem == format!("pages/{}", p.id)) };
+            if let Some(page) = page {
+                elements.retain(|e| picture(e).map(|o| page.objects.push(o)).is_none());
+            }
+            if elements.is_empty() {
+                continue;
+            }
+            bytes = doc.to_string().into_bytes();
         }
+        write(dir.join(name), &bytes)?;
+        done.hidden |= name.ends_with(".objects.json");
     }
     let count = pages.len();
     let mut book = Notebook { id: id.clone(), kind, pages, assets };
@@ -647,10 +709,16 @@ mod tests {
             let id = a.create(&mut lib, "Matematik ğüş", None, kind, look).unwrap();
             let mut book = a.open(&id).unwrap();
             book.pages[0].strokes = vec![stroke(pen(PenType::Brush, LineStyle::Solid, 7, 45), 20.0), stroke(Tip::Highlighter, 700.0)];
+            let image = json!({ "type": "image", "asset": "a.png", "cx": 600.0, "cy": 90.0, "w": 200.0, "h": 100.0, "rot": 0.0 });
+            book.pages[0].objects.push(picture(&image).unwrap());
+            assert!(picture(&json!({ "type": "image", "asset": "a.png", "cx": 6, "cy": 9, "w": 2, "h": 1, "rot": 30 })).is_none());
             book.pages[0].dirty = true;
             if kind == Kind::Pages {
                 std::fs::create_dir_all(&book.assets).unwrap();
                 std::fs::write(book.assets.join("x.pdf"), b"pdf").unwrap();
+                std::fs::create_dir_all(book.assets.with_file_name("android").join("pages")).unwrap();
+                let note = format!(r#"{{"version":1,"elements":[{{"id":"t","type":"text","text":"a"}}]}}"#);
+                std::fs::write(book.assets.with_file_name("android").join(format!("pages/{}.objects.json", book.pages[0].id)), note).unwrap();
                 book.pages.push(Page { pdf: Some(PdfPage { asset: "x.pdf".into(), index: 3 }), bookmarked: true, ..Page::new(PageStyle { width: 400.0, height: 200.0, ..Default::default() }) });
             }
             a.save_notebook(&mut book).unwrap();
@@ -662,7 +730,9 @@ mod tests {
             assert_eq!(done.made, [id.clone()]);
             let back = b.open(&id).unwrap();
             assert_eq!((other.notebooks[0].title.as_str(), back.kind, back.pages.len()), ("Matematik ğüş", kind, book.pages.len()));
+            assert_eq!(done.hidden, kind == Kind::Pages);
             for (p, q) in book.pages.iter().zip(&back.pages) {
+                assert_eq!(p.objects, q.objects);
                 assert_eq!((p.style, p.bookmarked, &p.pdf, p.strokes.len()), (q.style, q.bookmarked, &q.pdf, q.strokes.len()));
                 for (s, t) in p.strokes.iter().zip(&q.strokes) {
                     assert_eq!((s.tip, s.color, s.width, s.pts.len()), (t.tip, t.color, t.width, t.pts.len()));

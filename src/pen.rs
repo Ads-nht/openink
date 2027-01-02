@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, ScreenToClient};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_V};
 use windows::Win32::UI::Input::Pointer::*;
@@ -93,6 +93,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _: us
     if msg == WM_TABLET_QUERYSYSTEMGESTURESTATUS {
         return LRESULT(NO_GESTURES);
     }
+    if msg == WM_WINDOWPOSCHANGING {
+        let result = unsafe { DefSubclassProc(hwnd, msg, w, l) };
+        unsafe { leave_a_pixel(&mut *(l.0 as *mut WINDOWPOS)) };
+        return result;
+    }
     if msg == WM_KEYDOWN && w.0 as u16 == VK_V.0 {
         let held = |key: u16| unsafe { GetKeyState(key as i32) } < 0;
         if held(VK_CONTROL.0) && !held(VK_MENU.0) {
@@ -103,6 +108,19 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _: us
         unsafe { read(hwnd, msg, (w.0 & 0xffff) as u32) };
     }
     unsafe { DefSubclassProc(hwnd, msg, w, l) }
+}
+
+/// Graphics drivers show an OpenGL window that covers the screen exactly in a mode of their own, past the
+/// desktop: screenshots then show an old picture. In full screen ours is one pixel taller than the screen.
+unsafe fn leave_a_pixel(p: &mut WINDOWPOS) {
+    if (p.flags & SWP_NOSIZE).0 != 0 || (p.flags & SWP_NOMOVE).0 != 0 {
+        return;
+    }
+    let r = RECT { left: p.x, top: p.y, right: p.x + p.cx, bottom: p.y + p.cy };
+    let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if unsafe { GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut screen) }.as_bool() && screen.rcMonitor == r {
+        p.cy += 1;
+    }
 }
 
 unsafe fn read(hwnd: HWND, msg: u32, id: u32) {

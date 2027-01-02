@@ -28,6 +28,7 @@ Uygulama açılıyor; kütüphane, defter ekranı, kalemler, silgi, kement, PDF 
 | Dışa aktarma | `export.rs`, `export/`, `export_ui.rs` | Sınamalar: çıkan PDF Windows'un okuyucusuyla çizilip karşılaştırıldı. Pencerenin düğmeleri ve kaydetme penceresi elle denenmedi |
 | Görevler, not grafiği | `tasks.rs`, `tasks_ui.rs`, `graph.rs`, `library_ui/tasks_page.rs`, `library_ui/graph_page.rs`, `editor_ui/tasks_panel.rs` | Sınamalar ve ekran görüntüsü; tıklamalar denenmedi |
 | Sekmeler, yan yana, kaldığı yer | `tabs.rs`, `main.rs` | Sınamalar ve ekran görüntüsü |
+| Panodan resim, tam ekran | `clipboard.rs`, `canvas/pictures.rs` | Sınamalar; gerçek pencerede Ctrl+V ve F11 |
 | Android Openink defterleri | `android_file.rs` | Sınamalar ve bağımsız zip okuyucu. **Gerçek tablette "Bring in" denenmedi**, tabletten gelen gerçek dosya da okunmadı |
 | Android tabletinin kalemi | `android_pen.rs`, `tablet_ui.rs`, `tablet/` | Galaxy Tab S9 FE+ ile kullanıcı yazdı |
 | Kütüphane ekranı | `library_ui.rs`, `library_ui/` | Yalnız ekran görüntüsü; tıklamalar denenmedi |

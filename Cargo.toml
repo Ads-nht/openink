@@ -1,6 +1,6 @@
 [package]
 name = "openink-windows"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -19,7 +19,7 @@ glow = "0.17"
 lopdf = { version = "0.48", default-features = false }
 flate2 = "1.2.0"
 png = "0.18.1"
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png"] }
 windows-collections = "0.101.0"
 raw-window-handle = "0.6.2"
 serde = { version = "1.0.230", features = ["derive"] }

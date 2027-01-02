@@ -210,6 +210,10 @@ pub(super) fn layers(sheet: &Sheet, assets: &Path, background: bool) -> Result<V
     for o in sheet.objects {
         match o.kind {
             Content::Text => result.push(Layer::Fill(o.color, letters(o, hand.as_deref())?)),
+            Content::Picture if o.asset.is_some() => {
+                let file = assets.join(o.asset.as_deref().unwrap_or_default());
+                result.push(Layer::Region(o.rect, crate::pdf::render_page(&file, 0, (o.rect[2] * 3.).clamp(1., 2400.) as u32)?));
+            }
             Content::Picture => {
                 let pdf = sheet.pdf.ok_or("Missing source document")?;
                 let src = o.source.ok_or("Missing source region")?;

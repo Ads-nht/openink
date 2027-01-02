@@ -9,6 +9,8 @@ pub fn t(s: &'static str) -> &'static str {
         };
     }
     match s {
+        "Full screen" => "Tam ekran",
+        "Leave full screen" => "Tam ekrandan çık",
         "Today" => "Bugün",
         "Tomorrow" => "Yarın",
         "Yesterday" => "Dün",

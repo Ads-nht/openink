@@ -340,9 +340,11 @@ fn imported_and_edited_regions_survive_both_exporters() {
     let mut page=Page::new(PageStyle{width:200.,height:150.,..Default::default()});
     image::RgbImage::from_pixel(200,150,image::Rgb([230,210,180])).save(root.join("sheet.png")).unwrap();
     page.pdf=Some(PdfPage{asset:"sheet.png".into(),index:0});
-    let photo=Region{source:Some([5.,5.,30.,30.]),rect:[45.,5.,30.,30.],kind:Content::Picture,text:String::new(),
+    let photo=Region{asset:None,source:Some([5.,5.,30.,30.]),rect:[45.,5.,30.,30.],kind:Content::Picture,text:String::new(),
         original:vec![],color:[0,0,0,255],fill:[20,140,80,255],width:2.,background:[255;4]};
     page.objects.push(photo.clone());
+    page.objects.push(Region{source:None,asset:Some("own.png".into()),rect:[150.,5.,40.,20.],..photo.clone()});
+    image::RgbImage::from_pixel(40,20,image::Rgb([90,60,200])).save(root.join("own.png")).unwrap();
     page.objects.push(Region{source:None,rect:[95.,5.,50.,50.],kind:Content::Ellipse,..photo.clone()});
     page.objects.push(Region{source:None,rect:[10.,70.,175.,45.],kind:Content::Text,text:"Rehber Çığ".into(),..photo});
     let book=Notebook{pages:vec![page],assets:root.clone(),..Default::default()};
@@ -351,6 +353,7 @@ fn imported_and_edited_regions_survive_both_exporters() {
         img.is(15.,15.,WHITE);
         img.is(60.,15.,[230,210,180]);
         img.is(120.,30.,[20,140,80]);
+        img.is(170.,15.,[90,60,200]);
         assert!((70..115).any(|y|(10..185).any(|x|img.rgba(x as f32,y as f32)[0]<100)));
     }
     std::fs::remove_dir_all(root).unwrap();

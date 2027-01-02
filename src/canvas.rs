@@ -7,6 +7,7 @@
 //! - screen: egui's logical pixels. `View` turns world into screen.
 
 mod objects;
+mod pictures;
 pub mod tablet;
 use crate::gpu::{Batch, Renderer};
 use crate::ink::{self, Bounds, HIGHLIGHTER_ALPHA, HIGHLIGHTER_WIDTHS, LineStyle, PenType, Pt, Rgba, Stroke, Tip};
@@ -212,6 +213,8 @@ enum Gesture {
 pub struct Selection {
     pub page: usize,
     pub strokes: Vec<Arc<Stroke>>,
+    /// Pictures of the page, by their place in its objects.
+    pictures: Vec<usize>,
     bounds: Bounds,
     /// How far it has been dragged but not yet put down, in points.
     offset: Vec2,
@@ -243,8 +246,8 @@ impl Selection {
     }
 }
 
-/// Copied ink, for every open notebook.
-static CLIPBOARD: Mutex<Vec<Arc<Stroke>>> = Mutex::new(Vec::new());
+/// What was copied here, for every open notebook.
+static CLIPBOARD: Mutex<pictures::Copied> = Mutex::new(pictures::Copied::NONE);
 
 /// Where a notebook was left. `x`, `y`: the point at the top left of the free area, from the corner of
 /// `page` (None on the endless canvas). `zoom`: 1 = the page fits the width.
@@ -596,18 +599,23 @@ impl Canvas {
     pub fn delete_selection(&mut self) {
         if let Some(s) = self.selection.take() {
             let left = self.without(&s);
-            self.replace_strokes(s.page, left);
+            if s.pictures.is_empty() {
+                self.replace_strokes(s.page, left);
+            } else {
+                let objects = self.book.pages[s.page].objects.iter().enumerate().filter(|(i, _)| !s.pictures.contains(i)).map(|(_, o)| o.clone()).collect();
+                self.replace_all(s.page, left, objects);
+            }
         }
     }
 
     pub fn copy_selection(&mut self) {
-        if let Some(s) = &self.selection {
-            *CLIPBOARD.lock().unwrap() = s.strokes.clone();
+        if let Some(copied) = self.copied() {
+            *CLIPBOARD.lock().unwrap() = copied;
         }
     }
 
     pub fn can_paste(&self) -> bool {
-        !CLIPBOARD.lock().unwrap().is_empty()
+        !CLIPBOARD.lock().unwrap().is_empty() || crate::clipboard::has_picture()
     }
 
     /// Pastes in the middle of what is on screen.
@@ -615,37 +623,17 @@ impl Canvas {
         self.paste_at(None);
     }
 
-    /// Pastes with its middle under `pointer` (from the canvas's corner), on the page that is there.
-    fn paste_at(&mut self, pointer: Option<Pos2>) {
-        let copies = CLIPBOARD.lock().unwrap().clone();
-        let Some(v) = self.view.filter(|_| !copies.is_empty()) else { return };
-        let mut b = Bounds::EMPTY;
-        copies.iter().for_each(|s| b.union(&s.bounds));
-        let world = |p: Pos2| v.origin + p.to_vec2() / v.scale;
-        let middle = world(pos2(self.size.x / 2.0, (self.top + self.size.y) / 2.0));
-        let to = pointer.map(world).filter(|w| self.page_at(*w).is_some()).unwrap_or(middle);
-        let page = self.nearest_page(to);
-        let mut at = to - self.page_origin(page);
-        if !self.endless() {
-            // On the page as far as it fits.
-            let style = &self.book.pages[page].style;
-            let half = vec2(b.x1 - b.x0, b.y1 - b.y0) / 2.0;
-            let inside = |v: f32, half: f32, size: f32| if 2.0 * half < size { v.clamp(half, size - half) } else { size / 2.0 };
-            at = vec2(inside(at.x, half.x, style.width), inside(at.y, half.y, style.height));
-        }
-        self.insert_selected(page, copies, at - vec2((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0));
-    }
-
     pub fn duplicate_selection(&mut self) {
         if let Some(s) = &self.selection {
             let (page, copies) = (s.page, s.strokes.clone());
-            self.insert_selected(page, copies, vec2(12.0, 12.0));
+            let pictures = s.pictures.iter().map(|i| self.book.pages[page].objects[*i].clone()).collect();
+            self.insert_with(page, copies, pictures, vec2(12.0, 12.0));
         }
     }
 
     /// Changes every selected stroke, e.g. its colour. The strokes get their shape rebuilt.
     pub fn edit_selection(&mut self, change: impl Fn(&mut Stroke)) {
-        let Some(s) = self.selection.take() else { return };
+        let Some(s) = self.selection.take_if(|s| !s.strokes.is_empty()) else { return };
         let mut chosen = vec![];
         let list = self.book.pages[s.page]
             .strokes
@@ -663,7 +651,7 @@ impl Canvas {
             })
             .collect();
         self.replace_strokes(s.page, list);
-        self.select(s.page, chosen);
+        self.select_with(s.page, chosen, s.pictures);
     }
 
     pub fn resize_selection(&mut self,factor:f32) {
@@ -671,6 +659,11 @@ impl Canvas {
         let b=s.bounds;
         if self.view_only || (b.x1-b.x0).max(b.y1-b.y0)*factor>50000. {return}
         let center=vec2(b.x0+b.x1,b.y0+b.y1)*0.5;
+        if !s.pictures.is_empty() {
+            if let Some(s)=&mut self.selection {(s.anchor,s.scale)=(center,factor);}
+            self.drop_selection();
+            return;
+        }
         self.edit_selection(|stroke|{
             for p in &mut stroke.pts{
                 let v=center+(vec2(p.x,p.y)-center)*factor;
@@ -740,28 +733,9 @@ impl Canvas {
         page.strokes.iter().filter(|k| !s.strokes.iter().any(|c| Arc::ptr_eq(c, k))).cloned().collect()
     }
 
+    #[cfg(any(test, debug_assertions, feature="screenshots"))]
     fn select(&mut self, page: usize, strokes: Vec<Arc<Stroke>>) {
-        let mut bounds = Bounds::EMPTY;
-        strokes.iter().for_each(|s| bounds.union(&s.bounds));
-        self.selection = (!strokes.is_empty()).then_some(Selection { page, strokes, bounds, offset: Vec2::ZERO, scale: 1.0, anchor: Vec2::ZERO });
-    }
-
-    fn insert_selected(&mut self, page: usize, strokes: Vec<Arc<Stroke>>, shift: Vec2) {
-        if strokes.is_empty() {
-            return;
-        }
-        let moved: Vec<_> = strokes
-            .iter()
-            .map(|s| {
-                let mut s = (**s).clone();
-                s.translate(shift.x, shift.y);
-                Arc::new(s)
-            })
-            .collect();
-        let mut list = self.book.pages[page].strokes.clone();
-        list.extend(moved.iter().cloned());
-        self.replace_strokes(page, list);
-        self.select(page, moved);
+        self.select_with(page, strokes, vec![]);
     }
 
     /// Puts a dragged selection down where it is now.
@@ -773,6 +747,7 @@ impl Canvas {
         let page = self.nearest_page(from + (a + b) / 2.0);
         let shift = from - self.page_origin(page);
         let mut placed = vec![];
+        let pictures;
         let mut place = |old: &Arc<Stroke>| {
             let new = Arc::new(s.placed(old, shift));
             placed.push(new.clone());
@@ -782,18 +757,32 @@ impl Canvas {
             // In place, so that what was under other ink stays under it.
             let chosen = |k: &Arc<Stroke>| s.strokes.iter().any(|c| Arc::ptr_eq(c, k));
             let list = self.book.pages[page].strokes.iter().map(|k| if chosen(k) { place(k) } else { k.clone() }).collect();
-            self.replace_strokes(page, list);
+            if s.pictures.is_empty() {
+                self.replace_strokes(page, list);
+            } else {
+                let objects = self.book.pages[page].objects.iter().enumerate();
+                let objects = objects.map(|(i, o)| if s.pictures.contains(&i) { s.placed_picture(o, shift) } else { o.clone() }).collect();
+                self.replace_all(page, list, objects);
+            }
+            pictures = s.pictures;
         } else {
             let left = self.without(&s);
             let new: Vec<_> = s.strokes.iter().map(place).collect();
             self.remember_pages();
             self.book.pages[s.page].strokes = left;
             self.book.pages[s.page].dirty = true;
-            self.book.pages[page].strokes.extend(new);
-            self.book.pages[page].dirty = true;
+            let mut moved = vec![];
+            for i in s.pictures.iter().rev() {
+                moved.insert(0, s.placed_picture(&self.book.pages[s.page].objects.remove(*i), shift));
+            }
+            let to = &mut self.book.pages[page];
+            pictures = (to.objects.len()..to.objects.len() + moved.len()).collect();
+            to.strokes.extend(new);
+            to.objects.extend(moved);
+            to.dirty = true;
             self.touch();
         }
-        self.select(page, placed);
+        self.select_with(page, placed, pictures);
     }
 
     /// The selection's frame with its corners, from the canvas's corner. Never too small to grab.
@@ -1023,8 +1012,7 @@ impl Canvas {
         if (cut || pressed(Modifiers::NONE, Key::Delete)) && !self.view_only {
             self.delete_selection();
         }
-        if paste && self.can_paste() && !self.view_only {
-            self.paste_at(ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p)).map(|p| p - rect.min.to_vec2()));
+        if paste && !self.view_only && self.paste_at(ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p)).map(|p| p - rect.min.to_vec2())) {
             // So that it can be moved right away.
             tools.tool = Tool::Lasso;
         }
@@ -1313,8 +1301,12 @@ impl Canvas {
                     ink::inside(s, &points)
                         || tools.lasso_touch && points.windows(2).any(|w| ink::touches(s, w[0], w[1], 0.0))
                 };
-                let chosen = self.book.pages[page].strokes.iter().filter(|s| hit(s)).cloned().collect();
-                self.select(page, chosen);
+                let chosen: Vec<_> = self.book.pages[page].strokes.iter().filter(|s| hit(s)).cloned().collect();
+                let mut pictures = self.pictures_in(page, &points);
+                if chosen.is_empty() && pictures.is_empty() {
+                    pictures.extend(self.picture_at(page, &points));
+                }
+                self.select_with(page, chosen, pictures);
                 if self.selection.is_none(){self.select_object(page,&points);}
             }
             Some(Gesture::MoveSelection { .. } | Gesture::ScaleSelection { .. }) => self.drop_selection(),
@@ -1399,7 +1391,8 @@ impl Canvas {
             if page.imported_pdf().is_some() {
                 draw_lines(&painter, paper, to_screen(origin), v.scale, &page.style, false);
             }
-            objects::paint(&painter.with_clip_rect(rect.intersect(paper)),page,&self.book.assets,to_screen(origin),v.scale,pdfs,self.objects.draft.as_ref());
+            let hidden: &[usize] = self.selection.as_ref().filter(|s| s.page == i && s.is_moving()).map_or(&[], |s| &s.pictures);
+            objects::paint(&painter.with_clip_rect(rect.intersect(paper)),page,&self.book.assets,to_screen(origin),v.scale,pdfs,self.objects.draft.as_ref(),hidden);
             if page.bookmarked {
                 ribbon(&painter, paper);
             }
@@ -1455,6 +1448,7 @@ impl Canvas {
                 dark_paper: self.book.pages[over].style.is_dark(),
             });
         }
+        self.paint_moving(&painter, to_screen, v.scale, pdfs);
         gpu.paint(&painter, rect, batches);
 
         let accent = egui::Stroke::new(1.5, c.primary);
@@ -1538,7 +1532,7 @@ fn ribbon(p: &egui::Painter, paper: Rect) {
 }
 
 pub fn paint_objects(p:&egui::Painter,page:&Page,assets:&std::path::Path,origin:Pos2,scale:f32,pdfs:&mut Pdfs){
-    objects::paint(p,page,assets,origin,scale,pdfs,None);
+    objects::paint(p,page,assets,origin,scale,pdfs,None,&[]);
 }
 
 /// A whole page in small: paper, PDF and ink. `paper` has the page's proportions; `key` names the
@@ -1554,7 +1548,7 @@ pub fn paint_page(p: &egui::Painter, paper: Rect, page: &Page, assets: &std::pat
     if page.imported_pdf().is_some() {
         draw_lines(&p, paper, paper.min, scale, style, false);
     }
-    objects::paint(&p,page,assets,paper.min,scale,pdfs,None);
+    objects::paint(&p,page,assets,paper.min,scale,pdfs,None,&[]);
     let batch = Batch {
         key,
         strokes: page.strokes.clone(),

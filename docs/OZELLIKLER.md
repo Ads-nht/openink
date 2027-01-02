@@ -48,7 +48,9 @@ Yerel birleşim için [0.1.1 kontrol listesi](../ozellik.md) ve [uyum kartı](or
 
 ## 4. Sayfaya eklenenler
 
-- [ ] Resim (kırpma, çerçeve, saydamlık)
+- [x] Resim: başka programda kopyalananı Ctrl+V ile yapıştırma, kementle seçip taşıma, büyütme, kopyalama, silme
+- [ ] Resimde kırpma, çerçeve, saydamlık, döndürme
+- [x] Tam ekran (F11); Openink'te yok, kullanıcının isteği
 - [ ] Metin kutusu, yazı tipleri, Google Fonts
 - [ ] 34 şekil ve sonradan düzenleme, hizalama çizgileri
 - [ ] Tablo

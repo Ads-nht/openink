@@ -40,6 +40,7 @@ fn object(r: [f32; 4], source: bool) -> Object {
     Object {
         original: vec![],
         source: source.then_some(r),
+        asset: None,
         rect: r,
         kind: if source { Content::Picture } else { Content::Text },
         color: [30, 35, 48, 255],
@@ -134,13 +135,14 @@ pub(super) fn paint(
     k: f32,
     pdfs: &mut Pdfs,
     draft: Option<&Draft>,
+    hidden: &[usize],
 ) {
     let draft = draft.filter(|d| d.page == page.id);
     let items = page
         .objects
         .iter()
         .enumerate()
-        .filter(|(i, _)| draft.is_none_or(|d| d.index != Some(*i)))
+        .filter(|(i, _)| draft.is_none_or(|d| d.index != Some(*i)) && !hidden.contains(i))
         .map(|(_, o)| o)
         .chain(draft.map(|d| &d.item));
     for item in items.clone() {
@@ -158,7 +160,9 @@ pub(super) fn paint(
         let stroke = egui::Stroke::new(item.width * k, fg);
         match item.kind {
             Content::Picture => {
-                if let (Some(pdf), Some([x, y, w, h])) = (&page.pdf, item.source) {
+                if let Some(asset) = &item.asset {
+                    pdfs.paint(p, r, [item.rect[2], item.rect[3]], &assets.join(asset), 0, false);
+                } else if let (Some(pdf), Some([x, y, w, h])) = (&page.pdf, item.source) {
                     let scale = r.size() / vec2(w, h);
                     let size = vec2(page.style.width, page.style.height);
                     let full = Rect::from_min_size(r.min - vec2(x, y) * scale, size * scale);
@@ -223,7 +227,7 @@ impl Canvas {
         if !rect.is_finite() {
             return;
         }
-        let existing = p.objects.iter().enumerate().rev().find(|(_, o)| {
+        let existing = p.objects.iter().enumerate().rev().filter(|(_, o)| !pictures::is_picture(o)).find(|(_, o)| {
             let b = screen(o.rect, Pos2::ZERO, 1.);
             b.contains(rect.center()) || rect.contains(b.center())
         });

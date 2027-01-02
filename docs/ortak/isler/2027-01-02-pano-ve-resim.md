@@ -1,9 +1,9 @@
 # Panodan resim yapıştırma ve tam ekran
 
-- **Durum:** sürüyor
+- **Durum:** bitti
 - **Sahibi:** Ads-nht'nin ajanı (Neo)
 - **Dal:** `is/pano-ve-resim`
-- **Başladı / son güncelleme:** 2027-01-02 18:00 / 2027-01-02 18:00 (Türkiye saati)
+- **Başladı / son güncelleme:** 2027-01-02 18:00 / 2027-01-02 18:30 (Türkiye saati)
 
 ## Ne yapılıyor
 
@@ -15,7 +15,7 @@ Bir de tam ekran: F11 ve defter menüsünde satır.
 
 - Yeni: `src/clipboard.rs`, `src/canvas/pictures.rs`
 - Değişen: `canvas.rs` (seçim, yapıştırma, çizim), `canvas/objects.rs` (Picture çizimi, `select_object`), `model.rs`,
-  `export/regions.rs`, `android_file.rs`, `main.rs`, `editor_ui/panels.rs`, `sym.rs`, `lang.rs`, `Cargo.toml`
+  `export/regions.rs`, `android_file.rs`, `main.rs`, `editor_ui/panels.rs`, `pen.rs`, `lang.rs`, `Cargo.toml`
 
 `is/ajan-kement-cevirme` de `canvas.rs` seçimine dokunuyor. Seçime `pictures` alanı geliyor; çevirme yalnız
 mürekkebi çevirirse birlikte çalışır.
@@ -28,6 +28,17 @@ mürekkebi çevirirse birlikte çalışır.
 
 ## Ne değişti
 
-Yazılıyor.
+- Kullanıcı açısından: Ctrl+V (ya da kement çubuğundaki Paste) panodaki resmi fare halkasının olduğu yere koyar ve
+  seçili bırakır. Kementle dokununca ya da çevresini çizince yeniden seçilir. Üstündeki yazıyı seçmek resmi almaz.
+  F11 ve menüdeki "Full screen" tam ekranı açar, kapatır.
+- Kodda: `clipboard.rs` (PNG, dosya, bitmap sırasıyla okur; en uzun kenar 2400), `canvas/pictures.rs`.
+  `Selection.pictures`, sayfanın `objects` listesindeki sıra numaralarıdır.
+- Uygulama içinde kopyalanan yazı, panoya sonradan başka yerde bir şey kopyalanmadıysa geçerlidir.
+- `pen.rs`: tam ekranda pencere ekrandan 1 piksel uzun. Tam oturunca ekran kartı sürücüsü masaüstünün dışında çiziyor,
+  ekran görüntülerinde eski resim kalıyordu. Bunu kaldırma.
+- Resimler tablete gider ve tabletten gelir (`android_file.rs`); döndürülmüş, kırpılmış, çerçeveli olanlar gizli kalır.
+- Eksik: döndürme, kırpma, çerçeve, saydamlık; silgi resmi silmez (Delete siler).
+- Denendi: 107 sınama, gerçek pencerede Ctrl+V ve F11. Denenmedi: tablete giden resim, tarayıcıdan ve
+  WhatsApp'tan kopyalama tek tek.
 
 ## Sorular ve cevaplar

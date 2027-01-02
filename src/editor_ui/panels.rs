@@ -45,6 +45,12 @@ impl EditorUi {
                     *action = Some(Action::PickBeside);
                     this.popup = Popup::None;
                 }
+                let full = ctx.input(|i| i.viewport().fullscreen) == Some(true);
+                let title = if full { crate::lang::t("Leave full screen") } else { crate::lang::t("Full screen") };
+                if panel_row(ui, &c, sym::CropFree, title, "F11", false).clicked() {
+                    *action = Some(Action::FullScreen);
+                    this.popup = Popup::None;
+                }
                 if paged {
                     let title = if crate::lang::TR.get(){format!("SAYFA {} / {}",page+1,canvas.book.pages.len())}else{format!("PAGE {} OF {}", page + 1, canvas.book.pages.len())};
                     ui.label(egui::RichText::new(title).font(theme::caps()).color(c.text_faint));
@@ -334,19 +340,25 @@ impl EditorUi {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.set_height(38.0);
-                    let (rect, colour) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
-                    if colour.hovered() {
-                        ui.painter().circle_filled(rect.center(), 19.0, c.field);
-                    }
-                    widgets::rainbow(ui.painter(), rect.center(), 11.0, 0.0);
-                    if colour.on_hover_text(crate::lang::t("Colour")).clicked() {
-                        self.popup = Popup::SelectionColour(rect);
+                    // A picture has no colour or thickness to change.
+                    let ink = canvas.selection.as_ref().is_some_and(|s| !s.strokes.is_empty());
+                    if ink {
+                        let (rect, colour) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+                        if colour.hovered() {
+                            ui.painter().circle_filled(rect.center(), 19.0, c.field);
+                        }
+                        widgets::rainbow(ui.painter(), rect.center(), 11.0, 0.0);
+                        if colour.on_hover_text(crate::lang::t("Colour")).clicked() {
+                            self.popup = Popup::SelectionColour(rect);
+                        }
                     }
                     if action(ui,&c,sym::Remove,if cx.settings.tools.turkish{"Küçült"}else{"Shrink"},c.text_muted).clicked(){canvas.resize_selection(1./1.15);}
                     if action(ui,&c,sym::Add,if cx.settings.tools.turkish{"Büyüt"}else{"Enlarge"},c.text_muted).clicked(){canvas.resize_selection(1.15);}
-                    let width = action(ui, &c, sym::LineWeight, crate::lang::t("Thickness"), c.text_muted);
-                    if width.clicked() {
-                        self.popup = Popup::SelectionWidth(width.rect);
+                    if ink {
+                        let width = action(ui, &c, sym::LineWeight, crate::lang::t("Thickness"), c.text_muted);
+                        if width.clicked() {
+                            self.popup = Popup::SelectionWidth(width.rect);
+                        }
                     }
                     if action(ui, &c, sym::ContentCopy, crate::lang::t("Copy"), c.text_muted).clicked() {
                         canvas.copy_selection();

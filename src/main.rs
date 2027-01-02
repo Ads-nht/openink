@@ -8,6 +8,7 @@ mod recognize;
 mod android_file;
 mod android_pen;
 mod canvas;
+mod clipboard;
 mod dialogs;
 mod editor_ui;
 mod export;
@@ -91,6 +92,8 @@ pub enum Action {
     /// Let the user pick a notebook to show beside this one.
     PickBeside,
     BackToLibrary,
+    /// Fill the screen, or go back to a window (also F11).
+    FullScreen,
     /// Show the card for an Android tablet used as a pen.
     Tablet,
     /// Ask for PDFs and make a notebook of each, in this folder.
@@ -160,6 +163,8 @@ struct App {
     pdfs: pdf::Pdfs,
     window: isize,
     ctx: egui::Context,
+    /// Until then every frame is drawn: Windows changes the window's size in steps and not every step asks for one.
+    resizing_until: Option<Instant>,
     tablet: android_pen::AndroidPen,
     tablet_ui: tablet_ui::TabletUi,
     /// The notebook of the tab on screen.
@@ -215,6 +220,7 @@ impl App {
             pdfs: pdf::Pdfs::new(cc.egui_ctx.clone()),
             window,
             ctx: cc.egui_ctx.clone(),
+            resizing_until: None,
             tablet: android_pen::AndroidPen::new(window, cc.egui_ctx.clone()),
             tablet_ui: Default::default(),
             canvas: None,
@@ -287,6 +293,11 @@ impl App {
         match action {
             Action::BackToLibrary => self.park(),
             Action::PickBeside => self.tabs_ui.pick_beside(),
+            Action::FullScreen => {
+                let on = self.ctx.input(|i| i.viewport().fullscreen) == Some(true);
+                self.ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!on));
+                self.resizing_until = Some(Instant::now() + Duration::from_millis(1500));
+            }
             Action::Tablet => self.tablet_ui.open(&self.tablet),
             Action::ImportPdf(folder) => {
                 let files = dialogs::pick_pdfs(self.window);
@@ -713,6 +724,12 @@ impl eframe::App for App {
         crate::lang::TR.set(self.settings.tools.turkish);
         self.pdfs.tick();
         self.dropped(&ctx);
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+            self.act(Action::FullScreen);
+        }
+        if self.resizing_until.is_some_and(|t| Instant::now() < t) {
+            ctx.request_repaint();
+        }
         let rect = ctx.content_rect();
         ui.painter().rect_filled(rect, 0.0, c.bg);
         // Before the screens, so its keys don't reach them.

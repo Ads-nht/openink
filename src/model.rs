@@ -373,6 +373,9 @@ pub struct Object {
     pub original:Vec<u8>,
     /// Original region and destination in page points (x,y,width,height).
     pub source:Option<[f32;4]>,
+    /// A picture's own file in the notebook's assets; without one it shows `source` of the page's PDF.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub asset:Option<String>,
     pub rect:[f32;4],
     pub kind:Content,
     pub text:String,
@@ -875,7 +878,7 @@ mod tests {
             let pdf=p.pdf.as_ref().unwrap();
             let crop=crate::pdf::region(&b.assets.join(&pdf.asset),0,[800.,400.],[10.,10.,80.,40.]).unwrap();
             assert!(crop.pixels()[0].r()>130);
-            p.objects.push(Object{original:vec![],source:Some([10.,10.,80.,40.]),rect:[20.,20.,180.,40.],text:"Rehber ığüşöç İĞÜŞÖÇ".into(),kind:Content::Text,color:[20;4],background:[255;4],fill:[0;4],width:2.});
+            p.objects.push(Object{original:vec![],asset:None,source:Some([10.,10.,80.,40.]),rect:[20.,20.,180.,40.],text:"Rehber ığüşöç İĞÜŞÖÇ".into(),kind:Content::Text,color:[20;4],background:[255;4],fill:[0;4],width:2.});
             s.save_notebook(&mut b).unwrap();
             assert_eq!(s.open(&id).unwrap().pages[0].objects,b.pages[0].objects);
         }
