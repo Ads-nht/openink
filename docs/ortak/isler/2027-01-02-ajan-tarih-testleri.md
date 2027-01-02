@@ -1,6 +1,6 @@
 # Tarih dönüşümlerinin sınır testleri — ajan denemesi
 
-- **Durum:** sürüyor
+- **Durum:** bitti (yerel, kaynak gönderilmedi)
 - **Sahibi:** Codex denetiminde OpenCode ücretsiz işçisi
 - **Dal:** is/ajan-tarih-testleri (yerel)
 - **Başladı:** 2027-01-02
@@ -20,6 +20,7 @@ Yok. Yeni bağımlılık, kayıt biçimi veya ortak işlev değişikliği yok. K
 
 ## Ne değişti
 
-İşçi görevi hazırlanıyor. Testlerin sonuçları henüz doğrulanmadı.
+OpenCode / DeepSeek ücretsiz işçisi yalnız tests modülüne beş Rust testi ekledi (77 satır). Codex 22 tarih sabitini .NET DateTime ile bağımsız doğruladı, diff kapsamını inceledi ve testleri kendisi çalıştırdı. Altı tarih testi geçti. Tüm uygulama birim testleri: 109 geçti, 0 başarısız, 4 isteğe bağlı yardımcı test atlandı. Üretim kodu ve arayüz değişmedi; uygulama penceresi açılmadı. Yeni sürüm çıkarılmadı. Kaynak gönderimi kullanıcı onayına bağlı.
 
 ## Sorular ve cevaplar
+
